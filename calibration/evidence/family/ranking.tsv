@@ -1,0 +1,16 @@
+support	method	windows	first	call	grandchild
+supported	seed	75	63	20	20
+supported	pooled	75	61	25	25
+supported	joint	75	63	24	24
+opposite	seed	70	14	0	0
+opposite	pooled	70	13	0	0
+opposite	joint	70	11	0	0
+mixed	seed	6	5	1	1
+mixed	pooled	6	5	1	1
+mixed	joint	6	5	1	1
+sparse	seed	37	14	1	1
+sparse	pooled	37	14	3	3
+sparse	joint	37	15	2	2
+conflict	seed	4	1	0	0
+conflict	pooled	4	1	0	0
+conflict	joint	4	1	0	0

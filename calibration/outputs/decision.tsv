@@ -1,0 +1,3 @@
+rule	group	level	contrast	method	baseline	targets	gained	lost	net	gain	result
+margin	primary	all	network	joint	seed	20496	3158	66	3092	0.1508587	over_limit
+margin	primary	all	weighting	joint	pooled	20496	3077	1	3076	0.15007806	over_limit

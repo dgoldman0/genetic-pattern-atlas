@@ -2,13 +2,21 @@
 
 Can several incomplete observations of the same stretch of DNA reveal a pattern in someone else? A searchable atlas could store the evidence for individual markers, uncertainty about which chromosome copy carried them, and the places and periods where compatible fragments occur. The experiments test how much a network of possible carriers adds to a search at a supplied location.
 
-**Network evidence improved prediction and candidate ranking in simulations. Automatic carrier discovery remains unvalidated.** Both experiments imposed known sharing on public 1000 Genomes chromosomes. We supplied the starting pair, region and potential neighbors. Each search considered 20 people. In half the searches one candidate carried the shared copy across the full interval.
+**The network improved predictions of what a parent passed to a child. A local match still leaves the endpoints of inheritance uncertain.** In a directly genotyped ancient family from Karasuk-3, weighting the evidence from a sibling reduced hidden-allele prediction error by 15.75% relative to the starting pair. The [family benchmarks](calibration/README.md#what-the-family-data-checked) give separate results for observed and imputed genotypes.
 
-## What happens when the starting genomes are sparse?
+## Can the atlas identify another carrier?
+
+In the [22-autosome benchmark](calibration/README.md), public historical records supplied the pattern of missing markers. We imposed known sharing on public 1000 Genomes chromosomes. As in the two single-chromosome experiments, we supplied a starting pair, location and potential neighbors. Each simulated search considered 20 people. In half the searches one candidate carried the shared copy across the full interval.
+
+Weighting neighbors recovered 24.98% of true carriers, compared with 9.89% for the pair and 9.97% for equal pooling. The weighted model made 269 errors in 5,389 nominations (4.99%). Both baselines exceeded 5%, so the two comparisons missed the [registered rule](calibration/outputs/decision.tsv). When a competing candidate shared seven eighths of the interval, errors rose to 48.23% of weighted nominations. The evidence supports local prediction and prioritizing candidates for review. Automatic confirmation of complete historical intervals remains unvalidated.
+
+[Calibration design](calibration/DESIGN.md) · [Full results](calibration/README.md) · [Reproduction and provenance](calibration/REPRODUCE.md)
+
+## Chromosome 21 with sparse starting genomes
 
 The [chromosome 21 experiment](sparse_anchors/README.md) used starting genomes with diploid observations at 10%, 20% or 30% of markers. Other people supplied one allele at 25% of markers. When a full carrier was present, the starting pair ranked the right person first in 40.67% of cases. Giving all neighbors equal weight raised that to 56.45%. Weighting each neighbor by the likely extent of sharing raised it to 59.02%.
 
-A first-place ranking alone gives no protection when the true carrier is absent. With score cutoffs set in separate populations, the weighted network recovered 7.81% of targets, up 6.72 percentage points over the starting pair and 2.92 points over pooling. Of its 1,198 nominations, 74 were wrong (6.18%). [Both gains](sparse_anchors/outputs/decision.tsv) fell short of ten points and all three methods exceeded the 5% error limit. These results support prioritizing candidates for independent review. The reliability of historical matches remains open.
+A first-place ranking alone gives no protection when the true carrier is absent. With score cutoffs set in separate populations, the weighted network recovered 7.81% of targets, up 6.72 percentage points over the starting pair and 2.92 points over pooling. Of its 1,198 nominations, 74 were wrong (6.18%). [Both gains](sparse_anchors/outputs/decision.tsv) fell short of ten points and all three methods exceeded the 5% error limit. The experiment used uniform sampling of the other people’s markers. The autosomal benchmark tests how uneven sampling affects the search.
 
 [Chromosome 21 design](sparse_anchors/DESIGN.md) · [Results by coverage](sparse_anchors/README.md) · [Reproduction](sparse_anchors/REPRODUCE.md)
 
