@@ -1,0 +1,30 @@
+# Can a network recover carriers when both starting genomes are sparse?
+
+The first experiment on chromosome 22 suggested that neighbors help most when other people supply few observations. The apparent advantage in groups of five and ten contributors emerged after inspection. Test it on chromosome 21 with sparse starting people. Keep [the original inference and scoring code](../benchmark/model.py) fixed. The location, two starting people and a neighborhood are supplied. The experiment measures local recovery under simulated inheritance.
+
+## Two comparisons
+
+1. How many more full carriers does the joint model recover than the starting pair alone? Measure separately how many the equally pooled network recovers over the pair. Compare the joint model with the same model given unrelated substitutes to check whether the links matter.
+2. How many more does the joint model recover than equal pooling? Both methods model the two copies and use the same test for a valid starting pair. They differ in whether each neighbor can have an uncertain role. Count gains and losses on the same targets.
+
+Use the same practical benchmark of **10 percentage points** for each primary comparison. Report the size and paired 95% interval of each difference, including smaller improvements. A method must nominate at least one person and make at most 5% wrong nominations overall to qualify. A comparison meets the benchmark when both methods qualify and the gain reaches ten points. If either method makes no calls, report zero recovery, undefined precision and an unsupported comparison. If a method exceeds the ceiling, report its recovery and the missed error limit separately. Retain all results even when a comparison is unsupported. The two questions have separate decisions.
+
+## Fixed sample
+
+Use the phased April 2022 high-coverage 1000 Genomes panel on GRCh38 (PRJEB55077), chromosome 21, its CM map, pedigree and 20130502 population assignments. Apply the [pilot's founder, reference, marker and window rules](../benchmark/DESIGN.md) unchanged. Reserve one randomly chosen 1 centimorgan (cM) block per half of each 8 cM window. Keep every complete window. A gap supplies no evidence. Retain ties, failed starting pairs and abstentions in the denominators.
+
+Generate 1,200 base searches per population and group size with the pilot simulator's sparse condition. Seed NumPy with [21122026, population index in pilot order, size, trial index]. Each search has 20 shuffled candidates. The repeating order full, absent, full, broken gives 600 searches containing a full carrier, 300 with none and 300 with a false starting pair. In the latter a candidate still shares the focal copy with just the first person. No control has a correct nomination.
+
+The primary groups have five or ten genuine contributors including the starting pair. Each added contributor comes with one misleading neighbor drawn as in the pilot. Keep the pilot's 25% single-allele sampling and 2% allele error in neighbors and candidates. The unphased starting pair has the same 2% error. For each starting person and marker independently thin the original 65% diploid mask with a common uniform draw at fractions 10/65, 20/65 and 30/65. This gives nested observations with marginal probabilities 10%, 20% and 30%. Preserve all other observations, withheld blocks, people and simulated truth across those three views and the original 65% view.
+
+Give both primary sizes, all four test populations and all three sparse views equal weight. These 28,800 search results include 14,400 positive views of 4,800 distinct simulated positive searches. They share donors across searches and the pilot used the same public donor populations on another chromosome. Treat views of a search as paired observations. The 65% view tests the same searches under the original starting coverage. Add the three-contributor group in testing only as a transfer check with one genuine neighbor. Neither reference enters the primary totals.
+
+## Calibration, evaluation and stopping
+
+Use only JPT and TSI for calibration. Pool sizes five and ten within each starting coverage. For every method and coverage take the lowest score with at least 40 nominations and (wrong + 1) / (nominations + 1) at most 0.04, retaining whole tied groups. An unavailable cutoff means abstention. Use the nominal coverage, known from simulation, to select the cutoff. Freeze all cutoffs, inputs, versions, design and analysis code before testing CHB, FIN, GIH and LWK. Use the very same cutoffs for size three. No test labels select a cutoff, population or window.
+
+Count correct full nominations divided by all full trials as recovery. Divide all wrong nominations by all calls, including errors in positive trials and both controls. For each method also report the fraction ranking the true carrier first before thresholding. A tie or a rejected starting pair counts as a miss. Tabulate performance by coverage, size, population and window. Score held-out alleles in positive trials with mean per-search squared probability error, separately including sites missing from both starting genomes. Record the pilot's 10% relative error reduction against pooling as a secondary prediction comparison. Report conditional resampling intervals using 2,000 paired draws of population by window clusters with replacement (seed 21122027). Keep each search's views together and calibration fixed. These intervals describe this finite panel and exclude calibration uncertainty.
+
+As a sensitivity check, reweight the positive and control nomination rates to 10% and 5% full-target searches, keeping the two controls equally common and all cutoffs fixed. These are hypothetical search mixtures. They cannot estimate the frequency of actual historical matches.
+
+Stop after the fixed sample. Reproduce the same trials with a different worker count to check deterministic execution. Additional model changes, new error rules and selection of a favorable subgroup require separate evaluation. This test supplies neither a genome-wide discovery rate nor validation on ancient DNA.

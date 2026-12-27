@@ -1,14 +1,26 @@
 # Genetic Pattern Atlas
 
-Can several incomplete observations of the same stretch of DNA reveal a pattern in someone else? A searchable atlas could store the evidence for individual markers, uncertainty about which chromosome copy carried them, and the places and periods where compatible fragments occur. The first experiment asks how much a network of possible carriers adds to a search.
+Can several incomplete observations of the same stretch of DNA reveal a pattern in someone else? A searchable atlas could store the evidence for individual markers, uncertainty about which chromosome copy carried them, and the places and periods where compatible fragments occur. The experiments test how much a network of possible carriers adds to a search at a supplied location.
 
-**The joint model predicted hidden alleles more accurately. It fell short of the required gain in finding new carriers.** The [decision](benchmark/outputs/decision.tsv) leaves the atlas experimental. All results below concern simulated inheritance on real public chromosome 22 backgrounds. No historical match has been added to a network.
+**Network evidence improved prediction and candidate ranking in simulations. Automatic carrier discovery remains unvalidated.** Both experiments imposed known sharing on public 1000 Genomes chromosomes. We supplied the starting pair, region and potential neighbors. Each search considered 20 people. In half the searches one candidate carried the shared copy across the full interval.
 
-## What the extra people contributed
+## What happens when the starting genomes are sparse?
+
+The [chromosome 21 experiment](sparse_anchors/README.md) used starting genomes with diploid observations at 10%, 20% or 30% of markers. Other people supplied one allele at 25% of markers. When a full carrier was present, the starting pair ranked the right person first in 40.67% of cases. Giving all neighbors equal weight raised that to 56.45%. Weighting each neighbor by the likely extent of sharing raised it to 59.02%.
+
+A first-place ranking alone gives no protection when the true carrier is absent. With score cutoffs set in separate populations, the weighted network recovered 7.81% of targets, up 6.72 percentage points over the starting pair and 2.92 points over pooling. Of its 1,198 nominations, 74 were wrong (6.18%). [Both gains](sparse_anchors/outputs/decision.tsv) fell short of ten points and all three methods exceeded the 5% error limit. These results support prioritizing candidates for independent review. The reliability of historical matches remains open.
+
+[Chromosome 21 design](sparse_anchors/DESIGN.md) · [Results by coverage](sparse_anchors/README.md) · [Reproduction](sparse_anchors/REPRODUCE.md)
+
+## Chromosome 22 with 65% starting coverage
+
+In the first experiment each starting person had diploid observations at 65% of markers. **The joint model predicted hidden alleles more accurately. It fell short of the required gain in finding new carriers.** The [decision](benchmark/outputs/decision.tsv) leaves the atlas experimental. All results below concern simulated inheritance on real public chromosome 22 backgrounds. No historical match has been added to a network.
+
+### What the extra people contributed
 
 Two people appear to share a stretch of DNA. Others match the first person across some or all of it. Any one of those neighbors might supply an allele missing from both starting genomes. They might also share the first person's other chromosome copy.
 
-We compared three ways to use this information. One used the starting pair alone. A second pooled every neighbor as a carrier of the same copy. The joint model gave each neighbor a probability of sharing that copy, the other copy, only one half of the interval, or neither. The strongest alternative was simple pooling.
+We compared three ways to use this information. One used the starting pair alone. A second pooled every neighbor as a carrier of the same copy. The joint model gave each neighbor a probability of sharing that copy, the other copy, only one half of the interval, or neither. Equal pooling was the strongest alternative. It used the same two-copy model and candidate scoring rule as the joint method. The difference lay in how each method treated the neighbors.
 
 We drew intact chromosome copies from the public 1000 Genomes sample and imposed known sharing. The starting pair had partial unphased genotypes. Each other person supplied one allele at either 55% or 25% of markers, on average. We withheld two blocks from the search, then used the contributors' observations in those blocks to predict the hidden carrier's inherited allele. We scored against the actual simulated copy. This tests prediction where another person can supply evidence. It leaves unobserved sequence between markers open.
 
@@ -20,9 +32,9 @@ We drew intact chromosome copies from the public 1000 Genomes sample and imposed
 
 [Paired resampling](benchmark/outputs/uncertainty.tsv) gave a 95% interval of 16.12–17.40% for the reduction in prediction error, −2.92 to +2.43 percentage points for the recovery gain and 2.97–4.49% for the false fraction. These intervals describe variation among 40 population and window combinations on one chromosome. Donors recur across trials.
 
-## Did the network help?
+### Did the network help?
 
-At cutoffs set in advance on separate populations, the two starting people recovered 2,765 of 4,800 hidden carriers (57.60%). Adding the neighbors through simple pooling recovered 3,158 (65.79%). The joint model recovered 3,269 (68.10%). Substituting unrelated people for the neighbors reduced recovery to 2,563 (53.40%). The identity of the contributors mattered. Pooling captured much of the gain.
+At cutoffs set in advance on separate populations, the two starting people recovered 2,765 of 4,800 hidden carriers (57.60%). Adding the neighbors through equal pooling recovered 3,158 (65.79%). The joint model recovered 3,269 (68.10%). Substituting unrelated people for the neighbors reduced recovery to 2,563 (53.40%). The identity of the contributors mattered. Pooling captured much of the gain.
 
 | Full contributors including the starting pair | Joint prediction error | Pooled prediction error | Joint recovery | Pooled recovery |
 |---|---:|---:|---:|---:|
@@ -36,7 +48,7 @@ The [paired counts](benchmark/outputs/paired.tsv) show why the comparison matter
 
 The [design](benchmark/DESIGN.md) gave every alternative the benefit of its best test cutoff at up to 5% false discoveries. Pooling reached 3,250 recoveries. The joint method at its frozen cutoff gained 19 of the 480 additional recoveries required. Giving both methods the same retrospective choice yields 3,480 versus 3,250, a gain of 4.79 points. Neither comparison met the 10-point criterion. The [retrospective cutoffs](benchmark/outputs/curves.tsv) use test labels and cannot serve as calibrated thresholds for new searches.
 
-## Where the search failed
+### Where the search failed
 
 Of the [125 false nominations](benchmark/outputs/errors.tsv), 69 shared half the proposed interval, seven shared the opposite copy, three matched only the first member of a broken starting pair and 46 came from background candidates. When a true carrier was present, a wrong candidate won 50 searches. The model also nominated someone in 67 of 2,400 searches with the target absent and eight of 2,400 with an incorrect starting pair.
 

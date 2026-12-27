@@ -1,0 +1,3 @@
+comparison	method	baseline	targets	both	gained	lost	neither	net	recovery_gain	method_calls	method_wrong	baseline_calls	baseline_wrong	result
+network	joint	seed	14400	146	978	10	13266	968	0.06722222	1198	74	165	9	over_error_limit
+weighting	joint	pooled	14400	681	443	23	13253	420	0.02916667	1198	74	748	44	over_error_limit
