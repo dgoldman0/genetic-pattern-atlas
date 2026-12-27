@@ -1,0 +1,13 @@
+/AGENTS.md
+/work/
+**/work/
+__pycache__/
+*.py[cod]
+.venv/
+*.npz
+*.npy
+*.vcf*
+*.bcf*
+*.bam*
+*.cram*
+*.sqlite*

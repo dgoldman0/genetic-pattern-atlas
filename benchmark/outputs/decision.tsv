@@ -1,0 +1,2 @@
+loss_baseline	loss_reduction	recovery_baseline	baseline_hits	joint_hits	targets	recovery_gain	calls	false_calls	false_fraction	loss_pass	recovery_pass	false_pass	advance
+pooled	0.16753226	pooled	3250	3269	4800	0.00395833	3394	125	0.0368297	1	0	1	0

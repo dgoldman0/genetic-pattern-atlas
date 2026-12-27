@@ -1,0 +1,5 @@
+metric	clusters	resamples	low	high
+loss_reduction	40	2000	0.1611544	0.1739929
+recovery	40	2000	0.6167066	0.7340809
+recovery_gain	40	2000	-0.0292052	0.0243154
+false_fraction	40	2000	0.0296709	0.0449006
