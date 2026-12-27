@@ -1,11 +1,13 @@
 # Reproducing the chromosome 21 comparison
 
+The [evidence guide](../EVIDENCE.md) explains how to supply the archived scores from a local ZIP or the published Git snapshot. The replay command assembles a temporary copy, checks the original file digests and leaves the checkout untouched. For a source download or shallow clone, pass `--bundle PATH` to both replay and restore commands.
+
 ## Check the archive
 
 Run from the atlas root with Python 3 and NumPy. The audit needs no genomes or network connection.
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python3 -B sparse_anchors/audit.py
+OPENBLAS_NUM_THREADS=1 python3 -B verify.py --replay sparse_anchors
 ```
 
 The audit checks the [frozen design and code identities](evidence/fit/freeze.tsv), the [test binding](evidence/test/binding.tsv), 19,200 calibration and 57,600 test rows and the nested observation counts. It recomputes 40 coverage-specific cutoffs with a separate counting procedure, checks the two decisions from sets of trial indices, verifies the prevalence calculations and rebuilds all eight tables. A row represents one search at one coverage. The population, group size and repetition identify a base search. The four rows for that search share truth, people and reserved blocks. The first and second columns after anchor_pct count observed genotypes in the starting pair. The score, outcome and loss fields follow the [pilot archive](../benchmark/REPRODUCE.md). A dot denotes an undefined or unavailable value.
@@ -44,6 +46,7 @@ do
 done
 python3 -B benchmark/test_benchmark.py -v
 python3 -B sparse_anchors/test_sparse.py -v
+python3 -B verify.py --restore "$WORK/expected"
 gzip -t "$INPUTS/chr21.vcf.gz"
 nice -n 10 python3 -B sparse_anchors/panel.py "$INPUTS" "$WORK/panel"
 for file in inputs.tsv preparation.tsv windows.tsv
@@ -51,9 +54,9 @@ do
     cmp "sparse_anchors/evidence/panel/$file" "$WORK/panel/$file"
 done
 nice -n 10 python3 -B sparse_anchors/trials.py "$WORK/panel" "$DISCOVERY_TOOLS" "$WORK/fit" --workers 6
-diff -qr sparse_anchors/evidence/fit "$WORK/fit"
+diff -qr "$WORK/expected/sparse_anchors/evidence/fit" "$WORK/fit"
 nice -n 10 python3 -B sparse_anchors/trials.py "$WORK/panel" "$DISCOVERY_TOOLS" "$WORK/test" --workers 6 --calibration "$WORK/fit"
-diff -qr sparse_anchors/evidence/test "$WORK/test"
+diff -qr "$WORK/expected/sparse_anchors/evidence/test" "$WORK/test"
 nice -n 10 python3 -B sparse_anchors/analysis.py "$WORK" "$WORK/outputs"
 diff -qr sparse_anchors/outputs "$WORK/outputs"
 ```

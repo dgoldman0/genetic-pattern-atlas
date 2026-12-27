@@ -1,0 +1,5 @@
+# Study manifests hash the exact bytes used on the compute host.
+*.py text eol=lf
+*.md text eol=lf
+*.tsv text eol=lf
+*.sha256 text eol=lf

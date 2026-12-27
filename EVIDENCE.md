@@ -1,0 +1,55 @@
+# Verifying the atlas evidence
+
+Choose a check according to the question you want to answer. Run the commands from the atlas root.
+
+| Check | What it establishes | Requirements |
+|---|---|---|
+| `python3 -B verify.py` | The compact records match their study digests, the archive indexes agree and selected counts reconcile. | Python 3.10 or later, standard library only |
+| `python3 -B verify.py --replay benchmark` | The original verifier can derive the cutoffs and result tables from individual trials. | Python, NumPy and the archived results |
+| Full regeneration | The original public inputs produce the same trials, controls and summaries. | Public datasets and the runtime pinned by each study |
+
+The compact check works in a source download with no Git metadata. It checks the recorded results without recalculating individual scores. To test archive handling, run `python3 -B -m unittest discover -s tests` on a machine with Git installed.
+
+For an archive replay, choose `benchmark`, `sparse_anchors`, `calibration`, `tracking` or `all`. Tracking also needs the [pinned Discovery imports](tracking/REPRODUCE.md#source-pins-and-offline-checks). Use absolute paths in `PYTHONPATH` because each audit runs in temporary storage. For the network census, pass the pinned historical registry with `--release "$WORK/merged.jsonl"`.
+
+## Getting the archived trials
+
+The [published evidence snapshot](https://github.com/dgoldman0/genetic-pattern-atlas/commit/933d405171fe5ac0945f4e6b500593dd6803f2e1) contains all four studies. A checkout with that commit in local history can replay them directly or export a portable ZIP. The verifier reads only the named records and checks each SHA-256 digest against the original study manifest.
+
+```sh
+python3 -B verify.py --export work/archives/atlas-evidence-933d405.zip
+python3 -B verify.py --replay calibration
+```
+
+A shallow clone can obtain the snapshot with the following command if its `origin` points to the atlas repository.
+
+```sh
+git fetch --depth=1 origin 933d405171fe5ac0945f4e6b500593dd6803f2e1
+```
+
+For a source download or offline computer, copy the ZIP from a checkout that has the snapshot. Supply its path explicitly to check it or run a study.
+
+```sh
+python3 -B verify.py --bundle "$ZIP"
+python3 -B verify.py --bundle "$ZIP" --replay sparse_anchors
+```
+
+An explicit bundle takes precedence over the local cache. Otherwise the verifier uses `work/archives/atlas-evidence-933d405.zip` if present, then local history. Missing, unexpected, duplicate or mismatched records in a supplied ZIP stop the check. Export and restore require new destinations.
+
+## What a replay reads
+
+The ZIP contains 107 compressed tab-separated tables, about 74.6 MiB in total. They contain simulation scores and outcomes, prediction losses and historical ranking results. They include no genotype arrays. The chromosome 22, chromosome 21 and autosomal manifests also cover their original reproduction guides. The ZIP preserves those three documents so the original audits can check them unchanged. The live guides describe the current commands.
+
+The verifier combines the archived records with the checked source files, manifests and summaries from this checkout. The study-specific scripts expect that assembled directory structure. To keep a copy for comparison with regenerated outputs, use the following command.
+
+```sh
+python3 -B verify.py --restore work/replay
+```
+
+The restored files follow the paths in each study's `checksums.sha256`. The study designs and decision tables remain the scientific record. The guides for [chromosome 22](benchmark/REPRODUCE.md), [chromosome 21](sparse_anchors/REPRODUCE.md), [autosomal calibration](calibration/REPRODUCE.md) and [tracking](tracking/REPRODUCE.md) specify the inputs and full regeneration commands.
+
+## Keeping new studies reproducible
+
+Keep the question, design, code, tests, input identifiers, file digests, decision tables and compact results in Git. Write generated trial tables and caches under an ignored `work/` directory or a separate data store. Keep a durable copy of each completed archive outside Git. Record its retrieval location, file names, sizes and SHA-256 digests with the study. Check the copy against the original and run the replay before retiring working files.
+
+The Git snapshot above is a recovery source for these four studies. New archives should be distributed separately. For a small checkout without the published binary history, use a shallow clone of a revision that contains this guide.

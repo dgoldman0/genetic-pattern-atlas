@@ -1,11 +1,13 @@
 # Reproducing the first carrier search
 
+The [evidence guide](../EVIDENCE.md) explains how to supply the archived scores from a local ZIP or the published Git snapshot. The replay command assembles a temporary copy, checks the original file digests and leaves the checkout untouched. For a source download or shallow clone, pass `--bundle PATH` to both replay and restore commands.
+
 ## Check the archived experiment
 
 Run from the workspace root with Python and NumPy. These checks need no genotype files. The verifier checks the frozen code and source identities, all 14,400 trial keys, calibration cutoffs and test operating curves. It reproduces the seven result tables, including the paired intervals, in a temporary directory. The two compressed tables contain search scores, simulated outcome classes, marker counts and prediction losses. They contain no sample genotypes or sequences.
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python3 -B benchmark/verify.py
+OPENBLAS_NUM_THREADS=1 python3 -B verify.py --replay benchmark
 ```
 
 The additional numerical tests need the two committed Discovery scripts shown below. They check likelihoods against explicit enumeration, assignment uncertainty, exclusions, missing observations, cutoff ties and the effects of permuting candidates or changing reserved markers. Set DISCOVERY to a checkout containing the specified revision, and WORK to a fresh output directory on a compute host. No checkout changes are required.
@@ -41,11 +43,12 @@ curl --fail --location -o "$INPUTS/population.tsv" "$base/release/20130502/integ
 Use the [recorded environment](evidence/panel/preparation.tsv) for exact replay on Linux with Python 3.11.18, NumPy 2.4.6 and cyvcf2 0.35.1. Preparation checks all original hashes. The search reads only the required population arrays for each split. Every invocation creates its own output directory. Run calibration to completion and inspect the seal before running the test.
 
 ```sh
+python3 -B verify.py --restore "$WORK/expected"
 nice -n 15 python3 -B benchmark/prepare.py "$INPUTS" "$WORK/panel"
 nice -n 15 python3 -B benchmark/search.py "$WORK/panel" "$WORK/tools" "$WORK/fit" --workers 6
-diff -qr benchmark/evidence/fit "$WORK/fit"
+diff -qr "$WORK/expected/benchmark/evidence/fit" "$WORK/fit"
 nice -n 15 python3 -B benchmark/search.py "$WORK/panel" "$WORK/tools" "$WORK/test" --workers 6 --calibration "$WORK/fit"
-diff -qr benchmark/evidence/test "$WORK/test"
+diff -qr "$WORK/expected/benchmark/evidence/test" "$WORK/test"
 python3 -B benchmark/report.py "$WORK" "$WORK/outputs"
 diff -qr benchmark/outputs "$WORK/outputs"
 ```
@@ -55,7 +58,7 @@ The first successful preparation took 70.41 seconds and peaked at about 3.7 GiB 
 ## Interpretation and record layout
 
 - [Window counts](evidence/panel/windows.tsv) give local marker and donor counts by population. Windows are numbered from zero at the start of chromosome 22 on the supplied genetic map. Condition 0 draws a single allele at 55% of sparse markers with 1% error. Condition 1 uses 25% and 2%. The two starting people have diploid calls at 65% of markers in both cases. Alleles use reference 0 and alternative 1 on GRCh38. Missing calls use −1 internally.
-- [Calibration](evidence/fit/searches.tsv.gz) uses JPT and TSI. The [freeze record](evidence/fit/freeze.tsv) binds code, [design](DESIGN.md), inputs, [thresholds](evidence/fit/cutoffs.tsv), environment and calibration data. The [test binding](evidence/test/binding.tsv) pairs that record with the [test archive](evidence/test/searches.tsv.gz) for CHB, FIN, GIH and LWK.
+- The calibration table (`fit/searches.tsv.gz` in the restored evidence) uses JPT and TSI. The [freeze record](evidence/fit/freeze.tsv) binds code, [design](DESIGN.md), inputs, [thresholds](evidence/fit/cutoffs.tsv), environment and calibration data. The [test binding](evidence/test/binding.tsv) pairs that record with the test archive (`test/searches.tsv.gz`) for CHB, FIN, GIH and LWK.
 - Each archive has one row per search. For each method it gives the top score and the winner's imposed relationship before applying the frozen cutoff. A dot denotes an unavailable value. A score without a cutoff never generates a call. The prediction columns give mean squared probability errors over all withheld markers (loss), those missing in both anchors (gap) and those with local minor count two or three (rare). The joint_tv and joint_common rankings rerun the search on transversions and common markers respectively. These sensitivity comparisons stay separate from the primary alternatives.
 - [Performance](outputs/performance.tsv), [prediction](outputs/predictions.tsv), [errors](outputs/errors.tsv) and [paired recovery](outputs/paired.tsv) use the frozen cutoffs wherever a nomination is required. A missed target includes both no call and a wrong nomination. The [operating curves](outputs/curves.tsv) summarize the best attainable recovery at the 5% ceiling in the test sample. The [decision](outputs/decision.tsv) compares the frozen joint rule to that bound for the best alternative.
 - [Uncertainty](outputs/uncertainty.tsv) uses percentile intervals from 2,000 draws of 40 population-by-window clusters with replacement. Each draw gives every method the same multiplicity for a cluster and recomputes the best alternative. The calibration cutoffs stay fixed. Recovery and false fractions are proportions. Recovery gains are differences in proportions. Multiply by 100 for percentage points.

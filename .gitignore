@@ -11,3 +11,7 @@ __pycache__/
 *.bam*
 *.cram*
 *.sqlite*
+
+# Trial-level results and portable replay bundles
+*.tsv.gz
+atlas-evidence-*.zip

@@ -1,11 +1,13 @@
 # Reproducing the autosomal benchmark
 
+The [evidence guide](../EVIDENCE.md) explains how to supply the archived scores from a local ZIP or the published Git snapshot. The replay command assembles a temporary copy, checks the original file digests and leaves the checkout untouched. For a source download or shallow clone, pass `--bundle PATH` to both replay and restore commands.
+
 ## Offline replay
 
 Run from the Genetic Pattern Atlas root with Python and NumPy. The [audit](audit.py) checks all file hashes, the census of 184,464 calibration and 327,936 evaluation observations, family counts, hidden blocks and withheld loss fields. It independently counts nominations and paired recoveries, reconstructs 23,760 threshold records by summing tied scores in reverse order and evaluating the Wilson endpoints, and regenerates five search tables and two family summaries. The archived trials contain outcome classes, positions, scores and errors. No public genotype arrays are needed for this replay.
 
 ```sh
-OPENBLAS_NUM_THREADS=1 python3 -B calibration/audit.py
+OPENBLAS_NUM_THREADS=1 python3 -B verify.py --replay calibration
 ```
 
 ## Public inputs
@@ -43,6 +45,7 @@ run_atlas() {
     shift
     nice -n 15 python3 -B "calibration/$atlas_script.py" "$@"
 }
+python3 -B verify.py --restore "$WORK/expected"
 run_atlas panels "$INPUTS" "$WORK/panel"
 for file in calibration/evidence/panel/*.tsv
 do
@@ -50,14 +53,14 @@ do
 done
 run_atlas survey "$WORK/panel" "$DISCOVERY_TOOLS" "$WORK/fit_full" --workers 12
 run_atlas cutoffs "$WORK/panel" "$WORK/fit_full"
-diff -qr calibration/evidence/fit_full "$WORK/fit_full"
+diff -qr "$WORK/expected/calibration/evidence/fit_full" "$WORK/fit_full"
 run_atlas survey "$WORK/panel" "$DISCOVERY_TOOLS" "$WORK/test" --workers 12 --fit "$WORK/fit_full"
 run_atlas evaluate "$WORK/fit_full" "$WORK/test" "$WORK/outputs"
 run_atlas transmission "$WORK/panel" "$WORK/fit_full" "$WORK/family"
 run_atlas reliability "$WORK/panel" "$WORK/fit_full" "$WORK/test" "$WORK/family" "$WORK/diagnostics" --workers 4
 for folder in test family diagnostics
 do
-    diff -qr "calibration/evidence/$folder" "$WORK/$folder"
+    diff -qr "$WORK/expected/calibration/evidence/$folder" "$WORK/$folder"
 done
 diff -qr calibration/outputs "$WORK/outputs"
 ```

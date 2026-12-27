@@ -1,5 +1,7 @@
 # Reproducing the tracking experiments
 
+The [evidence guide](../EVIDENCE.md) explains how to supply the archived scores from a local ZIP or the published Git snapshot. The replay command assembles a temporary copy, checks the original file digests and leaves the checkout untouched. For a source download or shallow clone, pass `--bundle PATH` to both replay and restore commands.
+
 Run from the Genetic Pattern Atlas root. The archived results include all candidate scores and simulated truth lengths, network-level prediction losses, family window errors, anonymized retrieval ranks and grouped summaries. The external projects provide public inputs and read-only calculations. No script writes to their checkouts, panels, queues or registers.
 
 ## Source pins and offline checks
@@ -21,7 +23,7 @@ tar -xf "$WORK/toolkit.tar" -C "$WORK/toolkit"
 git -C "$NETWORKS" show "$netrev:releases/$release/merged.jsonl" > "$WORK/merged.jsonl"
 export PYTHONPATH="$WORK/toolkit/tools/experimental:$WORK/toolkit"
 python3 -B -W error -m unittest discover -s tracking -v
-python3 -B -W error tracking/audit.py --release "$WORK/merged.jsonl"
+python3 -B -W error verify.py --replay tracking --release "$WORK/merged.jsonl"
 ```
 
 The [audit](audit.py) checks the archive hashes and bindings. It independently reconstructs the seven cutoffs with tied scores kept together, counts full and partial calls from each record and regenerates the tables. It checks each family window against the previous calibration and recomputes the historical inventory. Omitting the optional release argument skips only the graph inventory rerun. The audit requires Python and NumPy but no genotype arrays.
@@ -36,8 +38,9 @@ run_tracking() {
     shift
     nice -n 15 python3 -B -W error "tracking/$script.py" "$@"
 }
+python3 -B verify.py --restore "$WORK/expected"
 run_tracking simulate "$PANEL" "$WORK/train" --workers 8
-diff -qr tracking/evidence/train "$WORK/train"
+diff -qr "$WORK/expected/tracking/evidence/train" "$WORK/train"
 run_tracking simulate "$PANEL" "$WORK/test" --workers 8 --train "$WORK/train"
 run_tracking summarize "$WORK/train" "$WORK/test" "$WORK/outputs"
 run_tracking families "$PANEL" "$WORK/train" "$WORK/family"
@@ -48,7 +51,7 @@ run_tracking blind "$BUNDLE" "$WORK/merged.jsonl" "$WORK/blind" --workers 8
 run_tracking diagnostics "$WORK/test" "$WORK/train" "$WORK/budgets.tsv"
 for name in test outputs family retrieval locality blind registry.tsv budgets.tsv
 do
-    diff -qr "tracking/evidence/$name" "$WORK/$name"
+    diff -qr "$WORK/expected/tracking/evidence/$name" "$WORK/$name"
 done
 ```
 
