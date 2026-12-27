@@ -1,0 +1,16 @@
+map	subset	pair_loci	triple_loci	quartet_loci	pairs	directed	direct	common	reachable	top_ten	indirect_only
+grch37_1240k_std	all	4768	74	5	3636	9334	2360	4956	6278	5572.141855	4545.66181
+grch37_1240k_std	recurring	4768	74	5	149	2360	2360	1038	2360	2360.0	1001.510818
+grch37_1240k_std	single	4768	74	5	3487	6974	0	3918	3918	3212.141855	3544.150991
+grch37_armenia_offset	all	270	25	0	12	384	382	124	382	382.0	124.0
+grch37_armenia_offset	recurring	270	25	0	11	382	382	124	382	382.0	124.0
+grch37_armenia_offset	single	270	25	0	1	2	0	0	0	0.0	0.0
+grch37_jewish_imputed	all	197	2	0	94	352	224	272	326	265.489225	224.426068
+grch37_jewish_imputed	recurring	197	2	0	30	224	224	170	224	224.0	156.673049
+grch37_jewish_imputed	single	197	2	0	64	128	0	102	102	41.489225	67.753019
+grch37_mediterranean_legacy	all	21	0	0	5	34	26	0	26	26.0	0.0
+grch37_mediterranean_legacy	recurring	21	0	0	1	26	26	0	26	26.0	0.0
+grch37_mediterranean_legacy	single	21	0	0	4	8	0	0	0	0.0	0.0
+grch37_pacific_offset	all	2335	635	107	109	3274	3274	2604	3274	3274.0	2537.789286
+grch37_pacific_offset	recurring	2335	635	107	109	3274	3274	2604	3274	3274.0	2537.789286
+grch37_pacific_offset	single	2335	635	107	0	0	0	0	0	0	0

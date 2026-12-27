@@ -2,9 +2,25 @@
 
 Can several incomplete observations of the same stretch of DNA reveal a pattern in someone else? A searchable atlas could store the evidence for individual markers, uncertainty about which chromosome copy carried them, and the places and periods where compatible fragments occur. The experiments test how much a network of possible carriers adds to a search at a supplied location.
 
-**The network improved predictions of what a parent passed to a child. A local match still leaves the endpoints of inheritance uncertain.** In a directly genotyped ancient family from Karasuk-3, weighting the evidence from a sibling reduced hidden-allele prediction error by 15.75% relative to the starting pair. The [family benchmarks](calibration/README.md#what-the-family-data-checked) give separate results for observed and imputed genotypes.
+**Following neighboring segments improved reconstruction. Shared contacts on other chromosomes helped retrieve recorded partners, especially in one large historical cohort.** The [tracking experiments](tracking/README.md) distinguish these effects from identifying an entire inherited segment. The evidence supports ranking candidates for review. No historical carrier has been confirmed by the atlas.
 
-## Can the atlas identify another carrier?
+## What did tracking add?
+
+The [experimental model](tracking/paths.py) follows six chromosome copies across three overlapping groups. It uses information from other chromosomes to estimate group membership and starts each chromosome with fresh copy choices. In simulations with recurring groups it recovered 57.63% of full matches, compared with 53.31% using adjacent segments alone. The extra history reduced recovery when contributions were sparse or group assignments changed. When competitors matched seven of eight blocks, 48.54% of nominations were wrong.
+
+The [public family comparison](tracking/README.md#what-did-parents-pass-on) repeated the earlier transmission test with the same hidden observations. In the directly genotyped Karasuk-3 family, continuing paths along each chromosome raised accuracy from 68.31% to 70.87%. Evidence from other chromosomes gave no further gain there.
+
+A separate [historical retrieval test](tracking/README.md#can-the-toolkit-retrieve-an-existing-partner) used the Discovery toolkit to rank people at known locations. For partners linked on only one chromosome, network information raised top-ten recovery from 55.62% to 67.92%. With candidates restricted to the same site and the largest cohort omitted, the gain fell to 0.8 percentage points. These retrospective rankings measure how readily the toolkit can recover existing links.
+
+When we supplied only the chromosome, the [blind scan](tracking/README.md#what-if-only-the-chromosome-is-known) put the recorded partner among the first ten in 81.93% of searches. Requiring the top window for that person to overlap the recorded location lowered recovery to 16.25%. Even perfect ranking of people could reach only 19.19% with this window selection rule. The historical searches use a marker score and network contacts. The six-copy reconstruction has been tested separately in simulations.
+
+[Study design](tracking/DESIGN.md) · [Results and limitations](tracking/README.md) · [Reproduction](tracking/REPRODUCE.md)
+
+## How well did the original local model work?
+
+In the earlier [family benchmarks](calibration/README.md#what-the-family-data-checked), weighting evidence from a sibling reduced hidden-allele prediction error by 15.75% relative to the starting pair in Karasuk-3.
+
+### Can the local model identify another carrier?
 
 In the [22-autosome benchmark](calibration/README.md), public historical records supplied the pattern of missing markers. We imposed known sharing on public 1000 Genomes chromosomes. As in the two single-chromosome experiments, we supplied a starting pair, location and potential neighbors. Each simulated search considered 20 people. In half the searches one candidate carried the shared copy across the full interval.
 

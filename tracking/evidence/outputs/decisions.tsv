@@ -1,0 +1,7 @@
+outcome	baseline	minimum	improvement	result
+recall	pilot	0.1	0.576349024	unresolved
+recall	chromosome	0.1	0.0432453119	unresolved
+gap	pilot	0.1	0.14650523	pass
+gap	chromosome	0.05	0.0042989254	short
+dual	chromosome	0.1	0.0393258427	short
+dual	scrambled	0.1	0.133707865	pass

@@ -1,0 +1,9 @@
+# Do contacts identify a person within a site?
+
+This exploratory check follows inspection of the historical retrieval scores. In 5,074 of the 5,306 single-chromosome searches, both partners had the same site label in the public registry. A common contact could therefore improve ranking simply by identifying a site. Compare rankings after restricting the candidate pool. Keep the original scores, bonuses, supplied location, target restrictions, marker thresholds and chromosome holdout fixed. No refitting or changes to the primary results.
+
+Use the registry's exact nonempty site label for people matched by both identifiers. Exclude missing site labels and candidates lacking an exact match. Restrict to single-chromosome pairs. In same-site questions admit only people with the origin's label. In cross-site questions admit only people with another known label. Require at least 20 possible candidates before the marker check. Keep the allele frequencies of the original owning panel. Report the same comparisons, plus a graph-only ranking by the combined bonus among marker-eligible candidates. Give ties fractional credit as before. Show counts both with and without the largest included cohort.
+
+Pair directions reuse people. Also summarize the net change at the level of the undirected pair and average the two directions before comparing sites. For same-site questions record an unweighted mean across site labels and a 95% interval from 2,000 resamples of whole sites (seed 90273). The interval describes sensitivity to these sites. These labels can group unrelated burials, differ between studies and omit wider geographic relationships. The exercise tests one source of confounding. It cannot establish whether the nominated person inherited a particular copy.
+
+Run once and replay with a different worker count. Retain anonymized ranks and the site-level summary. Stop after these controls.
