@@ -4,7 +4,7 @@ Genetic Pattern Atlas asks which allele patterns recur together in sparse ancien
 
 A short stretch of DNA can occur inside several longer haplotypes. People who share the middle may differ on either flank. The atlas searches for combinations directly by asking how often both flanks occur among people who match the middle. Each qualifying combination becomes a pattern in its own right, with links to its parts and the observations behind it. The search can start anywhere with enough observations, including stretches where no pair of relatives has been identified.
 
-The [descriptive catalog](audits/POPULATION.md) covers all 22 autosomes. It records 13,801 short templates, 7,578 pairs of low-frequency alleles, 935 local combinations and 14,766 fitted components of longer shared segments. A person can contribute observations from both parental copies. Recurrence alone leaves phase, transmission and geographic origin open.
+The [descriptive catalog](audits/POPULATION.md) covers all 22 autosomes. It records 13,801 short templates, 7,578 pairs of low-frequency alleles, 935 local combinations and 14,766 fitted components of longer shared segments. A person can contribute observations from both parental copies. Recurrence alone leaves phase, transmission and geographic origin open. The [recognition audit](audits/RECOGNITION.md) tests probabilistic two-copy recognition over these stored patterns against matched frequency- and coverage-controlled rare markers on 1,853 held-out families.
 
 The [22-autosome benchmark](audits/AUTOSOMES.md) contains 2,152 long cores and 3,389 short windows. On 230 evaluated cores, combining the two scales lowered mean masked allele error by about 2.9% against a single consensus and 0.1% against the strongest individual donor. The blend beat that donor on 109 cores. These results concern prediction within previously screened regions. Coverage varies by locus, and the benchmark supplies no independent confirmation of transmission.
 
@@ -99,7 +99,7 @@ pattern_atlas/
   projections.py     Indexed observations for local patterns and their components (stdlib)
   cli.py             Read-only queries and verification (stdlib)
   adapters/          Single narrow read-only boundary to Discovery, Registry, and panels
-  models/            Short templates, interior prediction and compatibility imports
+  models/            Short templates, copy-aware local recognition, interior prediction and compatibility imports
   builders/          Family partitions, multi-scale fitting and local pattern discovery
 audits/              Production designs, evidence checks and results
 studies/             16 digest-sealed historical validation studies (frozen)

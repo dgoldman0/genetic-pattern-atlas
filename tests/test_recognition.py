@@ -1,0 +1,249 @@
+"""Unit tests for probabilistic copy-aware pattern recognition."""
+from __future__ import annotations
+
+from hashlib import sha256
+from importlib.util import find_spec
+import subprocess
+import sys
+import unittest
+
+from pattern_atlas import AtlasStore, EvidenceBlock, PatternVertex, canonical_json
+
+
+class RecognitionIsolationTest(unittest.TestCase):
+    def test_core_remains_stdlib_only(self):
+        proc = subprocess.run(
+            [sys.executable, "-BS", "-c", "import pattern_atlas, pattern_atlas.cli, sys; assert 'numpy' not in sys.modules"],
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual(proc.returncode, 0)
+
+
+@unittest.skipUnless(find_spec("numpy") is not None, "Install NumPy to test probabilistic recognition")
+class RecognitionModelTests(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+        from pattern_atlas.models import recognition as rec
+        self.np = np
+        self.rec = rec
+
+    def _make_rare_store(self):
+        store = AtlasStore(name="test-atlas")
+        pairs = [
+            ("v1", 1, [(10, 1000, 0.01, 1, 0.01), (11, 2000, 0.02, 0, 0.99)]),
+            ("v2", 1, [(11, 2000, 0.02, 0, 0.99), (12, 3000, 0.03, 1, 0.015)]),
+            ("v3", 2, [(50, 5000, 0.05, 1, 0.02), (51, 6000, 0.06, 1, 0.01)]),
+        ]
+        for vid, chrom, markers in pairs:
+            bids = []
+            mrec = []
+            for col, bp, cm, draw, p_ref in markers:
+                bid = f"blk_{col}"
+                if bid not in store.blocks:
+                    store.add_block(EvidenceBlock(
+                        bid, "GRCh37", "grch37_1240k_std", chrom, cm, cm, 1, f"{col:064x}",
+                        "rel", "panel", "non_ibd_catalog", "catalog",
+                    ))
+                bids.append(bid)
+                mrec.append({"col": col, "bp": bp, "cm": cm, "draw": draw, "p_ref": p_ref})
+            digest = sha256(canonical_json(mrec).encode()).hexdigest()
+            store.add_vertex(PatternVertex(
+                vid, 1, "rare_pair", "observed_pair", "non_ibd_catalog", chrom, (chrom,),
+                markers[0][2], markers[1][2], None, None, tuple(bids), f"cset_{vid}",
+                "unresolved_pseudohaploid", digest, 10, 10.0, 0.0,
+                metadata={"markers": mrec},
+            ))
+        return store
+
+    def test_extract_rare_clusters_merges_connected_pairs_and_detects_conflict(self):
+        store = self._make_rare_store()
+        clusters = self.rec.extract_rare_clusters(store)
+        self.assertEqual(len(clusters), 2)
+        c1, c2 = clusters
+        self.assertEqual(c1.chrom, 1)
+        self.assertEqual(c1.cols.tolist(), [10, 11, 12])
+        self.assertEqual(c1.minor_draws.tolist(), [1, 0, 1])
+        self.assertAlmostEqual(float(c1.p_ref_minor[1]), 0.01, places=6)
+        self.assertEqual(c1.vertex_ids, ("v1", "v2"))
+        self.assertEqual(c2.chrom, 2)
+        self.assertEqual(c2.cols.tolist(), [50, 51])
+
+        # Introduce a polarity conflict on column 11 and ensure extraction rejects it
+        store.vertices["v2"].metadata["markers"][0]["draw"] = 1
+        with self.assertRaisesRegex(ValueError, "Conflicting marker metadata"):
+            self.rec.extract_rare_clusters(store)
+
+    def test_partial_evidence_and_superadditive_coherent_hit(self):
+        np = self.np
+        rec = self.rec
+        # Cohort A carries a coupled 2-SNP rare haplotype at 15% frequency;
+        # Cohort B lacks the haplotype (uncoupled background minor rate 1% each).
+        theta_a = np.array([[0.005, 0.005], [0.98, 0.98]])
+        theta_b = np.array([[0.01, 0.01], [0.98, 0.98]])
+        mod_a = rec.TwoCopyModel(theta=theta_a, pi=np.array([0.85, 0.15]))
+        mod_b = rec.TwoCopyModel(theta=theta_b, pi=np.array([0.9999, 0.0001]))
+
+        # Pseudohaploid observations: missing, (1, -1), (1, 0), (1, 1), (0, 0)
+        obs = np.array([[-1, -1], [1, -1], [1, 0], [1, 1], [0, 0]], dtype=np.int8)
+        llr_het = (
+            rec.two_copy_log_marginal(obs, mod_a, mod_b, mode="pseudohaploid")
+            - rec.two_copy_log_marginal(obs, mod_b, mod_b, mode="pseudohaploid")
+        )
+        # Missing gives exact 0
+        self.assertAlmostEqual(float(llr_het[0]), 0.0, places=10)
+        # Single rare allele with missing partner preserves positive evidence
+        self.assertGreater(float(llr_het[1]), 1.5)
+        # Partial draw (1, 0) preserves positive evidence (unlike binary AND non-match)
+        self.assertGreater(float(llr_het[2]), 1.0)
+        # Coherent pair (1, 1) exceeds 2x single-SNP LLR (super-additive boost against uncoupled B)
+        p_a_marg = 0.85 * 0.005 + 0.15 * 0.98
+        p_b_marg = 0.01
+        snp_llr = rec.single_snp_llr_matrix(obs, np.array([p_a_marg, p_a_marg]), np.array([p_b_marg, p_b_marg]), copy_mode="het").sum(axis=1)
+        self.assertGreater(float(llr_het[3]), float(snp_llr[3]) + 1.0)
+        # Double major draw (0, 0) is mildly negative
+        self.assertLess(float(llr_het[4]), 0.0)
+
+    def test_shared_ld_cluster_prevents_double_counting(self):
+        np = self.np
+        rec = self.rec
+        # 8-SNP rare haplotype present at 4% in A and 2% in B (true LLR ~ log(2) = 0.69)
+        m = 8
+        theta = np.vstack([np.full(m, 0.001), np.full(m, 0.98)])
+        mod_a = rec.TwoCopyModel(theta=theta, pi=np.array([0.96, 0.04]))
+        mod_b = rec.TwoCopyModel(theta=theta, pi=np.array([0.98, 0.02]))
+        obs = np.ones((1, m), dtype=np.int8)
+        llr_cluster = float(
+            (rec.two_copy_log_marginal(obs, mod_a, mod_b) - rec.two_copy_log_marginal(obs, mod_b, mod_b))[0]
+        )
+        p_a = np.full(m, 0.96 * 0.001 + 0.04 * 0.98)
+        p_b = np.full(m, 0.98 * 0.001 + 0.02 * 0.98)
+        llr_naive_snp = float(rec.single_snp_llr_matrix(obs, p_a, p_b, copy_mode="het").sum())
+        # Independent single SNPs multiply 8 correlated sites (> 3.0 nats); cluster caps near log(1.5)
+        self.assertGreater(llr_naive_snp, 2.5)
+        self.assertLess(llr_cluster, 1.0)
+        self.assertGreater(llr_cluster, 0.2)
+
+    def test_diploid_heterozygous_scoring_recovers_carrier(self):
+        np = self.np
+        rec = self.rec
+        theta_a = np.array([[0.005, 0.005], [0.99, 0.99]])
+        theta_b = np.array([[0.01, 0.01], [0.99, 0.99]])
+        mod_a = rec.TwoCopyModel(theta=theta_a, pi=np.array([0.80, 0.20]))
+        mod_b = rec.TwoCopyModel(theta=theta_b, pi=np.array([0.999, 0.001]))
+        # Diploid heterozygous carrier (g=1, g=1), partial missing (g=1, -1), homozygous major (0, 0)
+        dos = np.array([[1, 1], [1, -1], [0, 0], [-1, -1]], dtype=np.int8)
+        llr = (
+            rec.two_copy_log_marginal(dos, mod_a, mod_b, mode="diploid")
+            - rec.two_copy_log_marginal(dos, mod_b, mod_b, mode="diploid")
+        )
+        self.assertGreater(float(llr[0]), float(llr[1]))
+        self.assertGreater(float(llr[1]), 1.5)
+        self.assertLess(float(llr[2]), 0.0)
+        self.assertAlmostEqual(float(llr[3]), 0.0, places=10)
+
+    def test_fit_rare_cluster_em_splits_bridged_subhaplotypes_and_improves_loo(self):
+        np = self.np
+        rec = self.rec
+        rng = np.random.default_rng(12345)
+        n, m = 800, 6
+        # Haplotype 1: SNPs 0,1,2,3 (4% chrom freq); Haplotype 2: SNPs 2,3,4,5 (4% chrom freq)
+        h1 = np.array([0.98, 0.98, 0.98, 0.98, 0.01, 0.01])
+        h2 = np.array([0.01, 0.01, 0.98, 0.98, 0.98, 0.98])
+        bg = np.full(m, 0.005)
+        thetas = np.vstack([bg, h1, h2])
+        pi_true = np.array([0.92, 0.04, 0.04])
+        c1 = rng.choice(3, size=n, p=pi_true)
+        c2 = rng.choice(3, size=n, p=pi_true)
+        q = 0.5 * (thetas[c1] + thetas[c2])
+        draws = (rng.random((n, m)) < q).astype(np.int8)
+        draws[rng.random((n, m)) < 0.25] = -1
+
+        fitted = rec.fit_rare_cluster(draws, np.full(m, 0.02), max_k=2)
+        self.assertEqual(fitted.n_states, 3)  # bg + 2 bridged sub-haplotypes
+        # Check a true single-haplotype 6-SNP cluster does not over-split
+        c1_s = rng.choice(2, size=n, p=[0.92, 0.08])
+        c2_s = rng.choice(2, size=n, p=[0.92, 0.08])
+        th_s = np.vstack([bg, np.full(m, 0.98)])
+        d_single = (rng.random((n, m)) < 0.5 * (th_s[c1_s] + th_s[c2_s])).astype(np.int8)
+        d_single[rng.random((n, m)) < 0.25] = -1
+        fitted_single = rec.fit_rare_cluster(d_single, np.full(m, 0.02), max_k=2)
+        self.assertEqual(fitted_single.n_states, 2)
+
+        # Check unsupervised LOO Brier beats reference frequency
+        pred, valid = rec.leave_one_marker_out_predictions(draws, fitted)
+        y = draws[valid].astype(np.float64)
+        brier_model = float(((pred[valid] - y) ** 2).mean())
+        p_emp = np.broadcast_to(y.mean(), y.shape)
+        brier_null = float(((p_emp - y) ** 2).mean())
+        self.assertLess(brier_model, brier_null)
+
+    def test_contrast_pooling_gives_zero_bias_for_unequal_sample_sizes(self):
+        np = self.np
+        rec = self.rec
+        draws_a = np.zeros((30, 4), dtype=np.int8)
+        draws_b = np.zeros((500, 4), dtype=np.int8)
+        pa, pb = rec.estimate_contrast_frequencies(draws_a, draws_b)
+        self.assertTrue(np.allclose(pa, pb))
+
+        base = rec.TwoCopyModel(theta=np.vstack([np.full(4, 0.01), np.full(4, 0.95)]), pi=np.array([0.95, 0.05]))
+        ma, mb = rec.fit_contrast_two_copy(draws_a, draws_b, base, update_bg=True)
+        obs = np.array([[1, 0, 0, 0], [0, 0, 0, 0]], dtype=np.int8)
+        llr = rec.two_copy_log_marginal(obs, ma, mb) - rec.two_copy_log_marginal(obs, mb, mb)
+        self.assertTrue(np.allclose(llr, 0.0, atol=1e-12))
+
+    def test_chain_hmm_bridges_missing_part_and_rewards_coupling(self):
+        np = self.np
+        rec = self.rec
+        rng = np.random.default_rng(77)
+        # Two windows, each with K=1 template + background
+        p_ref = np.full(8, 0.5)
+        seq0 = np.array([[0.95, 0.95, 0.95, 0.95, 0.05, 0.05, 0.05, 0.05]])
+        seq1 = np.array([[0.05, 0.05, 0.05, 0.05, 0.95, 0.95, 0.95, 0.95]])
+        m0 = rec.TwoCopyModel(theta=np.vstack([p_ref, seq0]), pi=np.array([0.7, 0.3]))
+        m1 = rec.TwoCopyModel(theta=np.vstack([p_ref, seq1]), pi=np.array([0.7, 0.3]))
+
+        # Simulate Cohort A where template 1 in window 0 strongly couples with template 1 in window 1
+        def sim_cohort(n_sim, coupled):
+            c1_0 = (rng.random(n_sim) < 0.3).astype(int)
+            c2_0 = (rng.random(n_sim) < 0.3).astype(int)
+            if coupled:
+                c1_1 = np.where(rng.random(n_sim) < 0.95, c1_0, (rng.random(n_sim) < 0.3).astype(int))
+                c2_1 = np.where(rng.random(n_sim) < 0.95, c2_0, (rng.random(n_sim) < 0.3).astype(int))
+            else:
+                c1_1 = (rng.random(n_sim) < 0.3).astype(int)
+                c2_1 = (rng.random(n_sim) < 0.3).astype(int)
+            d0 = (rng.random((n_sim, 8)) < 0.5 * (m0.mu()[c1_0] + m0.mu()[c2_0])).astype(np.int8)
+            d1 = (rng.random((n_sim, 8)) < 0.5 * (m1.mu()[c1_1] + m1.mu()[c2_1])).astype(np.int8)
+            return [d0, d1]
+
+        train_a = sim_cohort(400, coupled=True)
+        train_b = sim_cohort(400, coupled=False)
+        chain_a = rec.fit_chain_model(train_a, [m0, m1], [0.5], n_iter=15)
+        chain_b = rec.fit_chain_model(train_b, [m0, m1], [0.5], n_iter=15)
+        # Transition T[1, 1] should be higher in coupled Cohort A than uncoupled Cohort B
+        self.assertGreater(float(chain_a.transitions[0][1, 1]), float(chain_b.transitions[0][1, 1]) + 0.2)
+
+        # Missing second window should not crash and all-missing returns exact 0.0
+        x_miss_all = [np.full((1, 8), -1, dtype=np.int8), np.full((1, 8), -1, dtype=np.int8)]
+        self.assertAlmostEqual(float(rec.chain_log_marginal(x_miss_all, chain_a, chain_b)[0]), 0.0, places=10)
+
+        # Coherent test individual carrying (1, 1) scores higher under coupled A than uncoupled B
+        x_coh = [np.array([[1, 1, 1, 1, 0, 0, 0, 0]], dtype=np.int8),
+                 np.array([[0, 0, 0, 0, 1, 1, 1, 1]], dtype=np.int8)]
+        llr_coh = float(
+            rec.chain_log_marginal(x_coh, chain_a, chain_a)[0]
+            - rec.chain_log_marginal(x_coh, chain_b, chain_b)[0]
+        )
+        self.assertGreater(llr_coh, 0.3)
+
+        # Partial missing second window still returns finite score matching window 0
+        x_part = [x_coh[0], np.full((1, 8), -1, dtype=np.int8)]
+        lm_part = float(rec.chain_log_marginal(x_part, chain_a, chain_a)[0])
+        lm_w0 = float(rec.two_copy_log_marginal(x_coh[0], m0, m0)[0])
+        self.assertAlmostEqual(lm_part, lm_w0, places=8)
+
+
+if __name__ == "__main__":
+    unittest.main()
