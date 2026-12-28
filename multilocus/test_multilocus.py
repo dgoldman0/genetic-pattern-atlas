@@ -1,9 +1,10 @@
 import itertools
 import unittest
+from unittest.mock import patch
 import numpy as np
 
 from inference import (CROSS, LOCAL, calibrate, methods, ranking, repeat, scenarios)
-from measure import local, observed
+from measure import DATA, historical, local, observed
 from select_routes import allocate, windows
 from results import assignment, paired
 
@@ -67,6 +68,15 @@ class MultiLocus(unittest.TestCase):
         x = np.array([0,1,0,1])
         obs = observed(x,1-x,[1,1,0,1],[0,0,0,1],[1,1,1,0])
         np.testing.assert_array_equal(obs,[0,2,2,3])
+
+    def test_empty_map_window_keeps_all_candidates(self):
+        case = dict(loci=[(8,20,[1,2])], targets=[3], search=[4,5], hidden=[6], cohort='c')
+        plan = dict(cases=[case], refs={'c':[7]})
+        with patch.dict(DATA, plan=plan, tv={8:(np.array([19.,28.]),np.arange(2))}, clear=True):
+            records = historical(0)
+        self.assertEqual([r['row'] for r in records], [0,1,2])
+        for r in records:
+            self.assertEqual((r['supported'],r['markers'],r['draws']), (0,0,0))
 
     def test_local(self):
         rng = np.random.default_rng(888)

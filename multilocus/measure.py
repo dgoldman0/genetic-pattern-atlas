@@ -49,6 +49,12 @@ def historical(index):
         candidates = case['targets'] + case['search']
         all_rows = who + candidates + ref + case['hidden']
         require(len(all_rows) == len(set(all_rows)), 'Repeated role')
+        if not len(cols):
+            # No markers survive the physical exclusions. Preserve the entire
+            # candidate roster as unsupported without asking for frequencies.
+            result.extend(records(index, slot, chrom, start, np.empty((len(who),0)),
+                                  np.empty((len(candidates),0)), cols, None, None, None))
+            continue
         counts = reference_counts(unpack_dosage(DATA['packed'], np.array(ref), cols))
         f = prepare(counts, mode='integrated', model=FREQ_MODEL)
         use = f.eligible & (f.common | (counts.minor_profiles >= 2))
