@@ -11,6 +11,7 @@ from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
 ROOT = Path(__file__).resolve().parent
+STUDIES = ROOT / "studies"
 SNAPSHOT = "933d405171fe5ac0945f4e6b500593dd6803f2e1"
 BUNDLE = ROOT / "work/archives/atlas-evidence-933d405.zip"
 RECONSTRUCTION = "228b0997f18f358e3265c7c03d8132959c92dfbaef2c02ebdb16aa10dc4587a5"
@@ -50,7 +51,7 @@ def inventory():
     local, archived = {}, {}
     for study, digest in MANIFESTS.items():
         manifest = f"{study}/checksums.sha256"
-        data = (ROOT / manifest).read_bytes()
+        data = (STUDIES / manifest).read_bytes()
         check(data, digest, manifest)
         local[manifest] = digest
         for line in data.decode().splitlines():
@@ -65,13 +66,13 @@ def inventory():
 
 
 def rows(name):
-    with (ROOT / name).open(encoding="utf-8", newline="") as stream:
+    with (STUDIES / name).open(encoding="utf-8", newline="") as stream:
         return list(csv.DictReader(stream, delimiter="\t"))
 
 
 def compact(local, archived):
     for name, digest in local.items():
-        check((ROOT / name).read_bytes(), digest, name)
+        check((STUDIES / name).read_bytes(), digest, name)
     # Check all split indexes independently against the original manifests.
     for path in ("calibration/evidence/fit_full", "calibration/evidence/test",
                  "tracking/evidence/train", "tracking/evidence/test"):
@@ -88,14 +89,14 @@ def compact(local, archived):
                 "Joint recoveries exceed partner or location recoveries")
     print(f"Checked {len(local)} compact records, archive indexes and search totals.", flush=True)
     # These studies keep independent archives outside the published ZIP.
-    check((ROOT / "reconstruction/evidence/independence.tsv").read_bytes(), IDENTITY_AUDIT, "identity audit")
+    check((STUDIES / "reconstruction/evidence/independence.tsv").read_bytes(), IDENTITY_AUDIT, "identity audit")
     for study, pin in (("reconstruction", RECONSTRUCTION), ("expansion", EXPANSION),
                        ("carriers", CARRIERS), ("flanks", FLANKS),
                        ("copies", COPIES), ("extent", EXTENT), ("multilocus", MULTILOCUS),
                        ("structures", STRUCTURES), ("guidance", GUIDANCE),
                        ("empirical", EMPIRICAL), ("atlas", ATLAS),
                        ("cross_scale", CROSS_SCALE)):
-        folder = ROOT / study
+        folder = STUDIES / study
         check((folder / "checksums.sha256").read_bytes(), pin, f"{study} manifest")
         subprocess.run([sys.executable, "-B", str(folder / "audit.py")], check=True)
 
@@ -107,7 +108,7 @@ def from_history(dest, archived):
                         SNAPSHOT, "--", *sorted(archived)], cwd=ROOT, check=True,
                        env={**os.environ, "GIT_NO_LAZY_FETCH": "1"})
     except (FileNotFoundError, subprocess.CalledProcessError) as exc:
-        raise ValueError(f"Cannot read {SNAPSHOT} locally. Supply --bundle PATH or see EVIDENCE.md.") from exc
+        raise ValueError(f"Cannot read {SNAPSHOT} locally. Supply --bundle PATH or see OPERATIONS.md.") from exc
 
 
 def unpack(bundle, archived, dest=None):
@@ -126,7 +127,7 @@ def unpack(bundle, archived, dest=None):
 
 def assemble(local, archived, bundle, dest):
     for name, digest in local.items():
-        data = (ROOT / name).read_bytes()
+        data = (STUDIES / name).read_bytes()
         check(data, digest, name)
         path = dest / name
         path.parent.mkdir(parents=True, exist_ok=True)
