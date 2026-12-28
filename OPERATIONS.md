@@ -52,13 +52,38 @@ The full 22-autosome `schema: 1` build (`--chroms 1-22 --include-evaluation`, pi
 - **Evaluation ledger** (`eval_cores.tsv`) has 230 rows with SHA-256 `786cd5522b9666af204e85eae24e3cf7c4b00dd493e8ac9ab6e27009b2e317cf`.
 - The original `build_report.json` records the component counts and calibration weights. Its SHA-256 is `0d7dd060249ca971ff4108f8a1204324c2b159d171f8960b8b61f7fa3e1b9825`, including the original timings.
 
-### Reproduce the autosomal benchmark
+### Verified descriptive catalog (`atlas-catalog-v1`)
 
-Set `RELEASE` to the registry collection directory, `PANEL` to the public Study 71 merged bundle and `OUT` to a fresh directory. The [input ledger](studies/multilocus/inputs.tsv) identifies the registry and all three panel files by size and SHA-256. The following check uses only the panel entries from that historical ledger. The builder checks the collection digest, marker digest, row order and matrix shape.
+The separate 22-autosome descriptive catalog (`--mode catalog --review-policy catalog --chroms 1-22`) was built at commit `d948a4e` against `genetic-networks` collection `5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b`, Discovery `cf2993e`, and the Study 71 `merged_45panel` bundle. It is cached outside Git at `work/archives/atlas-catalog-v1/` (`281,262,671` bytes across the 7 store files) and matched a concurrent repeat build byte for byte.
+
+- **Store census:** `23,644` evidence blocks, `28,199` pattern vertices, `43,550` person incidences (`43,534` supported across `2,669` individuals and `42 / 45` networks), `252,429` edges (`249,958` cross-scale), and `27,164` allele profiles.
+- **Pattern breakdown:** `14,311` `ibd_clade:core_segment` vertices span `12,613` cores (`6,504` `multi_ge3`, `6,109` measured `pair_2`, `1,118` multi-copy, and `4,872` matching `--strict-standard`); `13,888` `short_ld:local_haplotype` vertices span `3,677` windows fit on `8,106` non-IBD genomes.
+- **Map and projection coverage:** `9,831` `grch37_1240k_std`, `2,323` `grch37_pacific_offset`, `293` `grch37_armenia_offset`, `145` `grch37_jewish_imputed` (`63` from `jewish-exploratory`), and `21` `grch37_mediterranean_legacy` cores, with `0` dropped physical-`bp` projections.
+- **Manifest pin (`store/manifest.json`):** `2,051` bytes, SHA-256 `006471138d345298aa66dd66017410b30bb26d9c62dd786606aea6766c5a0c77`.
+- **Profiles archive (`store/profiles.npz`):** SHA-256 `97e54ddd0fa82593e8927d9d8ee7572041ba3fa6404d858e419f73223e0d4236`.
+- **Build report (`build_report.json`):** SHA-256 `9866c4825c8bc2e57334452648cd6e104eca37d4cfb844214a4576fac7d3fc5a`. Two concurrent single-threaded builds finished in `11m 51s` and `11m 50s` with `6.45 GiB` peak memory each and produced byte-identical store files.
 
 ```sh
-set -e
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+nice -n 15 python3 -B -W error -m pattern_atlas.builders.run_build \
+  --release-dir "$RELEASE" --expected-collection "$COLLECTION" --panel-dir "$PANEL" \
+  --mode catalog --review-policy catalog --chroms 1-22 \
+  --name atlas-catalog-v1 --out-dir "$OUT"
+pattern-atlas verify "$OUT/store"
+diff -qr work/archives/atlas-catalog-v1/store "$OUT/store"
+```
+
+### Reproduce the autosomal benchmark
+
+Set `REGISTRY` to the Genetic Networks checkout and `OUT` to a fresh directory. Genetic Networks maintains the [four-file genotype bundle](https://github.com/dgoldman0/genetic-networks/blob/main/GENOTYPES.md) separately from the portable registry. Its verifier selects the bundle by collection digest and checks the release and bundle files against their pins. To check an external copy, add `--bundle DIR` to the verifier command.
+
+The registered files reproduce Study 71's original merge. The second check below compares the three builder inputs against the [historical ledger](studies/multilocus/inputs.tsv). The builder checks the collection digest, marker digest, row order and matrix shape.
+
+```sh
+set -eu
 COLLECTION=5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b
+RELEASE="$REGISTRY/releases/$COLLECTION"
+PANEL=$(python3 -B "$REGISTRY/genotype_bundle.py" "$RELEASE")
 python3 -B - "$PANEL" <<'PY'
 from pathlib import Path
 import sys

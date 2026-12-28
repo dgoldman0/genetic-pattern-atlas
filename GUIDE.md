@@ -36,7 +36,24 @@ pattern-atlas find path/to/store --chrom 20 --start-cm 10 --end-cm 35 --builder 
 
 # 0.5 cM short-LD haplotypes across chromosome 22
 pattern-atlas find path/to/store --chrom 22 --builder short_ld --limit 100
+
+# Filter a descriptive catalog down to strictly clean, standard-map multi-person cores
+pattern-atlas find path/to/catalog_store --chrom 20 --builder ibd_clade --strict-standard
+
+# Inspect a specific source map or contributor tier inside a descriptive catalog
+pattern-atlas find path/to/catalog_store --builder ibd_clade --source-map grch37_pacific_offset
+pattern-atlas find path/to/catalog_store --builder ibd_clade --core-tier multi_ge3 --max-review-tier none --exclude-exploratory
 ```
+
+Query-time strictness flags narrow a broad descriptive catalog without rebuilding the store:
+
+| Flag | Effect |
+|---|---|
+| `--core-tier {multi_ge3,pair_2}` | Selects Pass-1 multi-contributor clusters (`>= 3` people) or non-interfering Pass-2 measured two-person segments. |
+| `--max-review-tier <tier>` | Bounds the review mix of contributors behind each pattern (`none`, `pass`, `lineage_unknown`, `damage_unknown`, `provisional_pass`). |
+| `--source-map <map_id>` | Restricts results to patterns backed by one GRCh37 source map. |
+| `--exclude-exploratory`, `--exclude-alt-map` | Omits exploratory `jewish-exploratory` patterns or physically projected alternate-map patterns. |
+| `--strict-standard` | Combines `multi_ge3`, `max_review_tier <= pass`, standard map only, and non-exploratory in one switch. |
 
 Output columns:
 
@@ -61,16 +78,17 @@ pattern-atlas inspect path/to/store --vertex vtx_... --relation flank_short_ld_r
 pattern-atlas inspect path/to/store --vertex vtx_... --relation cross_scale_branch
 ```
 
-The JSON payload contains four coordinated views:
+The JSON payload contains five coordinated views:
 
-1. **`vertex`**: Interval coordinates, `copy_resolution` (`unresolved_pseudohaploid`, `multi_copy_mixture`, or `phased`), `evidence_block_ids`, `profile_digest`, and fit metadata (`core_index`, `copy_index`, `n_copies`, `loco_gain`).
-2. **`competing_vertices`**: All sibling `vertex_id`s sharing the same `competing_set_id`. Each core resolves up to four fitted components describing competing local allele profiles while keeping physical phase open.
-3. **`edges`**: Incident relationships sorted by `|effect_size|`:
+1. **`vertex`**: Interval coordinates, `copy_resolution` (`unresolved_pseudohaploid`, `multi_copy_mixture`, or `phased`), `evidence_block_ids`, `profile_digest`, and fit metadata (`core_index`, `copy_index`, `n_copies`, `loco_gain`, plus catalog strictness fields `core_tier`, `max_review_tier`, `review_counts`, `source_maps`, `source_layers`, `has_provisional`, `has_alt_map`, and `has_exploratory`).
+2. **`evidence_blocks`**: Full `EvidenceBlock` records referenced by the vertex, including marker digests and catalog block provenance (`supports`, `source_maps`, `orig_bp_span`, and physical-projection marker digests).
+3. **`competing_vertices`**: All sibling `vertex_id`s sharing the same `competing_set_id`. Each core resolves up to four fitted components describing competing local allele profiles while keeping physical phase open.
+4. **`edges`**: Incident relationships sorted by `|effect_size|`:
    - `competing_copy`: Connects alternative copies inside the same core and records the leave-one-contributor-out log-likelihood gain (`loco_gain`) over a single consensus.
    - `contains_scale`: Interior 0.5 cM `short_ld` haplotypes enriched among this copy's fit contributors relative to the held-out `reference` background.
    - `flank_short_ld_left` / `flank_short_ld_right`: Non-IBD 0.5 cM `short_ld` haplotypes within 6 cM on either flank enriched among this copy's fit contributors.
    - `cross_scale_branch`: Flanking `short_ld` haplotypes that differentiate one copy from its siblings in a multi-copy core (`effect_size >= 0.15`), naming the competing copy vertices in `competing_alternatives`.
-4. **`total_edges`**: Complete incident edge count before `--limit` truncation.
+5. **`total_edges`**: Complete incident edge count before `--limit` truncation.
 
 ## 5. Look up biological-person provenance
 
@@ -95,17 +113,20 @@ When reading `build_report.json`, `eval_cores.tsv`, or the [autosomal evidence a
 - **One-sided flanking continuation (`auc_sp_mc_net` → `auc_sp_gated_flank_net`, `auc_mc_sum_net` → `auc_fu_gated_flank_net`):** Adds `max(0, flank_left) + max(0, flank_right)` matched to the top-scoring copy so a recombinant flank leaves strong core support intact. Flank rescue delivers its strongest lift on low-signal or masked cores (`+0.0582` mean AUC where baseline `< 0.85`), while already-high cores (`>= 0.85`) remain flat.
 - **Same-network nomination AUC (`auc_pc_net`, `auc_cons_net`, `auc_mc_sum_net`, `auc_mp_net`):** Compares retrieval of regional screening nominations against LOCO `PC1..PC10`, single consensus, and the strongest pairwise donor. Because regional nominations come largely from broad screening windows (`228/295` baseline candidates and `6/295` half-core measured overlaps across `53` individuals in `atlas-autosomes-v1`), read AUC as regional retrieval performance; independent family or phased records support claims about physical transmission, and pairwise search in Discovery remains the direct baseline for person-level donor ranking.
 - **Disjoint evidence across vertices:** Call `store.check_disjoint_evidence(vertex_ids)` before combining evidence across vertices to identify shared `EvidenceBlock` IDs, and check overlapping markers and shared upstream screens whenever combining nearby windows.
-- **Benchmark coverage vs. descriptive catalog scope:** The 5-role benchmark allocates half of eligible IBD contributors to `fit` (`2,152` long cores across 22 autosomes) to preserve held-out evaluation. Broader descriptive inventories using all eligible contributors (`5,225`–`5,368` candidate cores counted in [audits/AUTOSOMES.md](audits/AUTOSOMES.md)) belong in a separate catalog store with its own provenance.
+- **Benchmark coverage vs. descriptive catalog scope:** The 5-role benchmark allocates half of eligible IBD contributors to `fit` (`2,152` long cores across 22 autosomes) to preserve held-out evaluation. Separate descriptive catalogs (`--mode catalog`, such as `atlas-catalog-v1` recorded in [OPERATIONS.md](OPERATIONS.md#verified-descriptive-catalog-atlas-catalog-v1)) fit patterns across all eligible contributors and physically projected alternate maps while stamping per-vertex strictness provenance for query-time filtering.
 
 ## 7. Build a multi-scale store
 
-Install the [pinned compute environment](OPERATIONS.md#numerical-environment) (all three Discovery packages plus `.[compute]`). Set `COLLECTION` to the expected SHA-256 of the registry's `checksums.tsv`, and verify the 2-bit panel files (`panel.tsv`, `markers.snp`, `panel.npz`) against their recorded sizes and digests before running.
+Install the [pinned compute environment](OPERATIONS.md#numerical-environment). For a registered collection set `REGISTRY` to the Genetic Networks checkout and `COLLECTION` to the expected SHA-256 of its release's `checksums.tsv`. Use the registry's verified panel directory for either benchmark or catalog builds. The [autosomal replay instructions](OPERATIONS.md#reproduce-the-autosomal-benchmark) give the original collection pin.
 
 ```sh
+set -eu
+RELEASE="$REGISTRY/releases/$COLLECTION"
+PANEL=$(python3 -B "$REGISTRY/genotype_bundle.py" "$RELEASE")
 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1 \
 python3 -B -m pattern_atlas.builders.run_build \
-  --release-dir /path/to/genetic-networks/release \
-  --panel-dir /path/to/packed_panel \
+  --release-dir "$RELEASE" \
+  --panel-dir "$PANEL" \
   --expected-collection "$COLLECTION" \
   --chroms 20-22 \
   --name atlas-chr20-22 \
@@ -121,3 +142,25 @@ What `run_build` executes in order:
 5. **Persist deterministically (`store.py`):** Writes `out-dir/store/` (`schema: 1`) and `out-dir/build_report.json` (plus `out-dir/eval_cores.tsv` when `--include-evaluation` is passed for a pre-registered evaluation or exact replay).
 
 Omit `--include-evaluation` during exploratory development so the `evaluation` cohort stays reserved until a build is locked.
+
+### Build a descriptive catalog (`--mode catalog`)
+
+To build a separate descriptive catalog across all eligible individuals and GRCh37 source maps, pass `--mode catalog` using the same verified `$RELEASE`, `$PANEL`, and `$COLLECTION` inputs:
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1 \
+python3 -B -m pattern_atlas.builders.run_build \
+  --release-dir "$RELEASE" \
+  --panel-dir "$PANEL" \
+  --expected-collection "$COLLECTION" \
+  --mode catalog --review-policy catalog \
+  --chroms 1-22 \
+  --name atlas-catalog-v1 \
+  --out-dir work/atlas_catalog_v1
+```
+
+In `--mode catalog`, the builder populates three fit-only roles (`reference`, `catalog`, `fit`) and leaves `discovery` and `evaluation` empty:
+
+- **Screen rosters and align maps:** Enforces Discovery's identity holds and duplicate collapses unconditionally, then admits the selected `--review-policy` (`strict`, `clean_pass`, `clean`, or `catalog` up through exact warning-free `PROVISIONAL_PASS`). Additional same-map measured links enter without duplicating regional selections, while alternate GRCh37 maps and checksum-verified `alternatives/jewish-exploratory.jsonl` project onto `grch37_1240k_std` markers via `MarkerAxis` physical base-pair bounds.
+- **Fit broad `short_ld` and two-pass `ibd_clade` tiers:** Fits 0.5 cM `short_ld` templates with linear-time SVD initialization across all non-IBD `catalog` representatives. Pass 1 builds multi-contributor cores (`multi_ge3`, `>= 3` contributors); Pass 2 adds non-interfering measured two-person segments (`pair_2`, restricted to `measured_link`, `selected_window`, `recurrent_window`, and `exploratory_8cm` supports; omit with `--exclude-pair-cores`).
+- **Control strictness upfront or at query time:** Pass `--review-policy`, `--exclude-unassessed`, `--exclude-alternate-maps`, `--exclude-jewish-exploratory`, or `--exclude-pair-cores` when stricter fitting is required, or narrow a built catalog at query time with `pattern-atlas find --strict-standard` and the provenance flags in Section 3.

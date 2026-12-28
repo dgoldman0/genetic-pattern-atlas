@@ -4,7 +4,7 @@ Genetic Pattern Atlas asks which local patterns we can reconstruct from sparse a
 
 A short stretch of DNA can occur inside several longer haplotypes. People who share the middle may differ on either flank. The atlas represents each proposed pattern as a vertex and records its alternatives, boundaries, supporting observations and links to shorter patterns. A fitted component describes a possible chromosome copy. Its phase and history can remain uncertain.
 
-The [22-autosome benchmark](audits/AUTOSOMES.md) contains 2,152 long cores and 3,389 short windows. On 230 evaluated cores, combining the two scales lowered mean masked allele error by about 2.9% against a single consensus and 0.1% against the strongest individual donor. The blend beat that donor on 109 cores. These results concern prediction within previously screened regions. Coverage varies by locus, and the benchmark supplies no independent confirmation of transmission.
+The [22-autosome benchmark](audits/AUTOSOMES.md) contains 2,152 long cores and 3,389 short windows. On 230 evaluated cores, combining the two scales lowered mean masked allele error by about 2.9% against a single consensus and 0.1% against the strongest individual donor. The blend beat that donor on 109 cores. These results concern prediction within previously screened regions. Coverage varies by locus, and the benchmark supplies no independent confirmation of transmission. A separate descriptive catalog build (`--mode catalog`, `atlas-catalog-v1`) expands pattern coverage to 12,613 cores across 42 of 45 networks and all five GRCh37 source maps while recording per-pattern strictness metadata for query-time filtering.
 
 ## Package architecture
 
@@ -59,18 +59,21 @@ pattern-atlas person path/to/store --person-id M...
 
 ## Build a multi-scale store
 
-With `.[compute]` installed and pinned read-only inputs prepared:
+With `.[compute]` installed, set `REGISTRY` to the Genetic Networks checkout and `COLLECTION` to the [pinned collection digest](OPERATIONS.md#reproduce-the-autosomal-benchmark). The registry maintains a separate genotype bundle for numerical work.
 
 ```sh
+set -eu
+RELEASE="$REGISTRY/releases/$COLLECTION"
+PANEL=$(python3 -B "$REGISTRY/genotype_bundle.py" "$RELEASE")
 python3 -m pattern_atlas.builders.run_build \
-  --release-dir /path/to/genetic-networks/release \
-  --panel-dir /path/to/packed_panel \
+  --release-dir "$RELEASE" \
+  --panel-dir "$PANEL" \
   --expected-collection "$COLLECTION" \
   --chroms 20-22 \
   --out-dir work/build_chr20_22
 ```
 
-Set `COLLECTION` to the expected SHA-256 of the release manifest `checksums.tsv`. Reserve `--include-evaluation` for a prespecified evaluation or an exact replay. See [GUIDE.md](GUIDE.md) for partition rules and interpretation.
+Reserve `--include-evaluation` for a prespecified evaluation or an exact replay. See [GUIDE.md](GUIDE.md) for partition rules and interpretation.
 
 ## Repository layout
 

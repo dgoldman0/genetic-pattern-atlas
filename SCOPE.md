@@ -10,6 +10,8 @@ Genetic Pattern Atlas is the pattern-centric member of three sibling repositorie
 | How do two to six individuals relate, which donor matches a target best, and what do reusable haplotype or ancestry-control models return on raw genotypes? | [genetic-network-discovery](https://github.com/dgoldman0/genetic-network-discovery) | Supplies reusable readers (`genetic_network`), local haplotype and copy models (`genetic_kinship`), and packed-panel and LOCO ancestry baselines (`adaptive_kinship`). Imported read-only through `pattern_atlas/adapters/discovery.py`. |
 | Which competing haplotype copies sit at a locus, what alleles travel together on each copy, and which short population haplotypes sit inside or flank a copy? | **genetic-pattern-atlas** (this repository) | Defines the `schema: 1` pattern graph (`AtlasStore`), zero-dependency read-only CLI, and multi-scale builders that turn pinned upstream releases into verifiable pattern stores. |
 
+Genetic Networks also maintains the [shared historical genotype bundle](https://github.com/dgoldman0/genetic-networks/blob/main/GENOTYPES.md) for each registered collection. Benchmark and catalog builds read the same verified `panel.npz` with its roster, marker map and merge record. The pattern store's `profiles.npz` holds inferred allele profiles. A new catalog changes the fitted patterns without rewriting the shared observations.
+
 ## What lives inside Genetic Pattern Atlas
 
 1. **Canonical pattern-graph representation (`pattern_atlas.format`, `pattern_atlas.store`).** The five `schema: 1` record types, global biological-person and nuclear-family split isolation, cross-scale edge accounting, and deterministic serialization.
