@@ -1,0 +1,56 @@
+# Genetic Pattern Atlas design
+
+Can we reconstruct a stretch of inherited DNA that no one in a group has supplied in full? We can test the reconstruction by predicting alleles in someone left out of the group and by searching for another carrier.
+
+Genetic Pattern Atlas is a research prototype. The proposed network would give each reconstructed pattern an identity of its own. Researchers could then follow the same pattern across searches, even when the best evidence for it comes from different people at different markers.
+
+## Three matches, two explanations
+
+Suppose Alice, Bob and Carol each match the other two across the same stretch of an autosome. Each person has two copies of that stretch. Even if we knew that each pair shared exactly one copy throughout, two explanations would still fit. Each letter below represents a distinct pattern of alleles across the stretch.
+
+| Person | One pattern common to all three | A different pattern for each pair |
+|---|---|---|
+| Alice | X and A | X and Y |
+| Bob | X and B | X and Z |
+| Carol | X and C | Y and Z |
+
+Both arrangements give the same triangle of pairwise matches, with the same coordinates and copy counts. In the first, all three carry X. In the second, Alice shares X with Bob and Y with Carol. Bob and Carol share Z.
+
+Now suppose Alice carries G on both copies at a marker where Bob and Carol lack observations. What does that tell us about the copy **Bob and Carol share with each other**? Ignoring mutation and measurement error, X must carry G in the first arrangement. In the second, Alice tells us about X and Y, leaving the allele on Z open. The two explanations lead to different predictions at the missing marker.
+
+## How people connect patterns
+
+The [original network](https://github.com/dgoldman0/genetic-networks) represents people as vertices. An edge records a supported comparison between two people over a particular interval. A search can start with a person and follow those comparisons to other people.
+
+Genetic Pattern Atlas would also allow a search to start with a pattern. If we knew both copies for everyone across this interval, we could draw each pattern as a vertex and each person as an edge joining the two patterns they carry. The first arrangement would form a star around X. The second would form a triangle between X, Y and Z.
+
+With incomplete observations, even the choice between the star and the triangle may be uncertain. The proposed **bipartite graph** keeps both people and patterns as vertices. Each connection represents a hypothesis about which of a person's chromosome copies carries a pattern and over what stretch. Sharing can end on one copy while it continues on the other.
+
+The model assigns probabilities to combinations of connections. For example, Bob might carry X on one copy and Z on the other. If we observe only one allele from Bob at a marker, either copy could have supplied it. The model weighs both possibilities and counts the observation once. Evidence on another chromosome may help identify likely contributors. The assignment of copies starts afresh on each chromosome.
+
+## Why keep the networks separate?
+
+One database could store both graphs. Both can represent uncertainty. The reason to keep them logically separate is that a new reconstruction can change what we think people share while every source measurement stays the same.
+
+The original network preserves what a source study reported. Its [regional interval records](https://github.com/dgoldman0/genetic-networks/blob/54269ddeeae25526fe0505a2d7bea7450c0b0098/OPERATIONS.md#regional-candidate-intervals) keep the broader candidate stretches alongside the window selected for a pair. Repeated marker selections may support that window while leaving both ends of the larger stretch uncertain. These candidates guide review without creating additional paths through the original network.
+
+[Genetic Network Discovery and Genetic Kinship](https://github.com/dgoldman0/genetic-network-discovery/blob/f52336dbb1191c93cae9d7acfa62d5f33b835cd1/LOCI.md) can already find overlapping groups and compare copy assignments using the source studies' marker observations. Genetic Pattern Atlas would preserve alternative reconstructions for reuse. Each version would record allele probabilities at individual markers, competing copy assignments and the evidence for where sharing begins and ends. A later fit could split one proposed pattern into two.
+
+Each version would refer back to the people, assays, genetic map, marker observations and model used to fit it. When a reconstruction uses regional candidates, it needs to identify both the original graph and the collection containing those candidates. Two collections can have identical links and different supporting records.
+
+The distinction matters when a search proposes a new carrier. A network path, an inferred allele or a second analysis of the same observations supplies no independent confirmation. Adding a supported link to the original network requires separate evidence and review.
+
+## What would establish the value of a pattern?
+
+Consider a person whose observations overlap too little with any single contributor for a reliable pairwise match. One contributor might cover the left end of the region, a second the right end and a third enough of both to help identify the shared copy. Could the combined pattern reveal a carrier whom every individual comparison missed?
+
+Two questions need separate tests.
+
+1. **Can we predict missing alleles?** Reserve people and contiguous marker blocks before fitting. Compare predictions on the withheld observations with those from the starting pair and from pooling contributors equally. Check how often predictions at each confidence level prove correct.
+2. **Can we find another carrier?** Keep candidates out of the reconstruction. Repeat the entire search on controls, including cases with no carrier, a different copy or sharing that ends just short of the full interval. Count false nominations, missed carriers and abstentions. A well-supported middle can coexist with an unresolved endpoint.
+
+The [chromosome 22 experiment](benchmark/README.md) improved allele prediction while falling short of its carrier recovery goal. The [sparse chromosome 21 comparison](sparse_anchors/README.md) and [autosomal calibration](calibration/README.md) show how coverage and partial sharing affect that distinction.
+
+In the [tracking study](tracking/README.md), simulations tested joint assignments and family observations checked transmissions. Historical searches used marker scores and network contacts to recover existing links. The reliability of new historical matches remains open.
+
+If reconstructed patterns predict DNA in new people, researchers could ask where and when those patterns occur across sampled populations. Connecting those observations to a particular ancestor or migration would require further evidence.

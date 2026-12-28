@@ -2,6 +2,8 @@
 
 Genetic Pattern Atlas is a research prototype for reconstructing short stretches of inherited DNA from incomplete observations. It estimates which alleles people may have shared and tests whether that pattern helps find another carrier. The experiments use [public historical networks](https://github.com/dgoldman0/genetic-networks) and the [Genetic Network Discovery toolkit](https://github.com/dgoldman0/genetic-network-discovery) to compare people and markers.
 
+The [project design](DESIGN.md) shows how three people can match one another at the same location even when no single pattern is common to all three.
+
 **The strongest evidence supports ranking people for review when the stretch of DNA is known.** In 5,306 historical searches, the recorded partner appeared in the first ten results 55.6% of the time using markers alone and 67.9% when the ranking also used links on other chromosomes. Shared contacts accounted for the gain.
 
 When only the chromosome was known, the toolkit ranked the recorded partner in the top ten in 81.9% of the same cases. In just 16.2% of all cases, it also located the recorded stretch of DNA for that person. Network links can raise a person's rank, but they give every stretch of that person's chromosome the same bonus.
