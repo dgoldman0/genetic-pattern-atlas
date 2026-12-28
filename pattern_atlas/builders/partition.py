@@ -69,8 +69,8 @@ def build_partition(
 
     all_edges = list(rel["links"])
     all_edges.extend((r["a"], r["b"]) for r in rel["relationships"])
-    for rec in rel["regional_records"]:
-        all_edges.append((rec["a"], rec["b"]))
+    # Discovery binds every regional screen to one of these measured
+    # links. Its endpoints are already in the component inventory.
     full_comp = _connected_components(all_edges)
 
     close_edges = [
@@ -103,11 +103,7 @@ def build_partition(
     ibd_people: set[str] = set()
     ibd_comps: set[str] = set()
     for rec in rel["regional_records"]:
-        if rec["map_id"] != "grch37_1240k_std":
-            raise ValueError(f"Unsupported map_id {rec['map_id']}")
         a, b = rec["a"], rec["b"]
-        if a not in person_meta or b not in person_meta:
-            continue
         ra, rb = person_meta[a]["row"], person_meta[b]["row"]
         for iv in rec["intervals"]:
             c = int(iv["chrom"])

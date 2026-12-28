@@ -10,9 +10,8 @@ import numpy as np
 
 from ..adapters.discovery import estimate_reference_frequencies, unpack_dosage
 from ..format import EvidenceBlock, PatternEdge, PatternVertex, PersonPatternIncidence, content_id
-from ..models.baselines import auc_score, fit_logistic_ridge, tech_design_matrix
+from ..models.baselines import auc_score, fit_logistic_ridge
 from ..models.haplotype import (
-    ERROR,
     fit_multicopy_cluster,
     loo_multicopy_alleles,
     score_multicopy_cluster,
@@ -507,19 +506,21 @@ def build_and_evaluate(
                         ))
 
         fit_set_core = set(cand["fit_rows"])
-        true_heldout: dict[str, set[int]] = {"discovery": set(), "evaluation": set()}
+        # Regional overlaps supply retrieval labels. The source screen
+        # can nominate a much wider interval than its measured window.
+        nominations: dict[str, set[int]] = {"discovery": set(), "evaluation": set()}
         for ra, rb, ivs, ive in all_iv_by_chrom[c]:
             ov = max(0.0, min(ive, e_cm) - max(ivs, s_cm))
             if ov < 0.5 * (e_cm - s_cm):
                 continue
             if ra in fit_set_core and rb not in fit_set_core:
                 r_b = row_to_meta[rb]["role"]
-                if r_b in true_heldout:
-                    true_heldout[r_b].add(rb)
+                if r_b in nominations:
+                    nominations[r_b].add(rb)
             elif rb in fit_set_core and ra not in fit_set_core:
                 r_a = row_to_meta[ra]["role"]
-                if r_a in true_heldout:
-                    true_heldout[r_a].add(ra)
+                if r_a in nominations:
+                    nominations[r_a].add(ra)
 
         cores.append({
             "core_index": core_idx, "chrom": c, "start_cm": s_cm, "end_cm": e_cm,
@@ -527,7 +528,7 @@ def build_and_evaluate(
             "use_fit_rows": use_fit_rows, "c_dos": c_dos, "cluster": cluster, "copy_vids": copy_vids,
             "comp_set_id": cset_id, "per_copy_flanks": per_copy_flanks,
             "p_sld_copies": np.stack(per_copy_p_sld, axis=0),
-            "true_heldout": true_heldout,
+            "nominations": nominations,
             "fit_sites": {row_to_meta[int(r)]["site"] for r in cand["fit_rows"]},
             "fit_nets": {row_to_meta[int(r)]["net"] for r in cand["fit_rows"]},
         })
@@ -564,13 +565,13 @@ def build_and_evaluate(
 
     for core in cores:
         c = core["chrom"]
-        true_d = core["true_heldout"]["discovery"]
-        if not true_d:
+        nominated_d = core["nominations"]["discovery"]
+        if not nominated_d:
             continue
         t_d = unpack_dosage(packed, disc_rows, core["e_cols"])
         sc_d_full = score_multicopy_cluster(core["cluster"], core["c_dos"], t_d, core["e_block"], core["n_blocks"], core["mu"], core["var"], core["is_rare"])
         sup_d = sc_d_full["n_obs"] >= MIN_OBS_CORE
-        y_d = np.array([int(r) in true_d for r in disc_rows], dtype=bool)
+        y_d = np.array([int(r) in nominated_d for r in disc_rows], dtype=bool)
         pos_d = sup_d & y_d
         if np.any(pos_d):
             md = sha256(core["e_cols"].astype("<i8").tobytes()).hexdigest()
@@ -663,13 +664,13 @@ def build_and_evaluate(
 
     for core in cores:
         c = core["chrom"]
-        true_e = core["true_heldout"]["evaluation"]
-        if not true_e:
+        nominated_e = core["nominations"]["evaluation"]
+        if not nominated_e:
             continue
         t_e = unpack_dosage(packed, eval_rows, core["e_cols"])
         sc_full = score_multicopy_cluster(core["cluster"], core["c_dos"], t_e, core["e_block"], core["n_blocks"], core["mu"], core["var"], core["is_rare"])
         sup_e = sc_full["n_obs"] >= MIN_OBS_CORE
-        y_e = np.array([int(r) in true_e for r in eval_rows], dtype=bool)
+        y_e = np.array([int(r) in nominated_e for r in eval_rows], dtype=bool)
         pos_e = sup_e & y_e
         if int(pos_e.sum()) == 0:
             continue

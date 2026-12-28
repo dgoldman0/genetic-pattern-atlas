@@ -18,7 +18,7 @@ Suppose Alice, Bob, and Carol each match the other two across the same stretch o
 
 Both arrangements yield identical pairwise coordinates and copy counts. Yet if Alice carries G on both copies at a marker unobserved in Bob and Carol, the first arrangement predicts G on the copy Bob and Carol share, whereas the second tells us about X and Y while leaving Z open.
 
-Multi-contributor IBD clusters in real historical networks frequently contain three or more distinct chromosome copies sharing overlapping pairwise edges. In `pattern_atlas/models/haplotype.py`, each multi-cM core fits a general **$C$-copy mixture** (`C = 1..4`, up to 24 fit contributors), adding a new copy only when leave-one-contributor-out log-likelihood gain exceeds the copy penalty. Each fitted copy becomes its own sibling `PatternVertex` under a shared `competing_set_id`, linked by explicit `competing_copy` edges rather than averaged into one consensus.
+For each core, Genetic Kinship fits one to four components to observations from up to 24 contributors. Its `genetic_kinship.reconstruction.haplotype` model scores proposed splits by the gain in leave-one-contributor-out log likelihood after a penalty for complexity. Each fitted component becomes a sibling `PatternVertex` under one `competing_set_id`. The `competing_copy` edges let a reader compare alternative allele profiles. Inferring how many historical lineages carried them would require independent evidence.
 
 ## Which extensions travel together?
 
@@ -35,12 +35,9 @@ The [pairing validation study](studies/flanks/README.md#when-can-a-confident-pai
 
 ## Cross-scale integration: short-LD haplotypes meet multi-cM IBD cores
 
-Short population-level haplotypes (`~0.5 cM`, fitted without IBD annotations on non-IBD catalog genomes) and multi-cM IBD cores (`6–12 cM`, fitted on IBD cluster contributors) capture different biological timescales:
+The atlas fits short templates of common variation in 0.5 centimorgan (cM) windows on the separate catalog sample. These patterns describe local linkage disequilibrium (LD). Regional screens for identity by descent (IBD) nominate longer cores of 6–12 cM where several people may share a chromosome segment. A short template inside a core can help predict an unobserved allele. One on a flank can help distinguish possible continuations.
 
-- **Short-LD templates (`short_ld`)** capture local linkage disequilibrium across common variation and can be projected densely across all genomes, including low-coverage individuals outside any recorded IBD cluster.
-- **Multi-copy IBD cores (`ibd_clade`)** capture longer, rarer shared transmissions that sharpen allele prediction and carrier discrimination well beyond genome-wide ancestry PCs.
-
-The chr20–22 cross-scale pilot ([studies/cross_scale/README.md](studies/cross_scale/README.md)) showed that linking these two scales inside one leak-free store yields predictive information neither scale provides alone: flanking `short_ld` haplotypes rescued 50%-masked sparse cores (`0.7913` to `0.8182` same-network AUC), while copy-resolved IBD cores beat strict leave-one-1cM-block-out pairwise prediction on allele Brier (`0.092017` vs. `0.094053`). Diagnostics on those chr20–22 cores also revealed two failure modes that shaped the production `pattern_atlas` builders:
+The [chromosomes 20–22 pilot](studies/cross_scale/README.md) met four of six criteria. On 19 cores with half their markers masked, adding flanks improved mean same-network ranking from 0.7913 to 0.8182. The long-core model alone had slightly lower masked allele error than the blend. No flank passed the population permutation test and too few evaluation observations were available to test copy differentiation. The [22-autosome benchmark](audits/AUTOSOMES.md) extends the comparison to 230 evaluated cores. Its two design choices address ambiguity on the flanks.
 
 1. **Per-copy flanking edges.** Averaging flanking `short_ld` enrichment across all contributors of a mixed multi-copy cluster blurred distinct copy flanks. Production `pattern_atlas` computes `contains_scale`, `flank_short_ld_left`, and `flank_short_ld_right` edges per fitted copy vertex and emits `cross_scale_branch` edges where a flanking haplotype specifically distinguishes one copy from its siblings (`effect_size >= 0.15`).
 2. **One-sided continuation gating.** A recombination breakpoint on one flank should never subtract from a strong core match. Continuation scoring adds `max(0, flank_left) + max(0, flank_right)` matched to each individual's top-scoring copy, so non-matching recombinant flanks contribute zero penalty.
@@ -49,10 +46,10 @@ The chr20–22 cross-scale pilot ([studies/cross_scale/README.md](studies/cross_
 
 Across chromosomes, a compound local pattern (such as A–X–C vs. A–X–D) can co-occur with a distant pattern Y even when neither individual flank predicts Y alone. The [compound-structure simulation](studies/structures/README.md) and [starting-point study](studies/guidance/README.md) showed that comparing combinations jointly recovers such associations when present.
 
-In historical ancient DNA, however, genome-wide population structure drives strong raw cross-chromosome co-occurrence. In the [chr20–22 dual-builder pilot](studies/atlas/README.md), `45/45` raw cross-chromosome `short_ld` pairs beat pooled prevalence (`+0.008736`), while out-of-chromosome ancestry PCs (`chr1–19` `PC1..PC10`) explained nearly four times as much (`+0.033849`), leaving `0/105` beyond-PCA survivors under PC-stratified permutations. Accordingly:
+In the [chromosomes 20–22 pilot](studies/atlas/README.md), all 45 short-pattern pairs improved on pooled prevalence. The average improvement from ancestry components estimated on chromosomes 1–19 was almost four times as large. After adjustment and permutation tests, none of the 45 pairs or 60 compound pairs passed. The 22-autosome build evaluates local patterns. It leaves a broader search across chromosomes open.
 
-- Production evaluations always compare against **leave-one-chromosome-out (LOCO) observed-marker ridge PCA** (`lam = 0.01`, avoiding low-coverage shrinkage toward the origin) and Armijo-backtracked ridge logistic models (`pattern_atlas/models/baselines.py`).
-- Cross-chromosome co-occurrence claims require explicit PC-stratified permutation calibration; co-occurrence across chromosomes and physical continuity along one chromosome remain strictly separate edge relations.
+- For each target chromosome, `adaptive_kinship.baselines` fits ancestry principal components on reference observations from the other chromosomes and projects people by ridge regression on their observed markers. The atlas uses distance from the fitting group's centroid as a ranking baseline. A separate logistic fit on discovery observations calibrates the weights for the core and its flanks.
+- A cross-chromosome search requires permutations within ancestry strata. Separate edge types distinguish co-occurrence across chromosomes from physical continuity along one chromosome.
 
 ## Canonical `schema: 1` representation
 
@@ -68,8 +65,8 @@ In historical ancient DNA, however, genome-wide population structure drives stro
 
 ### Anti-leakage and evidence accounting
 
-- **Person- and family-level isolation rather than cross-scale prohibition.** Earlier prototypes isolated builders by blocking edges across views. `schema: 1` enforces isolation at the biological-person and nuclear-family level: every individual and parent–child/full-sibling unit belongs to exactly one global `split_role`, and no `discovery` or `evaluation` incidence may involve a person who contributed to the vertex's `fit_view`. This permits leak-free cross-scale edges between `ibd_clade` (`fit_view="ibd_clusters"`) and `short_ld` (`fit_view="non_ibd_catalog"`) vertices while mechanically rejecting leakage on `add_*`, `save()`, and `load()`.
-- **Non-double-counting.** `AtlasStore.check_disjoint_evidence(vertex_ids)` surfaces any `EvidenceBlock` shared across multiple vertices so composite analyses never count the same markers twice.
+- **Sample isolation.** Each person and parent–child or full-sibling unit belongs to one global `split_role`. A discovery or evaluation incidence cannot involve a person who contributed to the vertex's fit. An upstream screen can still have used that person's observations to nominate an interval.
+- **Evidence accounting.** `AtlasStore.check_disjoint_evidence(vertex_ids)` identifies shared block identifiers. Analyses that combine different blocks must also check for overlapping markers, reused assays and common selection.
 - **Abstentions remain distinct from negatives.** Zero observed markers force `supported=False`, `llr=0.0`, and `posterior_any=None`. Missing coverage provides no evidence against carrying a pattern.
 
 ## Identity reconciliation and project separation
@@ -77,16 +74,16 @@ In historical ancient DNA, however, genome-wide population structure drives stro
 Two publications can assay the same museum specimen. Counting both records as separate carriers or splitting them across `fit` and `evaluation` would double-count evidence and leak the target genome. Before partitioning or estimating reference frequencies, `pattern_atlas/adapters/discovery.py` screens every roster through `genetic_network.identity.Registry` at a pinned `genetic-networks` collection checksum:
 
 - Reconciled duplicate clusters retain only their designated `PRIMARY` representative, keeping all assays of one biological individual on the same side of every split.
-- Pairs placed under review or hold are excluded completely from automatic inference, reference frequency estimation, and controls.
+- Both people on an active identity hold are excluded from inference, reference frequency estimation and controls. The pair validation tier is a separate assessment.
 - Exact `genetic_id`/`master_id` links to the pinned registry are required; unmapped records fail screening rather than guessing identity.
 
-All upstream release, registry, and genotype-panel access lives exclusively in `pattern_atlas/adapters/discovery.py`, leaving `genetic-networks` and `genetic-network-discovery` strictly read-only. See [SCOPE.md](SCOPE.md) for the complete repository boundary.
+Discovery checks the regional record against the source measurement and keeps both spans. Only regional candidates on the standard map nominate cores in this benchmark. The complete measured graph and recorded relationships constrain sample allocation. See [SCOPE.md](SCOPE.md) for ownership and [GUIDE.md](GUIDE.md) for the eligibility rule.
 
 ## Verification and evaluation standards
 
-A pattern earns its place in the atlas only when held-out evaluation quantifies:
+The store preserves fitted hypotheses even where evaluation lacks support. Evaluate predictions on eligible cores and report the denominator for each comparison.
 
-1. **Allele prediction accuracy:** Strict leave-one-1cM-block-out allele Brier score against reference frequencies, single consensus, and strongest pairwise contributor (`max_pair_loo`).
-2. **Carrier discrimination:** Same-network and population AUC against LOCO `PC1..PC10`, single consensus, and strongest pairwise contributor, reporting both gains and losses alongside raw core counts.
-3. **Cross-scale value:** Held-out recovery gain from copy-matched, one-sided gated flanking `short_ld` edges on sparse and full cores, reporting wins, ties, and losses individually.
-4. **Byte-for-byte reproducibility:** Identical store files and manifests across independent repeat runs, verified offline by the zero-dependency `pattern-atlas verify` CLI.
+1. **Allele prediction accuracy.** Withhold one 1 cM block at a time and compare Brier scores against reference frequencies, single consensus and the best donor selected outside the block (`max_pair_loo`).
+2. **Regional nomination retrieval.** Compare same-network ranking against ancestry components, single consensus and the strongest pairwise contributor. The comparison group can contain people who share the pattern.
+3. **Cross-scale value.** Report wins, ties and losses when adding flanks to sparse and full cores.
+4. **Reproducibility.** Verify each store against its manifest with `pattern-atlas verify` and compare the files and evaluation tables byte for byte across runs.

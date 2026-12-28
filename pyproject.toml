@@ -12,7 +12,12 @@ license = {text = "MIT"}
 dependencies = []
 
 [project.optional-dependencies]
-compute = ["numpy>=1.24"]
+compute = [
+    "numpy>=1.24",
+    "genetic-network-discovery==0.8.5",
+    "genetic-kinship==0.2.5",
+    "adaptive-kinship==0.4.1",
+]
 
 [project.scripts]
 pattern-atlas = "pattern_atlas.cli:main"

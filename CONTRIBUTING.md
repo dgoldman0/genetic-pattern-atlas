@@ -8,14 +8,14 @@ This repository separates a small, zero-dependency core format and query CLI fro
    - `pattern_atlas/__init__.py`, `pattern_atlas/format.py`, `pattern_atlas/store.py`, and `pattern_atlas/cli.py` must import only Python 3.10+ standard library modules at module load time and during read-only operations (`load_profiles=False`).
    - Any optional NumPy import inside `store.py` stays confined to binary `profiles.npz` save/load branches.
 2. **Keep external dependencies behind one narrow adapter.**
-   - All reads from `genetic-networks`, `genetic_network.identity.Registry`, `genetic_kinship`, and packed genotype panels pass through `pattern_atlas/adapters/discovery.py`.
+   - Import the three Discovery packages and read registry collections and packed panels through `pattern_atlas/adapters/discovery.py`. Numerical builds require the pinned toolkit. Do not substitute a local frequency model when imports fail.
    - Never mutate upstream releases, queues, registers, or code, and never add `sys.path` hacks importing from `studies/`.
 3. **Keep `studies/` frozen.**
    - The 16 directories under `studies/` preserve completed pre-production validations and their SHA-256 manifests. Do not edit study files or reseal historical manifests.
    - New production functionality goes into `pattern_atlas/` with unit tests under `tests/`.
 4. **Separate reusable toolkit primitives from atlas builders.**
    - Code that operates on pattern vertices, competing sets, cross-scale edges, or `AtlasStore` records belongs in `pattern_atlas/`.
-   - General pairwise kinship, identity reconciliation, or genotype panel utilities belong upstream in `genetic-network-discovery`.
+   - Discovery owns interval and identity checks, packed genotype access, general haplotype mixtures, masked prediction and ancestry controls. Keep the choice of review classes, split rules, short templates and cross-scale calibration here.
 
 ## Schema stability rule
 
@@ -32,7 +32,7 @@ This repository separates a small, zero-dependency core format and query CLI fro
 
 ## Pre-commit verification checklist
 
-Run all checks from the repository root before committing:
+Install the [pinned compute environment](OPERATIONS.md#numerical-environment) before running the complete suite. A core-only installation skips numerical integration tests. Run these checks from the repository root.
 
 ```sh
 # 1. Verify all 16 historical study manifests and archive invariants (stdlib only)
@@ -42,7 +42,7 @@ python3 -B verify.py
 python3 -B -W error -m unittest discover -s tests -v
 
 # 3. Verify stdlib-only core isolation without NumPy
-python3 -B -c "import sys; sys.modules['numpy'] = None; import pattern_atlas, pattern_atlas.cli"
+python3 -BS -c "import pattern_atlas, pattern_atlas.cli"
 
 # 4. Check that no machine-specific paths entered tracked files
 git grep -n -E '/home/|/Users/|/mnt/|/Volumes/' -- ':!AGENTS.md' || true

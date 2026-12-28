@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stdout
+from importlib.util import find_spec
 from io import StringIO
 import json
 from pathlib import Path
@@ -9,6 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import Mock, patch
 
 from pattern_atlas import (
     SCHEMA_VERSION,
@@ -100,10 +102,12 @@ class TestStdlibCoreAndCLI(unittest.TestCase):
                           "pattern_edges.jsonl.gz"):
                 self.assertEqual((p1 / fname).read_bytes(), (p2 / fname).read_bytes())
 
-            # Verify stdlib-only core imports without NumPy
+            # Verify stdlib-only core imports even in a full compute environment.
             check_code = (
-                "import sys; sys.modules['numpy'] = None; "
+                "import sys; sys.modules.update(dict.fromkeys("
+                "['numpy', 'genetic_network', 'genetic_kinship', 'adaptive_kinship'])); "
                 "from pathlib import Path; "
+                "import pattern_atlas.cli; "
                 "from pattern_atlas import AtlasStore; "
                 f"s = AtlasStore.load(Path({str(p1)!r}), load_profiles=False); "
                 "assert s.census()['cross_scale_edges'] == 1"
@@ -140,7 +144,39 @@ class TestStdlibCoreAndCLI(unittest.TestCase):
             ))
 
 
+@unittest.skipUnless(all(find_spec(name) for name in (
+    "numpy", "genetic_network", "genetic_kinship", "adaptive_kinship"
+)), "Install the compute extra for the numerical integration tests")
 class TestMultiCopyAndModels(unittest.TestCase):
+    def test_default_build_uses_regional_candidates_and_keeps_full_split_graph(self) -> None:
+        from pattern_atlas.adapters import discovery
+
+        source = Mock()
+        source.screen.return_value = ({"A": 0, "B": 1}, None)
+        source.panel.links = [Mock(a="A", b="B"), Mock(a="B", b="C")]
+        source.regional_records = [{"map_id": discovery.MARKER_MAP, "a": "A", "b": "B"}]
+        source.regional.return_value = source.regional_records
+        with patch.object(discovery, "read_intervals", return_value=source) as read, \
+                patch.object(discovery, "read_tsv", return_value=[]) as roster:
+            result = discovery.load_screened_release(Path("release"), Path("panel.tsv"), "pin")
+            read.assert_called_once_with(Path("release"), "pin")
+            source.screen.assert_called_once_with(roster.return_value, reviews=("none",))
+            source.regional.assert_called_once_with(result["index"], map_id="grch37_1240k_std")
+            source.measured.assert_not_called()
+            self.assertEqual(result["links"], [("A", "B"), ("B", "C")])
+            self.assertEqual(result["regional_records"], source.regional_records)
+            source.regional_records = [{"map_id": "different"}]
+            with self.assertRaisesRegex(ValueError, "marker map"):
+                discovery.load_screened_release(Path("release"), Path("panel.tsv"), "pin")
+
+    def test_reference_model_failure_propagates(self) -> None:
+        import numpy as np
+        from pattern_atlas.adapters import discovery
+
+        with patch.object(discovery, "prepare", side_effect=ImportError("unavailable model")):
+            with self.assertRaisesRegex(ImportError, "unavailable model"):
+                discovery.estimate_reference_frequencies(np.array([[0, 2], [2, 0]], dtype=np.uint8))
+
     def test_three_copy_12_person_cluster_beats_consensus(self) -> None:
         import numpy as np
         from pattern_atlas.models.baselines import auc_score, fit_logistic_ridge

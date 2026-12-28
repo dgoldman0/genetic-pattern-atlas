@@ -1,1 +1,1 @@
-"""Statistical models for pattern inference and baselines (requires NumPy)."""
+"""Local short haplotypes and interfaces to the Discovery toolkit's numerical models."""

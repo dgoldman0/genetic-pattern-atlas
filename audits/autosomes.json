@@ -1,0 +1,291 @@
+{
+  "allele_prediction": {
+    "all": {
+      "blend_beats_mixture": 150,
+      "blend_beats_pair": 109,
+      "blend_ties_pair": 0,
+      "cores": 230,
+      "mean_per_core": {
+        "brier_cons": 0.101522,
+        "brier_mc_blend_loo": 0.098573,
+        "brier_mc_loo": 0.099477,
+        "brier_mp_loo": 0.098671,
+        "brier_ref": 0.104538
+      }
+    },
+    "chromosomes_blend_beats_pair": 11,
+    "multiple_components": {
+      "blend_beats_mixture": 31,
+      "blend_beats_pair": 27,
+      "blend_ties_pair": 0,
+      "cores": 61,
+      "mean_per_core": {
+        "brier_cons": 0.105492,
+        "brier_mc_blend_loo": 0.097394,
+        "brier_mc_loo": 0.097783,
+        "brier_mp_loo": 0.097149,
+        "brier_ref": 0.103229
+      }
+    },
+    "one_component": {
+      "blend_beats_mixture": 119,
+      "blend_beats_pair": 82,
+      "blend_ties_pair": 0,
+      "cores": 169,
+      "mean_per_core": {
+        "brier_cons": 0.100089,
+        "brier_mc_blend_loo": 0.098999,
+        "brier_mc_loo": 0.100089,
+        "brier_mp_loo": 0.09922,
+        "brier_ref": 0.10501
+      }
+    }
+  },
+  "benchmark_partition": {
+    "assigned": 11188,
+    "catalog": 1846,
+    "catalog_excluded_peers": 27,
+    "discovery": 1863,
+    "eligible": 11215,
+    "evaluation": 1908,
+    "fit": 3771,
+    "ibd_discovery": 504,
+    "ibd_evaluation": 549,
+    "ibd_fit": 1050,
+    "intervals": 32683,
+    "n_chroms": 22,
+    "reference": 1800
+  },
+  "descriptive_overlap_only": {
+    "none": {
+      "regional": {
+        "people": 1330,
+        "raw_cores": 5225
+      },
+      "with_retained_same_map": {
+        "people": 1367,
+        "raw_cores": 5280
+      }
+    },
+    "none+pass": {
+      "regional": {
+        "people": 1344,
+        "raw_cores": 5313
+      },
+      "with_retained_same_map": {
+        "people": 1381,
+        "raw_cores": 5368
+      }
+    }
+  },
+  "held_pass": 4,
+  "inventory": {
+    "none": {
+      "additional_measurements": 748,
+      "by_map_and_pair_status": {
+        "grch37_1240k_std": {
+          "retained": 345,
+          "unassessed": 370
+        },
+        "grch37_jewish_imputed": {
+          "retained": 33
+        }
+      },
+      "eligible_people": 11215,
+      "regional_intervals": 32683,
+      "support": {
+        "baseline_only": 29911,
+        "below_threshold": 14,
+        "recurrent_window": 55,
+        "selected_window": 2703
+      }
+    },
+    "none+pass": {
+      "additional_measurements": 3011,
+      "by_map_and_pair_status": {
+        "grch37_1240k_std": {
+          "retained": 345,
+          "unassessed": 372
+        },
+        "grch37_armenia_offset": {
+          "unassessed": 245
+        },
+        "grch37_jewish_imputed": {
+          "retained": 33
+        },
+        "grch37_mediterranean_legacy": {
+          "unassessed": 4
+        },
+        "grch37_pacific_offset": {
+          "unassessed": 2012
+        }
+      },
+      "eligible_people": 11529,
+      "regional_intervals": 33274,
+      "support": {
+        "baseline_only": 30441,
+        "below_threshold": 14,
+        "recurrent_window": 55,
+        "selected_window": 2764
+      }
+    },
+    "none+pass+lineage_unknown": {
+      "additional_measurements": 3137,
+      "by_map_and_pair_status": {
+        "grch37_1240k_std": {
+          "retained": 345,
+          "unassessed": 498
+        },
+        "grch37_armenia_offset": {
+          "unassessed": 245
+        },
+        "grch37_jewish_imputed": {
+          "retained": 33
+        },
+        "grch37_mediterranean_legacy": {
+          "unassessed": 4
+        },
+        "grch37_pacific_offset": {
+          "unassessed": 2012
+        }
+      },
+      "eligible_people": 11634,
+      "regional_intervals": 34881,
+      "support": {
+        "baseline_only": 31934,
+        "below_threshold": 14,
+        "recurrent_window": 55,
+        "selected_window": 2878
+      }
+    },
+    "none+pass+lineage_unknown+damage_unknown": {
+      "additional_measurements": 3233,
+      "by_map_and_pair_status": {
+        "grch37_1240k_std": {
+          "retained": 348,
+          "unassessed": 516
+        },
+        "grch37_armenia_offset": {
+          "unassessed": 245
+        },
+        "grch37_jewish_imputed": {
+          "retained": 91
+        },
+        "grch37_mediterranean_legacy": {
+          "unassessed": 21
+        },
+        "grch37_pacific_offset": {
+          "unassessed": 2012
+        }
+      },
+      "eligible_people": 11746,
+      "regional_intervals": 35138,
+      "support": {
+        "baseline_only": 32175,
+        "below_threshold": 14,
+        "recurrent_window": 55,
+        "selected_window": 2894
+      }
+    }
+  },
+  "labels": {
+    "cores_by_positive_count": {
+      "1": 183,
+      "2": 29,
+      "3": 18
+    },
+    "measured_overlap_after_fit_cap": 6,
+    "people": 53,
+    "positives": 295,
+    "relation_classes": {
+      "same_site_non_close": 295
+    },
+    "support": [
+      {
+        "candidates": "baseline_only",
+        "labels": 2,
+        "measured_overlap": "additional"
+      },
+      {
+        "candidates": "baseline_only",
+        "labels": 226,
+        "measured_overlap": "none"
+      },
+      {
+        "candidates": "baseline_only,selected_window",
+        "labels": 24,
+        "measured_overlap": "none"
+      },
+      {
+        "candidates": "baseline_only,selected_window",
+        "labels": 2,
+        "measured_overlap": "selected"
+      },
+      {
+        "candidates": "selected_window",
+        "labels": 39,
+        "measured_overlap": "none"
+      },
+      {
+        "candidates": "selected_window",
+        "labels": 2,
+        "measured_overlap": "selected"
+      }
+    ]
+  },
+  "mean_auc": {
+    "auc_cons_net": 0.829165,
+    "auc_fu_gated_flank_net": 0.873606,
+    "auc_mc_hmm_net": 0.855283,
+    "auc_mc_sum_net": 0.862537,
+    "auc_mp_net": 0.928822,
+    "auc_pc_net": 0.782169,
+    "auc_sp_gated_flank_net": 0.837726,
+    "auc_sp_mc_net": 0.81777
+  },
+  "measured_by_map": {
+    "grch37_1240k_std": 4883,
+    "grch37_armenia_offset": 270,
+    "grch37_jewish_imputed": 197,
+    "grch37_mediterranean_legacy": 21,
+    "grch37_pacific_offset": 2335
+  },
+  "measured_pairs": 3885,
+  "measured_segments": 7706,
+  "networks_with_supported_incidences": 21,
+  "people_with_supported_incidences": {
+    "discovery": 64,
+    "evaluation": 53,
+    "fit": 476
+  },
+  "regional_intervals": 41309,
+  "registry_people": 14475,
+  "retained_same_map": {
+    "absent_or_changed": 14,
+    "fit_pairs": 14,
+    "fit_segments": 83,
+    "new_or_changed": 27,
+    "pairs": 62,
+    "pairs_outside_regional": 62,
+    "people": 93,
+    "people_outside_regional": 64,
+    "raw_after": 2169,
+    "raw_before": 2156,
+    "retained_segments_by_pair_tier": {
+      "V1": 77,
+      "V2": 249,
+      "V3": 19
+    }
+  },
+  "roster_identity": {
+    "dropped": 3,
+    "held": 76,
+    "keep": 14392
+  },
+  "selected_references": 3385,
+  "sparse_flank_change": {
+    "loss": 93,
+    "tie": 69,
+    "win": 68
+  }
+}

@@ -1,7 +1,6 @@
 """Command-line builder runner for producing and evaluating a schema: 1 AtlasStore.
 
-Requires optional [compute] dependencies (NumPy) plus pinned read-only external
-inputs supplied via CLI arguments. No paths or hostnames are hardcoded.
+Requires the compute extra and pinned read-only inputs supplied via CLI arguments.
 """
 from __future__ import annotations
 

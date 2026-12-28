@@ -2,6 +2,22 @@
 
 This document covers compute execution discipline, deterministic build verification, off-repository archive storage, and numerical replay of the 16 frozen validation studies.
 
+## Numerical environment
+
+The four read-only commands need only the core package. For new builds use [Discovery revision `cf2993e9baef8b4f8733fd94149068c3627b5eda`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda). It supplies Genetic Network Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
+
+Set `DISCOVERY` to a local copy of the Discovery repository containing that revision. From the atlas root, in a fresh Python environment, export the source to an empty working directory and install the three projects together.
+
+```sh
+mkdir -p work
+TOOLKIT=$(mktemp -d "$PWD/work/toolkit.XXXXXXXX")
+git -C "$DISCOVERY" archive cf2993e9baef8b4f8733fd94149068c3627b5eda | tar -xf - -C "$TOOLKIT"
+python3 -m pip install "$TOOLKIT" "$TOOLKIT/genetic_kinship" "$TOOLKIT/adaptive_kinship" '.[compute]'
+python3 -m pip check
+```
+
+The source tree also works on `PYTHONPATH` in an existing numerical environment. Use a fresh Adaptive Kinship background checkpoint with this revision. The toolkit's implementation digest changed. The atlas uses Genetic Kinship's integrated reference model for every build.
+
 ## Compute execution discipline
 
 Run multi-chromosome builds on a compute host with sufficient RAM and local NVMe scratch space, supplying all input and output paths explicitly as arguments. Never hardcode hostnames or local paths in scripts or documentation.
@@ -33,7 +49,47 @@ The full 22-autosome `schema: 1` build (`--chroms 1-22 --include-evaluation`, pi
 
 - **Store census:** `18,629` evidence blocks, `15,063` pattern vertices (`2,716` `ibd_clade:core_segment` across `2,152` cores; `12,347` `short_ld:local_haplotype` across `3,389` windows), `10,821` person incidences (`10,817` supported), `44,009` edges (`43,190` cross-scale), and `14,449` allele profiles.
 - **Manifest pin (`store/manifest.json`):** `1,783` bytes, SHA-256 `caed6da65274db685350b4c4fc249fb5df8c9a285abb53b2c208adc7d3434aa1`.
-- **Verification:** `pattern-atlas verify work/archives/atlas-autosomes-v1/store` runs in under 2 seconds using only the Python 3.10+ standard library.
+- **Evaluation ledger** (`eval_cores.tsv`) has 230 rows with SHA-256 `786cd5522b9666af204e85eae24e3cf7c4b00dd493e8ac9ab6e27009b2e317cf`.
+- The original `build_report.json` records the component counts and calibration weights. Its SHA-256 is `0d7dd060249ca971ff4108f8a1204324c2b159d171f8960b8b61f7fa3e1b9825`, including the original timings.
+
+### Reproduce the autosomal benchmark
+
+Set `RELEASE` to the registry collection directory, `PANEL` to the public Study 71 merged bundle and `OUT` to a fresh directory. The [input ledger](studies/multilocus/inputs.tsv) identifies the registry and all three panel files by size and SHA-256. The following check uses only the panel entries from that historical ledger. The builder checks the collection digest, marker digest, row order and matrix shape.
+
+```sh
+set -e
+COLLECTION=5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b
+python3 -B - "$PANEL" <<'PY'
+from pathlib import Path
+import sys
+from pattern_atlas.adapters.discovery import file_sha256, read_tsv
+
+pins = {Path(r["file"]).name: r for r in read_tsv(Path("studies/multilocus/inputs.tsv"))
+        if r["file"].startswith("merged_45panel/")}
+for name in ("panel.tsv", "markers.snp", "panel.npz"):
+    path, pin = Path(sys.argv[1]) / name, pins[name]
+    if path.stat().st_size != int(pin["bytes"]) or file_sha256(path) != pin["sha256"]:
+        raise SystemExit(f"Wrong input {name}")
+PY
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+nice -n 15 python3 -B -W error -m pattern_atlas.builders.run_build \
+  --release-dir "$RELEASE" --expected-collection "$COLLECTION" --panel-dir "$PANEL" \
+  --chroms 1-22 --name atlas-autosomes-v1 --include-evaluation --out-dir "$OUT"
+ARCHIVE=work/archives/atlas-autosomes-v1
+pattern-atlas verify "$OUT/store"
+diff -qr "$ARCHIVE/store" "$OUT/store"
+cmp "$ARCHIVE/eval_cores.tsv" "$OUT/eval_cores.tsv"
+```
+
+The original builder was at `63cc847e0d8e1d7e7b48735a7e6ebd51347e9fa0`. Two single-threaded replays during extraction, including one with the final toolkit and atlas modules, reproduced all seven archived files and the evaluation ledger byte for byte with Python 3.11.18 and NumPy 2.4.6. The JSON reports agreed after excluding `timings_sec`. The two builds took 12 minutes 27 seconds and 12 minutes 22 seconds with peak memory below 8 GiB each. These checks establish numerical continuity for these inputs and environment.
+
+For the [input and outcome audit](audits/AUTOSOMES.md) only the roster, registry, archived store and evaluation ledger are needed. The script checks the pinned inputs, reconstructs the original allocation, counts alternate interval sets and summarizes existing scores. It does not fit genotypes.
+
+```sh
+python3 -B -W error -m audits.autosomes --release-dir "$RELEASE" \
+  --roster "$PANEL/panel.tsv" --archive work/archives/atlas-autosomes-v1 > work/autosomes.json
+cmp audits/autosomes.json work/autosomes.json
+```
 
 ## Verifying the repository and historical studies
 
@@ -42,8 +98,8 @@ Choose the verification level matching what you need to establish. Run commands 
 | Check | What it checks | Requirements |
 |---|---|---|
 | `python3 -B verify.py` | All 16 historical study manifests, compact tables, archive indexes, and selected totals reconcile. | Python 3.10+, standard library only |
-| `python3 -B -W error -m unittest discover -s tests` | `pattern_atlas` `schema: 1` core, CLI, stdlib isolation, multi-copy/LOCO models, and archive handling pass. | Python 3.10+, NumPy, Git |
-| `pattern-atlas verify <store_dir>` | Every file digest, row count, split boundary, and graph invariant in a `schema: 1` store holds. | Python 3.10+, standard library only |
+| `python3 -B -W error -m unittest discover -s tests` | Core, CLI, standard-library isolation, default screening, numerical models and archive handling | Python 3.10+, Git, compute extra for all tests |
+| `pattern-atlas verify <store_dir>` | File digests, record table counts, split boundaries and graph invariants. Profile arrays remain unloaded. | Python 3.10+, standard library only |
 | `python3 -B verify.py --replay <study>` | Full numerical replay of one or all four published baseline studies (`benchmark`, `sparse_anchors`, `calibration`, `tracking`, `all`). | Python 3.10+, NumPy, archived bundle |
 | Study-specific `audit.py` / `results.py` | Full ledger replay for post-snapshot studies archived outside the `933d405` ZIP (table below). | Python 3.10+, NumPy, matching archive |
 
