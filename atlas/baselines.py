@@ -219,20 +219,44 @@ def fit_logistic_ridge(
     p0 = float(np.clip(((w_arr * y).sum() + 0.5) / (w_sum + 1.0), 1e-6, 1.0 - 1e-6))
     beta = np.zeros(d + 1, dtype=np.float64)
     beta[0] = np.log(p0 / (1.0 - p0))
-    pen = np.diag(np.r_[1e-8, np.full(d, lam, dtype=np.float64)])
+    pen_diag = np.r_[1e-8, np.full(d, lam, dtype=np.float64)]
+    pen = np.diag(pen_diag)
 
+    def objective(b_vec: np.ndarray) -> float:
+        eta = np.clip(Xd @ b_vec, -35.0, 35.0)
+        # Numerically stable softplus cross-entropy: log(1 + exp(eta)) - y * eta
+        ce = np.logaddexp(0.0, eta) - y * eta
+        return float((w_arr * ce).sum()) + 0.5 * float((pen_diag * (b_vec ** 2)).sum())
+
+    cur_obj = objective(beta)
     for _ in range(max_iter):
         p = _sigmoid(Xd @ beta)
-        wt = np.maximum(w_arr * p * (1.0 - p), 1e-12)
-        grad = Xd.T @ (w_arr * (p - y)) + pen @ beta
+        wt = np.maximum(w_arr * p * (1.0 - p), 1e-9)
+        grad = Xd.T @ (w_arr * (p - y)) + pen_diag * beta
         hess = (Xd.T * wt[None, :]) @ Xd + pen
-        step = np.linalg.solve(hess, grad)
-        beta -= step
-        if float(np.max(np.abs(step))) < 1e-8:
+        try:
+            direction = -np.linalg.solve(hess, grad)
+        except np.linalg.LinAlgError:
+            break
+        slope = float(grad @ direction)
+        if slope >= -1e-12:
+            break
+        alpha = 1.0
+        accepted = False
+        for _ in range(20):
+            cand = beta + alpha * direction
+            cand_obj = objective(cand)
+            if cand_obj <= cur_obj + 1e-4 * alpha * slope:
+                beta = cand
+                cur_obj = cand_obj
+                accepted = True
+                break
+            alpha *= 0.5
+        if not accepted or float(np.max(np.abs(alpha * direction))) < 1e-7:
             break
 
-    p_hat = np.clip(_sigmoid(Xd @ beta), 1e-12, 1.0 - 1e-12)
-    dev = 2.0 * float((w_arr * -(y * np.log(p_hat) + (1.0 - y) * np.log(1.0 - p_hat))).sum())
+    eta_hat = np.clip(Xd @ beta, -35.0, 35.0)
+    dev = 2.0 * float((w_arr * (np.logaddexp(0.0, eta_hat) - y * eta_hat)).sum())
     return LogisticModel(beta=beta, mean=mean, scale=scale, deviance=dev)
 
 

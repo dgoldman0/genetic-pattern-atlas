@@ -243,6 +243,22 @@ class TestBaselinesAndShortLD(unittest.TestCase):
         self.assertEqual(sorted(perm.tolist()), list(range(180)))
         self.assertTrue(np.array_equal(strata[perm], strata))
 
+    def test_logistic_ridge_never_diverges_on_rare_separated_targets(self) -> None:
+        rng = np.random.default_rng(999)
+        n = 1500
+        X = rng.normal(size=(n, 14))
+        # Extreme rare target (8 positives in 1500) with quasi-complete separation on col 0
+        y = np.zeros(n, dtype=np.float64)
+        top8 = np.argsort(X[:, 0])[-8:]
+        y[top8] = 1.0
+        m_null = fit_logistic_ridge(np.zeros((n, 0)), y, lam=1.0)
+        m_full = fit_logistic_ridge(X, y, lam=1.0)
+        self.assertLessEqual(m_full.deviance, m_null.deviance + 1e-6)
+        b_null = expected_binary_brier(y, m_null.predict(np.zeros((n, 0))))
+        b_full = expected_binary_brier(y, m_full.predict(X))
+        self.assertLess(b_full, 0.02)
+        self.assertLessEqual(b_full, b_null + 1e-4)
+
     def test_short_ld_em_recovers_planted_two_haplotypes(self) -> None:
         rng = np.random.default_rng(777)
         m = 24
