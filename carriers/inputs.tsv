@@ -1,0 +1,6 @@
+source	file	provenance	bytes	sha256
+genetic-networks	releases/a836c695d7c894c16a7893174d265b37286dad636b4b9d9513a86b7bc6a9509c/checksums.tsv	commit 70c55cbeae21a28edb5b0ffb96b4620944fdbb24	.	a836c695d7c894c16a7893174d265b37286dad636b4b9d9513a86b7bc6a9509c
+genetic-network-discovery	genetic_network+genetic_kinship	commit e01ce82b08ea845d57103420a6a15d8e45112898 (Discovery 0.8.4 / Genetic Kinship 0.2.4)	.	e01ce82b08ea845d57103420a6a15d8e45112898
+adna-cross-site-kinship	merged_45panel/panel.tsv	Study 71 45-panel merged bundle (merge_manifest.tsv)	3449221	5891eb01b8ab02977fdcabad42f08533cc66adf627b4add344416d077c655e72
+adna-cross-site-kinship	merged_45panel/markers.snp	AADR v66.p1 2M compatibility SNP map (doi:10.7910/DVN/FFIDCW)	78342453	8ded7425997160914c2f9b6e31350a6c1d9a6b9467daaca06fb66043f9a406d0
+adna-cross-site-kinship	merged_45panel/panel.npz	Study 71 45-panel merged bundle (merge_manifest.tsv)	4500583439	a70bafe04caf12dee94dc919898215ea4ba70a474bead531a4d26774a3589510
