@@ -8,7 +8,7 @@ The [descriptive catalog](audits/POPULATION.md) covers all 22 autosomes. It reco
 
 The [22-autosome benchmark](audits/AUTOSOMES.md) contains 2,152 long cores and 3,389 short windows. On 230 evaluated cores, combining the two scales lowered mean masked allele error by about 2.9% against a single consensus and 0.1% against the strongest individual donor. The blend beat that donor on 109 cores. These results concern prediction within previously screened regions. Coverage varies by locus, and the benchmark supplies no independent confirmation of transmission.
 
-Use [atlas-catalog-v3](OPERATIONS.md#local-pattern-catalog-atlas-catalog-v3) for numerical queries. In older archives, identical rounded sequences at different loci could retrieve the wrong markers. The [input audit](audits/POPULATION_INPUTS.md) explains the correction and its precision.
+Use the [current catalog](OPERATIONS.md#local-pattern-catalog) for numerical queries. Cite the SHA-256 digest of its manifest to identify the exact build. In older archives, identical rounded sequences at different loci could retrieve the wrong markers. The [input audit](audits/POPULATION_INPUTS.md) explains the correction and its precision.
 
 ## Package architecture
 
@@ -46,7 +46,7 @@ pattern-atlas verify path/to/store --json
 Find combinations of three or more templates in the full catalog and check one against its observations. The [guide](GUIDE.md#query-local-patterns-and-their-evidence) explains how to include nonmatches and missing data.
 
 ```sh
-STORE=work/archives/atlas-catalog-v3/store
+STORE=work/archives/atlas-catalog/store
 pattern-atlas find "$STORE" --builder local_combination --min-parts 3
 pattern-atlas inspect "$STORE" --vertex vtx_a1e3c82564d74155
 pattern-atlas observations "$STORE" --vertex vtx_a1e3c82564d74155 --role catalog
@@ -72,7 +72,7 @@ pattern-atlas person path/to/store --person-id M...
 
 ## Build a store
 
-For the full local graph, follow the [population and verification procedure](OPERATIONS.md#local-pattern-catalog-atlas-catalog-v3). The example below builds just the short templates and longer segments on three chromosomes.
+For the full local graph, follow the [population and verification procedure](OPERATIONS.md#local-pattern-catalog). The example below builds just the short templates and longer segments on three chromosomes.
 
 With `.[compute]` installed, set `REGISTRY` to the Genetic Networks checkout and `COLLECTION` to the [pinned collection digest](OPERATIONS.md#reproduce-the-autosomal-benchmark). The registry maintains a separate genotype bundle for numerical work.
 

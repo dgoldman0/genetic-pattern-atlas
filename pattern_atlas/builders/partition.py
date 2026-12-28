@@ -9,6 +9,7 @@ import unicodedata
 
 from ..adapters.discovery import (
     CATALOG_REVIEW_PRESETS,
+    catalog_review_policy,
     load_catalog_release,
     load_screened_release,
 )
@@ -202,6 +203,7 @@ def build_catalog_partition(
     include_jewish_exploratory: bool = True,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Partition screened individuals into 3 fit-only descriptive roles (reference, catalog, fit)."""
+    review_policy = catalog_review_policy(review_policy)
     if review_policy not in CATALOG_REVIEW_PRESETS:
         raise ValueError(f"Unknown review_policy {review_policy!r}; expected one of {sorted(CATALOG_REVIEW_PRESETS)}")
     reviews = CATALOG_REVIEW_PRESETS[review_policy]

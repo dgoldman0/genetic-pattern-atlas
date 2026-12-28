@@ -70,10 +70,10 @@ Output columns:
 
 ### Query local patterns and their evidence
 
-Start with the type of pattern or a region. The following queries use the full catalog. All commands also work as `python3 -BS -m pattern_atlas.cli` in the source checkout.
+Start with the type of pattern or a region. The following queries use the full catalog at its stable path. Record the digest of `store/manifest.json` with any results that need to be reproduced. All commands also work as `python3 -BS -m pattern_atlas.cli` in the source checkout.
 
 ```sh
-STORE=work/archives/atlas-catalog-v3/store
+STORE=work/archives/atlas-catalog/store
 pattern-atlas find "$STORE" --builder rare_pair --chrom 12
 pattern-atlas find "$STORE" --builder local_combination --min-parts 3
 pattern-atlas inspect "$STORE" --vertex vtx_a1e3c82564d74155 --relation contains
@@ -129,13 +129,13 @@ When reading `build_report.json`, `eval_cores.tsv`, or the [autosomal evidence a
 
 - **Withheld allele Brier scores (`brier_ref`, `brier_cons`, `brier_mp_loo`, `brier_mc_loo`, `brier_mc_blend_loo`):** Test local pattern quality directly on held-out genotypes via strict leave-one-1cM-block-out prediction. Across the 22-autosome benchmark (`230` evaluated cores), competing components lowered error by ~`7.3%` vs. consensus on multi-component cores (`n = 61`), and the discovery-calibrated interior blend (`65%` core / `35%` interior) lowered error by ~`2.9%` vs. consensus overall while matching the strongest single donor (`0.09857` vs. `0.09867`).
 - **One-sided flanking continuation (`auc_sp_mc_net` → `auc_sp_gated_flank_net`, `auc_mc_sum_net` → `auc_fu_gated_flank_net`):** Adds `max(0, flank_left) + max(0, flank_right)` matched to the top-scoring copy so a recombinant flank leaves strong core support intact. Flank rescue delivers its strongest lift on low-signal or masked cores (`+0.0582` mean AUC where baseline `< 0.85`), while already-high cores (`>= 0.85`) remain flat.
-- **Same-network nomination AUC (`auc_pc_net`, `auc_cons_net`, `auc_mc_sum_net`, `auc_mp_net`):** Compares retrieval of regional screening nominations against LOCO `PC1..PC10`, single consensus, and the strongest pairwise donor. Because regional nominations come largely from broad screening windows (`228/295` baseline candidates and `6/295` half-core measured overlaps across `53` individuals in `atlas-autosomes-v1`), read AUC as regional retrieval performance; independent family or phased records support claims about physical transmission, and pairwise search in Discovery remains the direct baseline for person-level donor ranking.
+- **Same-network nomination AUC (`auc_pc_net`, `auc_cons_net`, `auc_mc_sum_net`, `auc_mp_net`):** Compares retrieval of regional screening nominations against LOCO `PC1..PC10`, single consensus, and the strongest pairwise donor. Because regional nominations come largely from broad screening windows (`228/295` baseline candidates and `6/295` half-core measured overlaps across `53` individuals in the autosomal benchmark), read AUC as regional retrieval performance; independent family or phased records support claims about physical transmission, and pairwise search in Discovery remains the direct baseline for person-level donor ranking.
 - **Disjoint evidence across vertices:** Call `store.check_disjoint_evidence(vertex_ids)` before combining evidence across vertices to identify shared `EvidenceBlock` IDs, and check overlapping markers and shared upstream screens whenever combining nearby windows.
-- **Benchmark coverage vs. descriptive catalog scope:** The 5-role benchmark allocates half of eligible IBD contributors to `fit` (`2,152` long cores across 22 autosomes) to preserve held-out evaluation. Separate descriptive catalogs (`--mode catalog`, such as `atlas-catalog-v1` recorded in [OPERATIONS.md](OPERATIONS.md#verified-descriptive-catalog-atlas-catalog-v1)) fit patterns across all eligible contributors and physically projected alternate maps while stamping per-vertex strictness provenance for query-time filtering.
+- **Benchmark coverage vs. descriptive catalog scope:** The 5-role benchmark allocates half of eligible IBD contributors to `fit` (`2,152` long cores across 22 autosomes) to preserve held-out evaluation. The [descriptive catalog](OPERATIONS.md#local-pattern-catalog) includes all eligible contributors under its review rules and projects alternate maps using physical coordinates. Each pattern records the review criteria used to fit it.
 
 ## 7. Build a multi-scale store
 
-The [full population procedure](OPERATIONS.md#local-pattern-catalog-atlas-catalog-v3) uses `builders.populate` with the original pinned parents. The `run_build` examples below fit short templates and long segments from scratch.
+The [full population procedure](OPERATIONS.md#local-pattern-catalog) uses `builders.populate` with the original pinned parents. The `run_build` examples below fit short templates and long segments from scratch.
 
 Install the [pinned compute environment](OPERATIONS.md#numerical-environment). For a registered collection set `REGISTRY` to the Genetic Networks checkout and `COLLECTION` to the expected SHA-256 of its release's `checksums.tsv`. Use the registry's verified panel directory for either benchmark or catalog builds. The [autosomal replay instructions](OPERATIONS.md#reproduce-the-autosomal-benchmark) give the original collection pin.
 
@@ -181,6 +181,6 @@ python3 -B -m pattern_atlas.builders.run_build \
 
 In `--mode catalog`, the builder populates three fit-only roles (`reference`, `catalog`, `fit`) and leaves `discovery` and `evaluation` empty:
 
-- **Screen rosters and align maps:** Enforces Discovery's identity holds and duplicate collapses unconditionally, then admits the selected `--review-policy` (`strict`, `clean_pass`, `clean`, `catalog` up through exact warning-free `PROVISIONAL_PASS`, or `catalog_v2` with the documented treated-damage tier). Additional same-map measured links enter without duplicating regional selections, while alternate GRCh37 maps and checksum-verified `alternatives/jewish-exploratory.jsonl` project onto `grch37_1240k_std` markers via `MarkerAxis` physical base-pair bounds.
+- **Screen rosters and align maps:** Enforces Discovery's identity holds and duplicate collapses unconditionally, then admits the selected `--review-policy` (`strict`, `clean_pass`, `clean`, `catalog` up through exact warning-free `PROVISIONAL_PASS`, or `catalog_with_udg_damage` with the documented treated-damage tier). Additional same-map measured links enter without duplicating regional selections, while alternate GRCh37 maps and checksum-verified `alternatives/jewish-exploratory.jsonl` project onto `grch37_1240k_std` markers via `MarkerAxis` physical base-pair bounds.
 - **Fit broad `short_ld` and two-pass `ibd_clade` tiers:** Fits 0.5 cM `short_ld` templates with linear-time SVD initialization across all non-IBD `catalog` representatives. Pass 1 builds multi-contributor cores (`multi_ge3`, `>= 3` contributors); Pass 2 adds non-interfering measured two-person segments (`pair_2`, restricted to `measured_link`, `selected_window`, `recurrent_window`, and `exploratory_8cm` supports; omit with `--exclude-pair-cores`).
 - **Control strictness upfront or at query time:** Pass `--review-policy`, `--exclude-unassessed`, `--exclude-alternate-maps`, `--exclude-jewish-exploratory`, or `--exclude-pair-cores` when stricter fitting is required, or narrow a built catalog at query time with `pattern-atlas find --strict-standard` and the provenance flags in Section 3.

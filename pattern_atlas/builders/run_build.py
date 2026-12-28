@@ -13,7 +13,7 @@ from typing import Any
 
 import numpy as np
 
-from ..adapters.discovery import CATALOG_REVIEW_PRESETS, load_packed_panel
+from ..adapters.discovery import CATALOG_REVIEW_PRESETS, catalog_review_policy, load_packed_panel
 from ..models.baselines import fit_loco_pca_suite, project_pca_ridge
 from ..store import AtlasStore
 from .partition import build_catalog_partition, build_partition
@@ -107,7 +107,7 @@ def run_build(
             "chroms": chroms,
             "source_release": plan["release"],
             "source_collection": plan["collection"],
-            "review_policy": review_policy,
+            "review_policy": plan["policy"]["review_policy"],
             "reviews": list(plan["policy"]["reviews"]),
             "include_unassessed": bool(include_unassessed),
             "include_alternate_maps": bool(include_alternate_maps),
@@ -209,7 +209,8 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--name", default="genetic-pattern-atlas")
     parser.add_argument("--expected-collection", default=None)
     parser.add_argument("--mode", choices=("benchmark", "catalog"), default="benchmark")
-    parser.add_argument("--review-policy", choices=tuple(CATALOG_REVIEW_PRESETS), default="catalog")
+    parser.add_argument("--review-policy", type=catalog_review_policy,
+                        choices=tuple(CATALOG_REVIEW_PRESETS), default="catalog")
     parser.add_argument("--exclude-unassessed", action="store_true")
     parser.add_argument("--exclude-alternate-maps", action="store_true")
     parser.add_argument("--exclude-jewish-exploratory", action="store_true")

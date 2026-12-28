@@ -113,7 +113,8 @@ def add_hits(store, chrom, hits, review):
 
 
 def assemble(store, people, folder: Path, output: Path, seal, report):
-    store.name = "atlas-catalog-v3"
+    store.name = "atlas-catalog"
+    store.metadata["review_policy"] = report["partition"]["review_policy"]
     review = report["totals"]["review"]
     store.metadata["local_population"] = {
         **report["pins"], "selection": "local-v1", "review": review,

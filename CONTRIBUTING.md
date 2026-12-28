@@ -17,6 +17,10 @@ This repository separates a small, zero-dependency core format and query CLI fro
    - Code that operates on pattern vertices, competing sets, cross-scale edges, or `AtlasStore` records belongs in `pattern_atlas/`.
    - Discovery owns interval and identity checks, packed genotype access, general haplotype mixtures, masked prediction and ancestry controls. Keep the choice of review classes, split rules, short templates and cross-scale calibration here.
 
+## Catalog and package naming
+
+Use `atlas-catalog` for the working catalog. Identify a build by the SHA-256 of its store manifest and record the source commit for replay. Keep snapshots cited by completed studies intact. Routine builds, changes to eligibility and local development keep the package version unchanged. Change it when preparing an agreed software release.
+
 ## Schema stability rule
 
 - `SCHEMA_VERSION` in `pattern_atlas/format.py` and `FORMAT.md` is **`1`**.

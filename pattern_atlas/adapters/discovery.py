@@ -42,8 +42,14 @@ CATALOG_REVIEW_PRESETS: dict[str, tuple[str, ...]] = {
     "clean_pass": ("none", "pass"),
     "clean": ("none", "pass", "lineage_unknown", "damage_unknown"),
     "catalog": ("none", "pass", "lineage_unknown", "damage_unknown", "provisional_pass"),
-    "catalog_v2": REVIEW_ORDER,
+    "catalog_with_udg_damage": REVIEW_ORDER,
 }
+
+
+def catalog_review_policy(name: str) -> str:
+    """Accept the historical spelling while giving new builds a descriptive policy name."""
+    return "catalog_with_udg_damage" if name == "catalog_v2" else name
+
 
 BENIGN_UDG_WARNING_REVIEWS: frozenset[str] = frozenset({
     "warning",

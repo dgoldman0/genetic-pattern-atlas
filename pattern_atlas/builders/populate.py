@@ -299,7 +299,7 @@ def run(args):
         plan, census = build_partition(**kwargs)
     else:
         plan, census = build_catalog_partition(**kwargs, markers_path=args.panel_dir / "markers.snp",
-                                               review_policy="catalog_v2")
+                                               review_policy="catalog_with_udg_damage")
     check_partition(store, plan)
     roles = plan["roles"]
     catalog, reference = roles["catalog"], roles["reference"]

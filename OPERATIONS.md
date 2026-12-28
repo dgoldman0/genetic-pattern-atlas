@@ -43,13 +43,15 @@ Large row-level stores, `profiles.npz` arrays, and compressed study trial tables
 - **Self-verifying release bundles:** Every production store directory contains `manifest.json` pinning exact byte sizes, row counts, and SHA-256 digests for `person_registry.jsonl.gz`, `evidence_blocks.jsonl.gz`, `pattern_vertices.jsonl.gz`, `person_pattern_incidences.jsonl.gz`, `pattern_edges.jsonl.gz`, and any `profiles.npz` and `projections.zip` archives.
 - **Check before retiring working files:** Always run `pattern-atlas verify` (for stores) or the study's `audit.py` (for historical archives) on the archived copy before deleting temporary compute directories.
 
-### Local pattern catalog (`atlas-catalog-v3`)
+### Local pattern catalog
 
-The current [local graph](audits/POPULATION.md) is in `work/archives/atlas-catalog-v3/`. The eight files in `store/` total 675,527,717 bytes. The complete release also includes `population.json`, `seal.json` and the separate three-file `benchmark/` directory. Its 13 files total 675,712,820 bytes. The durable copy has the same layout under `genetic-pattern-atlas/catalog-v3/primary/` in the compute archive. Restore the entire directory to a fresh location and verify against the [six outer pins](audits/population.json) and the seven file entries in the store manifest.
+Use `work/archives/atlas-catalog/store` for the [current catalog](audits/POPULATION.md). The directory `atlas-catalog` is a relative link to `by-manifest/<sha256>` under the archive root. The compute archive uses the same layout under `genetic-pattern-atlas/archives/`. The digest identifies a snapshot even when the working link moves. Pin the digest and source commit when recording a study.
 
-The SHA-256 of `store/manifest.json` is `7cec8bea271176793488efa9dfb39d8e43d7aad95f869697644735a158b71b3c`. The catalog uses the Tàrrega-inclusive bundle and original `catalog_v2` review and family rules. The benchmark uses its own original bundle. Both require the exact parents, release and toolkit. The builder verifies the marker, panel, roster, merge and parent digests and reconstructs each roster and split. All workers operate on the same read-only inputs.
+The SHA-256 of `store/manifest.json` is `91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41`. The eight store files total 675,527,724 bytes. The full snapshot includes `population.json`, `seal.json` and the three files in `benchmark/`, for a total of 675,712,837 bytes. When restoring the snapshot, verify all [six outer digests](audits/population.json) and the seven file entries in the manifest.
 
-**Historical input warning.** Older archives can have correct file checksums while identical rounded templates retrieve the wrong columns. Use the [recovery procedure](audits/POPULATION_INPUTS.md) built into `builders.populate` to read the pinned historical inputs. Standard numerical loading in package 0.2.0 checks marker digests and stops on disagreement. Fresh fits use complete profile keys. For byte replays of earlier catalogs, use their original code revisions, before these serialization changes. The last pre-population revision is `5232b65`.
+The catalog uses the Tàrrega-inclusive bundle and the `catalog_with_udg_damage` review policy. Older commands using `catalog_v2` select the same review classes. The family benchmark uses its own original bundle. The builder checks the marker, panel, roster, merge and parent digests, then reconstructs each roster and split. All workers use the same read-only inputs.
+
+The [marker recovery procedure](audits/POPULATION_INPUTS.md) in `builders.populate` reconstructs the grids in the historical inputs. Standard numerical loads check each grid against its evidence block. Fresh fits include the grid in the profile key.
 
 #### Reproduce the local graph and family check
 
@@ -77,7 +79,9 @@ nice -n 15 python3 -B -W error -m audits.population \
 cmp audits/population.json "$OUT.audit.json"
 ```
 
-Repeat in a second fresh directory with three catalog workers and two benchmark workers. Compare the complete output directories with `diff -qr`. The two catalog builds took 96 and 108 seconds of wall time with peak resident memory below 7 GiB per main process. Both comparison runs and a subsequent replay with the additional marker checks gave identical files. The audit reads the original catalog, compares its graph and profiles, recounts support from the compact observations and verifies the held-out nominations and outcomes. Per-chromosome coverage, counts of exclusions by reason, software versions, input pins and the full selection digests remain in the release.
+Repeat in a second fresh directory with three catalog workers and two benchmark workers. Compare the complete output directories with `diff -qr`. The audit compares the original graph and profiles, recounts support from the compact observations and verifies the held-out nominations and outcomes. Each build records per-chromosome coverage, exclusions, software versions, input digests and selection digests.
+
+After verification, archive the complete output under `$ARCHIVE/by-manifest/<sha256>`, using the full digest of `$OUT/store/manifest.json`. If the directory already exists, compare its contents with the output and reuse it only on an exact match. To make a verified snapshot current, point the relative link `$ARCHIVE/atlas-catalog` at that directory. Keep every snapshot used by an existing study available at its recorded path.
 
 #### Optional check of earlier window selection
 
@@ -91,6 +95,12 @@ python3 -B -W error -m audits.window_coverage \
   --windows "$STUDIES/11_east_eurasian_affinities/outputs/windows.tsv" > "$OUT.windows.json"
 cmp audits/window_coverage.json "$OUT.windows.json"
 ```
+
+### Replaying archived builds
+
+The numbered paths below identify inputs cited by completed analyses. For a byte replay, use the original source revision and its recorded software environment.
+
+The diaspora benchmarks used the snapshot at `work/archives/atlas-catalog-v3/` and its compute copy at `genetic-pattern-atlas/catalog-v3/primary/`. Its store manifest has SHA-256 `7cec8bea271176793488efa9dfb39d8e43d7aad95f869697644735a158b71b3c`. Commit `a5f86e8` records the original audit, package label `0.2.0` and replay instructions. The working catalog preserves all seven store payloads, both nomination records and the evaluation ledger byte for byte.
 
 ### Verified autosomal store (`atlas-autosomes-v1`)
 
@@ -124,7 +134,7 @@ diff -qr work/archives/atlas-catalog-v1/store "$OUT/store"
 
 ### Verified descriptive catalog (`atlas-catalog-v2`)
 
-The expanded 22-autosome descriptive catalog (`--mode catalog --review-policy catalog_v2 --chroms 1-22 --source-panel merged_45panel_tarrega`) builds against `genetic-networks` collection `5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b` using the complete `14,478`-row Tàrrega-inclusive bundle (`--bundle-id 8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33`, covering `14,475 / 14,475` canonical profiles) and the `catalog_v2` review policy, which adds the `damage_recorded` tier exclusively for primary profiles whose checksummed `context/merged/lineages.jsonl` flags record only passing UDG terminal damage (`damage.ds.half` / `damage.ss.USER >= 0.01`, excluding contamination warnings, untreated `minus` damage warnings, and identity holds). It is cached outside Git at `work/archives/atlas-catalog-v2/` (`288,908,380` bytes across the 7 store files) and matched a concurrent repeat build byte for byte.
+The expanded 22-autosome descriptive catalog from commit `5232b65` (`--mode catalog --review-policy catalog_v2 --chroms 1-22 --source-panel merged_45panel_tarrega`) builds against `genetic-networks` collection `5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b` using the complete `14,478`-row Tàrrega-inclusive bundle (`--bundle-id 8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33`, covering `14,475 / 14,475` canonical profiles) and the `catalog_v2` review policy, which adds the `damage_recorded` tier exclusively for primary profiles whose checksummed `context/merged/lineages.jsonl` flags record only passing UDG terminal damage (`damage.ds.half` / `damage.ss.USER >= 0.01`, excluding contamination warnings, untreated `minus` damage warnings, and identity holds). It is cached outside Git at `work/archives/atlas-catalog-v2/` (`288,908,380` bytes across the 7 store files) and matched a concurrent repeat build byte for byte.
 
 - **Store census:** `24,005` evidence blocks, `28,567` pattern vertices, `44,955` person incidences (`44,938` supported across `13,173` eligible / `2,810` fit individuals), `257,621` edges (`255,082` cross-scale), and `27,515` allele profiles.
 - **Pattern breakdown:** `14,766` `ibd_clade:core_segment` vertices span `13,025` cores (`6,717` `multi_ge3`, `6,308` measured `pair_2`, `1,142` multi-copy, `506` with `max_review_tier=damage_recorded`, and `4,818` matching `--strict-standard`); `13,801` `short_ld:local_haplotype` vertices span `3,660` windows fit on `8,273` non-IBD genomes.

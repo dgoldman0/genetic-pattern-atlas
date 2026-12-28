@@ -84,7 +84,7 @@
     },
     "incidences": 44955,
     "incidences_supported": 44938,
-    "name": "atlas-catalog-v3",
+    "name": "atlas-catalog",
     "people_by_role": {
       "catalog": 8273,
       "fit": 2810,
@@ -111,11 +111,11 @@
   },
   "pins": {
     "benchmark/evaluation.jsonl": "fe513037b057fb78b4ea2cd8416aa347b43821ea75b161825e112efc05640f1d",
-    "benchmark/population.json": "2b592822cc932696bd3b8329ed517e9c35fa2095c4345ea05a8b0546b92b3804",
+    "benchmark/population.json": "d46cd5569d902f69843cd4b7c80a340bcf6db4f3e5e41e557a6eb69c404c7046",
     "benchmark/seal.json": "8681ce0d44d95a44a62dc85c97c0932d769b49feabc7277ddf5b2bd70f50f908",
-    "population.json": "41103e1945d4bf709095e851397947b9132f4756f5f2cc4269d1766352b4bf68",
+    "population.json": "4594162ae1fc92606efa06be3acfa0b2be5b3b3cd710325a498011feef60818c",
     "seal.json": "ed895b07a8294848c42601ce8e2461db0f8dfbd9b228ac8666ab3f399b6fef76",
-    "store/manifest.json": "7cec8bea271176793488efa9dfb39d8e43d7aad95f869697644735a158b71b3c"
+    "store/manifest.json": "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
   },
   "recount": {
     "cells": {

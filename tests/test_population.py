@@ -11,6 +11,7 @@ from pathlib import Path
 import struct
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from pattern_atlas import AtlasStore, EvidenceBlock, PatternVertex, StoreInvariantError
 from pattern_atlas.cli import main as cli
@@ -39,6 +40,33 @@ class PopulationTests(unittest.TestCase):
         # Marginally independent endpoints. Conditioning on the middle selects equal endpoints.
         a, b = self.np.tile(self.np.repeat(list(product([0, 1], repeat=2)), 64, axis=0), (2, 1)).T
         return [self.event("A", a, 0), self.event("X", a == b, .5), self.event("C", b, 1)]
+
+    def test_catalog_name_is_independent_of_the_snapshot(self):
+        from pattern_atlas.builders.local_graph import assemble
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "seal.json").write_text("{}")
+            store = AtlasStore(name="archived-input", metadata={"review_policy": "catalog_v2"})
+            report = {"totals": {"review": []}, "pins": {"parent": "digest"},
+                      "partition": {"review_policy": "catalog_with_udg_damage"}}
+            with patch.object(store, "save", return_value={"census": {}}):
+                assemble(store, [], root, root, {}, report)
+            self.assertEqual(store.name, "atlas-catalog")
+            self.assertEqual(store.metadata["review_policy"], "catalog_with_udg_damage")
+            self.assertEqual(store.metadata["local_population"]["parent"], "digest")
+
+    def test_legacy_policy_selects_the_same_review_classes(self):
+        from pattern_atlas.adapters.discovery import CATALOG_REVIEW_PRESETS
+        from pattern_atlas.builders import run_build
+        from pattern_atlas.format import REVIEW_ORDER
+        for name in ("catalog_with_udg_damage", "catalog_v2"):
+            with patch.object(run_build, "run_build", return_value={}) as build, redirect_stdout(StringIO()):
+                run_build.main(["--release-dir", ".", "--panel-dir", ".", "--out-dir", ".",
+                                "--mode", "catalog", "--review-policy", name])
+            policy = build.call_args.kwargs["review_policy"]
+            self.assertEqual(policy, "catalog_with_udg_damage")
+            self.assertEqual(CATALOG_REVIEW_PRESETS[policy], REVIEW_ORDER)
+        self.assertNotIn("damage_recorded", CATALOG_REVIEW_PRESETS["catalog"])
 
     def test_conditional_combination_without_pair_hits(self):
         matcher = self.matcher()
