@@ -409,17 +409,28 @@ class TestMultiCopyAndModels(unittest.TestCase):
             with self.assertRaises(ValueError):
                 project_measurement_bp(m_bad_build, axes)
 
-        # Pass-2 pair cores never duplicate Pass-1 multi-person cores and capture uncovered pairs
+        # Pass-2 pair cores never duplicate Pass-1 multi-person cores, admit measured/selected links,
+        # and exclude unverified baseline_only and below_threshold screening candidates
         ivs = [
             [0, 1, 20, 0.0, 10.0],
             [1, 2, 20, 0.0, 10.0],
             [0, 2, 20, 0.0, 10.0],
             [3, 4, 20, 20.0, 28.0],
+            [5, 6, 20, 30.0, 40.0],
+            [7, 8, 20, 42.0, 50.0],
         ]
-        multi = discover_fit_cores(ivs, {0, 1, 2, 3, 4}, (20,))
+        iv_meta = [
+            {"support": "baseline_only"},
+            {"support": "baseline_only"},
+            {"support": "baseline_only"},
+            {"support": "selected_window"},
+            {"support": "baseline_only"},
+            {"support": "below_threshold"},
+        ]
+        multi = discover_fit_cores(ivs, set(range(9)), (20,))
         self.assertEqual(len(multi), 1)
         self.assertEqual(multi[0]["fit_rows"], [0, 1, 2])
-        pairs = discover_pair_cores(ivs, {0, 1, 2, 3, 4}, (20,), multi)
+        pairs = discover_pair_cores(ivs, set(range(9)), (20,), multi, interval_meta=iv_meta)
         self.assertEqual(len(pairs), 1)
         self.assertEqual(pairs[0]["fit_rows"], [3, 4])
         self.assertEqual(pairs[0]["core_tier"], "pair_2")

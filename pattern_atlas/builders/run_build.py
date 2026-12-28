@@ -17,7 +17,7 @@ from ..adapters.discovery import CATALOG_REVIEW_PRESETS, load_packed_panel
 from ..models.baselines import fit_loco_pca_suite, project_pca_ridge
 from ..store import AtlasStore
 from .partition import build_catalog_partition, build_partition
-from .pipeline import build_and_evaluate
+from .pipeline import PAIR_CORE_ALLOWED_SUPPORTS, build_and_evaluate
 
 
 def parse_chroms(spec: str) -> list[int]:
@@ -110,6 +110,7 @@ def run_build(
             "include_alternate_maps": bool(include_alternate_maps),
             "include_jewish_exploratory": bool(include_jewish_exploratory),
             "include_pair_cores": bool(include_pair_cores),
+            "pair_core_supports": sorted(PAIR_CORE_ALLOWED_SUPPORTS) if include_pair_cores else [],
         }
     else:
         store_meta = {

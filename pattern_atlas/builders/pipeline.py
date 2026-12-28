@@ -43,6 +43,12 @@ INTERIOR_MIN_ENRICH = 0.10
 FLANK_MIN_MEAN = 0.25
 FLANK_MIN_ENRICH = 0.12
 SPARSE_MASK_SEED = 96006
+PAIR_CORE_ALLOWED_SUPPORTS: frozenset[str] = frozenset({
+    "measured_link",
+    "selected_window",
+    "recurrent_window",
+    "exploratory_8cm",
+})
 
 
 def _sigmoid_scalar(x: float) -> float:
@@ -172,8 +178,10 @@ def discover_pair_cores(
     fit_row_set: set[int],
     chroms: tuple[int, ...],
     multi_cores: list[dict[str, Any]],
+    interval_meta: list[dict[str, Any]] | None = None,
+    allowed_supports: frozenset[str] = PAIR_CORE_ALLOWED_SUPPORTS,
 ) -> list[dict[str, Any]]:
-    """Non-interfering Pass 2: discover 2-person >= 6 cM segments uncovered by Pass-1 >= 3-person cores."""
+    """Non-interfering Pass 2: discover 2-person >= 6 cM measured/selected segments uncovered by Pass-1 cores."""
     multi_by_chrom: dict[int, list[tuple[float, float, frozenset[int]]]] = defaultdict(list)
     for mc in multi_cores:
         multi_by_chrom[int(mc["chrom"])].append(
@@ -182,7 +190,9 @@ def discover_pair_cores(
 
     chrom_set = set(chroms)
     pair_bins: dict[tuple[int, int, int], set[int]] = defaultdict(set)
-    for ra, rb, c, s, e in intervals:
+    for idx_iv, (ra, rb, c, s, e) in enumerate(intervals):
+        if interval_meta is not None and interval_meta[idx_iv].get("support") not in allowed_supports:
+            continue
         if c not in chrom_set or ra not in fit_row_set or rb not in fit_row_set or ra == rb:
             continue
         u, v = (ra, rb) if ra < rb else (rb, ra)
@@ -268,6 +278,8 @@ def _catalog_core_provenance(
     partial: list[dict[str, Any]] = []
     for ra, rb, ivs, ive, meta in iv_meta_by_chrom.get(chrom, ()):
         if ra not in cand_set or rb not in cand_set:
+            continue
+        if core_tier == "pair_2" and meta.get("support") not in PAIR_CORE_ALLOWED_SUPPORTS:
             continue
         ov = max(0.0, min(ive, end_cm) - max(ivs, start_cm))
         if ov >= 0.5 * span_len:
@@ -506,7 +518,13 @@ def build_and_evaluate(
     if is_catalog:
         for mc in raw_multi:
             mc["core_tier"] = "multi_ge3"
-        raw_pairs = discover_pair_cores(plan["intervals"], fit_row_set, chroms, raw_multi) if include_pair_cores else []
+        raw_pairs = (
+            discover_pair_cores(
+                plan["intervals"], fit_row_set, chroms, raw_multi, interval_meta=interval_meta_list
+            )
+            if include_pair_cores
+            else []
+        )
         raw_cores = raw_multi + raw_pairs
     else:
         raw_cores = raw_multi
