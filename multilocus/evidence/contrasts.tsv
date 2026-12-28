@@ -1,0 +1,8 @@
+task	scope	endpoint	baseline	cases	groups	better	worse	gain	low	high
+simulation	all	balanced	one	1024	512	38	17	0.02099609	0.00732422	0.03515625
+simulation	all	balanced	pair	1024	512	94	89	0.00439453	-0.02197266	0.02880859
+simulation	all	balanced	peak	1024	512	141	96	0.02539062	0.00341797	0.04833984
+simulation	all	balanced	hard	1024	512	648	208	0.21630859	0.18994141	0.24121094
+simulation	all	balanced	add	1024	512	10	11	-0.00097656	-0.00976562	0.00781250
+simulation	all	balanced	cross	1024	512	309	73	0.23242188	0.19921875	0.26513672
+simulation	all	balanced	flat	1024	512	303	68	0.22851562	0.19726562	0.26123047

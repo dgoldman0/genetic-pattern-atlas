@@ -52,6 +52,14 @@ For a query starting at X, return its possible extensions **together with the co
 
 Containment requires compatible alleles over the inner stretch. Coordinates alone nominate the comparison. Trace carrier membership in both directions from a proposed core. If one group continues farther to the left and a different group to the right, retain both extensions. A longer mosaic can contain pieces found separately in other groups. An inferred intermediate remains a hypothesis even when it explains every observed piece.
 
+### Which connections recur on different chromosomes?
+
+Suppose a person matches four patterns on four chromosomes. All four might occur among the relatives of one parent. Alternatively, two might occur among the relatives of each parent. Adding four scores can identify someone worth examining while obscuring that distinction.
+
+Keep the contributor set and local copy alternatives attached to each stretch. A proposed family connection can group several stretches even when different relatives supply the observations at each one. Compare background sharing, a connection to either group and connections to both. A researcher can then inspect the evidence for the weaker connection and ask how the comparison changes if a stretch belongs elsewhere.
+
+In the [multi-locus test](multilocus/README.md), the two-copy model and simpler individual comparisons both distinguished the groups once supplied with the proposed routes. The test used known relatives to select contributors. Discovering the routes themselves in a larger network remains an open problem.
+
 ### Where does sharing change?
 
 A fall in support near the end of a stretch can reflect a change of partner, sharing on the other copy, a gap in coverage or disagreement at observed markers. Compare those possibilities with continued sharing. On each side record separately whether the observations support sharing with anyone in the group and whether they favor the copy inferred in the center. If the group persists, check whether a different stretch shared by those same people could explain the observations.

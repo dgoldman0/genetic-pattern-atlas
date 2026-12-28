@@ -2,11 +2,13 @@
 
 A short stretch of DNA can occur within several longer ones. People who share the middle may match different groups on either side. **Which pieces travel together on one chromosome copy, and when can we tell?**
 
-Genetic Pattern Atlas is a research prototype for reconstructing these patterns from incomplete observations. The [proposed graph](DESIGN.md) connects people to possible inherited patterns and records how shorter patterns fit into longer ones. It keeps competing explanations when the same local matches allow different arrangements.
+Genetic Pattern Atlas is a research prototype for reconstructing these patterns from incomplete observations. The [proposed graph](DESIGN.md) connects people to possible inherited patterns and records how shorter patterns fit into longer ones. It keeps competing explanations when the same local matches allow different arrangements. Across chromosomes we can also ask whether several matches point to the same family or to different families.
 
 The [public historical networks](https://github.com/dgoldman0/genetic-networks) supply reviewed identities and reported comparisons. The [Genetic Network Discovery toolkit](https://github.com/dgoldman0/genetic-network-discovery) helps find overlaps and compare the marker observations. The atlas uses those records to make predictions that can be checked in other people.
 
 ## What the evidence supports
+
+**Which matches belong together across chromosomes?** In [simulated searches](multilocus/README.md), four matches could involve one group or split evenly between two. Keeping the matches grouped gave 74.2% credit for distinguishing those arrangements, compared with 51.4% for a single total. Ties and unsupported comparisons received half credit. Using the strongest individual comparison at each stretch and keeping the groups gave 73.8%. When the search had to nominate both groups, it did so in only 6 of 512 evenly split cases. A high rank for a person can leave the second connection uncertain.
 
 **Who shares which copy?** A parent may match several people through different copies of the same stretch. We [repeated 93 searches](copies/README.md) where the parent was hidden and the contributors had few recorded links to one another. The two-copy model ranked the child first 49 times, the earlier consensus 34 times and the strongest individual comparison 42 times. The gain over a single pattern held up in the paired comparison. The advantage over individual search remained uncertain. With the child removed, the two-copy model nominated someone in 8 of 93 searches (8.6%), above the study's 8% limit.
 
@@ -22,6 +24,7 @@ The [public historical networks](https://github.com/dgoldman0/genetic-networks) 
 
 | Question | What to read |
 |---|---|
+| Can separate patterns distinguish two family connections at the same site? | [Cross-chromosome comparisons](multilocus/README.md) |
 | Can a child be found through either of a missing parent's copies? | [Two-copy carrier search](copies/README.md) |
 | Does sharing continue to the left or right of a central match? | [Neighboring stretches and copy assignments](extent/README.md) |
 | Which left and right extensions travel together on one copy? | [Known pairings and historical siblings](flanks/README.md) |
