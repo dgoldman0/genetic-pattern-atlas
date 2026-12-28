@@ -36,6 +36,8 @@ One region per potential test child gave [131 preliminary choices](evidence/rost
 
 The [coverage counts](evidence/coverage.tsv) show why finding more overlaps alone may yield little additional evidence. The frequency screen removed 59.4% of the covered observations. Retaining rare alleles would change the prediction task and the population comparison. This pilot leaves their value open.
 
+A subsequent [identity audit](IDENTITY.md) found no held records among the children, parents or additional contributors. Two held profiles were eligible for the original Carpathian frequency reference. The new input check excludes them from future fits. The results here retain the original frequencies.
+
 ## What can we tell when inheritance is known?
 
 The [simulation controls](evidence/simulated.tsv) used the 49 supported observation patterns with four simulated families per pattern in each scenario. Only here could we check the transmitted allele directly. The two reductions below compare the joint reconstruction with population frequencies.

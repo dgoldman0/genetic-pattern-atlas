@@ -40,6 +40,18 @@ Each version would refer back to the people, assays, genetic map, marker observa
 
 The distinction matters when a search proposes a new carrier. A network path, an inferred allele or a second analysis of the same observations supplies no independent confirmation. Adding a supported link to the original network requires separate evidence and review.
 
+## When do two observations come from different people?
+
+Two publications can describe different assays of the same museum specimen. Suppose both records have links to the same four people. Blocking a direct match between the two records still leaves both linked to each neighbor. Counting those links as independent evidence could double the support for a pattern. Putting one record in the fit and the other in the test could also let the model predict an observation from the same person.
+
+Genetic Pattern Atlas uses the original network's reviewed identities, duplicate clusters and unresolved holds **before** choosing contributors, estimating population frequencies or dividing people between fitting and evaluation. The unit for counting carriers is the biological individual. The observations retain their assay and publication provenance.
+
+* When the source has reconciled records, use its designated representative once. Keep all assays of that person on the same side of every holdout. A repeat assay can improve coverage under a model that accounts for shared material. It supplies no additional carrier or independent replication.
+* When the source places a pair on hold, keep both endpoints out of automatic inference, including indirect support through third parties, reference panels and controls. Preserve both records for review. A hold can reflect a suspected duplicate, twins or a sample problem. It leaves the biological identities open.
+* Require an exact link to the reviewed registry. A different identifier, a matching specimen number or a shared network neighbor alone cannot settle identity. An unresolved mapping requires review before use.
+
+Distinct people can still be relatives. The family and connected-group checks therefore follow the identity check. Record the source release, exclusions and resulting denominators with each fit. A new identity decision can change the admissible observations while leaving every measured link intact. The [family input check](reconstruction/IDENTITY.md) applies these rules separately from the original pilot replay.
+
 ## What would establish the value of a pattern?
 
 Consider a person whose observations overlap too little with any single contributor for a reliable pairwise match. One contributor might cover the left end of the region, a second the right end and a third enough of both to help identify the shared copy. Could the combined pattern reveal a carrier whom every individual comparison missed?

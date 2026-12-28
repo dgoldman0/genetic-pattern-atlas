@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 SNAPSHOT = "933d405171fe5ac0945f4e6b500593dd6803f2e1"
 BUNDLE = ROOT / "work/archives/atlas-evidence-933d405.zip"
 RECONSTRUCTION = "228b0997f18f358e3265c7c03d8132959c92dfbaef2c02ebdb16aa10dc4587a5"
+IDENTITY_AUDIT = "9c2a8fa7711caaed9357e6684ca0ed85a81b4eed1da5634fbe1032bb72abb5d5"
 # The calibration binds the pilot manifest itself. Never reseal a historical run
 # when changing a reader guide or moving the trial records out of the checkout.
 MANIFESTS = {
@@ -78,6 +79,7 @@ def compact(local, archived):
     # The new study keeps its own archive. It never enters the published ZIP.
     folder = ROOT / "reconstruction"
     check((folder / "checksums.sha256").read_bytes(), RECONSTRUCTION, "reconstruction manifest")
+    check((folder / "evidence/independence.tsv").read_bytes(), IDENTITY_AUDIT, "identity audit")
     subprocess.run([sys.executable, "-B", str(folder / "audit.py")], check=True)
 
 
