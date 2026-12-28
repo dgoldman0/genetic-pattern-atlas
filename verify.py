@@ -17,6 +17,7 @@ RECONSTRUCTION = "228b0997f18f358e3265c7c03d8132959c92dfbaef2c02ebdb16aa10dc4587
 IDENTITY_AUDIT = "9c2a8fa7711caaed9357e6684ca0ed85a81b4eed1da5634fbe1032bb72abb5d5"
 EXPANSION = "2bdd31b1642d9ccbdcf5e71f0f6ff4cfa18b2fbf834a4c29e5641a238e6404d9"
 CARRIERS = "28f671e9f50831fcb9fc732f6fd04d82d4300dbdebc8033152c6abda4d10855e"
+FLANKS = "9846753f6992e9934658186fcc00f385c4c25d7e3b422b2b199e72be78e9fe94"
 # The calibration binds the pilot manifest itself. Never reseal a historical run
 # when changing a reader guide or moving the trial records out of the checkout.
 MANIFESTS = {
@@ -78,17 +79,13 @@ def compact(local, archived):
         require(float(r["both"]) <= min(float(r["partner"]), int(r["located"])),
                 "Joint recoveries exceed partner or location recoveries")
     print(f"Checked {len(local)} compact records, archive indexes and search totals.", flush=True)
-    # The new study keeps its own archive. It never enters the published ZIP.
-    folder = ROOT / "reconstruction"
-    check((folder / "checksums.sha256").read_bytes(), RECONSTRUCTION, "reconstruction manifest")
-    check((folder / "evidence/independence.tsv").read_bytes(), IDENTITY_AUDIT, "identity audit")
-    subprocess.run([sys.executable, "-B", str(folder / "audit.py")], check=True)
-    expansion = ROOT / "expansion"
-    check((expansion / "checksums.sha256").read_bytes(), EXPANSION, "expansion manifest")
-    subprocess.run([sys.executable, "-B", str(expansion / "audit.py")], check=True)
-    carriers = ROOT / "carriers"
-    check((carriers / "checksums.sha256").read_bytes(), CARRIERS, "carriers manifest")
-    subprocess.run([sys.executable, "-B", str(carriers / "audit.py")], check=True)
+    # These studies keep independent archives outside the published ZIP.
+    check((ROOT / "reconstruction/evidence/independence.tsv").read_bytes(), IDENTITY_AUDIT, "identity audit")
+    for study, pin in (("reconstruction", RECONSTRUCTION), ("expansion", EXPANSION),
+                       ("carriers", CARRIERS), ("flanks", FLANKS)):
+        folder = ROOT / study
+        check((folder / "checksums.sha256").read_bytes(), pin, f"{study} manifest")
+        subprocess.run([sys.executable, "-B", str(folder / "audit.py")], check=True)
 
 
 def from_history(dest, archived):

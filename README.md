@@ -8,9 +8,13 @@ The [public historical networks](https://github.com/dgoldman0/genetic-networks) 
 
 ## What the evidence supports
 
-**Two contributors can help predict a missing allele.** In the [historical family test](expansion/README.md), two contributors helped predict a child's recorded allele where a parent had a gap. Across 87 children, fitting both contributors together reduced prediction error by 0.73% relative to using one. The estimated 0.29% improvement over averaging two separate predictions remained uncertain.
+**Information on one side of a gap can help on the other.** In [33 historical sibling trios](flanks/README.md), using observations to the left of a 12-centimorgan gap improved predictions of one sibling's hidden alleles on the right in every trio. Mean squared prediction error fell by 0.76% compared with starting afresh on the right. Carrying the two siblings' links across the gap jointly gave no measurable advantage over carrying each link separately.
 
-**The choice of contributors matters.** In a [search among groups with overlapping candidate intervals for every pair](carriers/README.md), a reconstructed pattern recovered 113 of 150 withheld people at the study's cutoffs, compared with 71 using the best individual comparison. The respective methods also nominated someone in 10 and 8 of 150 control searches with the target removed. When a connecting parent was hidden, one consensus pattern ranked children worse than the best individual comparison. Different neighbors could have shared different copies with the parent.
+**Which pieces belong on one copy?** In [2,112 simulations](flanks/README.md#which-left-and-right-patterns-were-on-the-same-copy), we supplied the local patterns and observations from four children across 16 centimorgans on each side. The model chose the correct pairing 1,602 times, chose the wrong one 18 times and left 492 unresolved. When we randomized how the sides connected for each child without telling the model, it still made a confident choice in 51.4% of trials. A historical reconstruction needs evidence for the connection itself.
+
+**Two contributors can help predict a missing allele.** In a [separate family test](expansion/README.md), two contributors helped predict a child's recorded allele where a parent had a gap. Across 87 children, fitting both contributors together reduced prediction error by 0.73% relative to using one. The estimated 0.29% improvement over averaging two separate predictions remained uncertain.
+
+**The choice of contributors matters.** In a [search among groups with overlapping candidate intervals for every pair](carriers/README.md), a reconstructed pattern recovered 113 of 150 withheld people at the study's cutoffs, compared with 71 using the best individual comparison. With the target removed, the two methods nominated someone in 10 and 8 of 150 control searches respectively. When a connecting parent was hidden, one consensus pattern ranked children worse than the best individual comparison. Different neighbors could have shared different copies with the parent.
 
 **Finding the person leaves the extent of sharing open.** When only the chromosome was supplied in [5,306 historical searches](tracking/README.md#what-if-only-the-chromosome-is-known), the recorded partner ranked in the first ten in 81.9% of cases. The search also located the recorded stretch in 16.2%. These tests recover previously selected comparisons. The reliability of new matches and the positions of their endpoints remain open.
 
@@ -18,7 +22,8 @@ The [public historical networks](https://github.com/dgoldman0/genetic-networks) 
 
 | Question | What to read |
 |---|---|
-| Can a reconstructed multi-contributor pattern find carriers that pairwise search and pooling miss? | [Multi-contributor carrier search](carriers/README.md) |
+| Which left and right extensions travel together on one copy? | [Known pairings and historical siblings](flanks/README.md) |
+| Can a reconstructed pattern find carriers that pairwise search and pooling miss? | [Multi-contributor carrier search](carriers/README.md) |
 | When do two contributors improve predictions over one? | [45-panel rare-marker expansion](expansion/README.md) |
 | Can two people help fill gaps in a parent's DNA record? | [Reconstruction in historical families (pilot)](reconstruction/README.md) |
 | How can a sibling help predict what a parent passed on? | [Observed and imputed family transmissions](calibration/README.md#what-the-family-data-checked) |

@@ -5,6 +5,7 @@ Choose a check according to the question you want to answer. Run the commands fr
 | Check | What it establishes | Requirements |
 |---|---|---|
 | `python3 -B verify.py` | The compact records match their study digests, the archive indexes agree and selected counts reconcile. | Python 3.10 or later, standard library only |
+| `python3 -B flanks/summarize.py work/archives/flanks-013bdee --replay` | The known pairings, historical predictions, uncertainty estimates and decisions reproduce from two trial tables. | Python, NumPy and the [flank study archive](flanks/REPRODUCE.md) |
 | `python3 -B reconstruction/audit.py --archive work/archives/reconstruction-e579164` | The family eligibility counts, prediction errors, controls and decisions reproduce from the separate pilot archive. | Python, NumPy and the four compressed pilot tables |
 | `python3 -B expansion/audit.py --archive work/archives/expansion-abe1376` | All six 45-panel rare-marker tables and decisions reproduce from the separate expansion archive. | Python, NumPy and the four compressed expansion tables |
 | `python3 -B carriers/audit.py --archive work/archives/carriers-1228b9c` | All six multi-contributor carrier-search tables, controls and decisions reproduce from the separate carriers archive. | Python, NumPy and the three compressed carrier-search tables |
@@ -13,7 +14,7 @@ Choose a check according to the question you want to answer. Run the commands fr
 
 The compact check works in a source download with no Git metadata. It checks the recorded results without recalculating individual scores. To test archive handling, run `python3 -B -m unittest discover -s tests` on a machine with Git installed.
 
-The [parental reconstruction guide](reconstruction/REPRODUCE.md) describes how to retrieve the pilot archive, reproduce the group census and regenerate the predictions. Its four trial tables remain outside the original ZIP. The [45-panel expansion guide](expansion/REPRODUCE.md) covers the separate rare-marker archive (`work/archives/expansion-abe1376/`), `Discovery 0.8.4` nomination rebuild and full regeneration. The [multi-contributor carrier-search guide](carriers/REPRODUCE.md) covers the separate carrier-search archive (`work/archives/carriers-1228b9c/`), nomination rebuild and deterministic scoring reproduction.
+The historical family and graph studies each have a separate archive. Use the corresponding guide to recover the tables or regenerate the study from its public inputs. The [sibling and pairing guide](flanks/REPRODUCE.md) also describes how to rebuild the selection of families, reference groups and missingness masks. The [carrier search](carriers/REPRODUCE.md), [rare-marker expansion](expansion/REPRODUCE.md) and [parental reconstruction pilot](reconstruction/REPRODUCE.md) have their own nomination rules and source versions.
 
 For the published snapshot, choose `benchmark`, `sparse_anchors`, `calibration` or `tracking` to replay one study. The `all` option replays all four original studies. Tracking also needs the [pinned Discovery imports](tracking/REPRODUCE.md#source-pins-and-offline-checks). Use absolute paths in `PYTHONPATH` because each audit runs in temporary storage. For the network census, pass the pinned historical registry with `--release "$WORK/merged.jsonl"`.
 
