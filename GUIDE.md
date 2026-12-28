@@ -84,7 +84,7 @@ Pay close attention to three columns when reading person incidences:
 
 When evaluating predictive accuracy or downstream queries on a built store:
 
-- **Compare against LOCO ancestry PCs and pairwise baselines.** Every evaluation ledger reports leave-one-chromosome-out `PC1..PC10` discrimination (`auc_pc_net`), single-consensus IBD (`auc_cons_net`), strongest pairwise contributor (`auc_mp_net`), multi-copy mixture (`auc_mc_sum_net`, `auc_mc_hmm_net`), and strict leave-one-1cM-block-out allele Brier scores (`brier_ref`, `brier_cons`, `brier_mp_loo`, `brier_mc_loo`).
+- **Compare against LOCO ancestry PCs and pairwise baselines.** Every evaluation ledger reports leave-one-chromosome-out `PC1..PC10` discrimination (`auc_pc_net`), single-consensus IBD (`auc_cons_net`), strongest pairwise contributor (`auc_mp_net`), multi-copy mixture (`auc_mc_sum_net`, `auc_mc_hmm_net`), and strict leave-one-1cM-block-out allele Brier scores (`brier_ref`, `brier_cons`, `brier_mp_loo`, `brier_mc_loo`, `brier_mc_blend_loo`).
 - **One-sided flanking continuation gating.** When flanking `short_ld` templates rescue sparse cores (`auc_sp_gated_flank_net` vs. `auc_sp_mc_net`), only positive per-copy flank continuation (`max(0, flank_left) + max(0, flank_right)`) adds support. A recombinant flank carries zero penalty against an observed core match.
 - **Check disjoint evidence before combining vertices.** In Python, call `store.check_disjoint_evidence(vertex_ids)` before summing scores across overlapping vertices so shared `EvidenceBlock` markers are never double-counted.
 

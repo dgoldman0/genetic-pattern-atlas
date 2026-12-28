@@ -465,6 +465,7 @@ def loo_multicopy_alleles(
     mu: np.ndarray,
     var: np.ndarray,
     is_rare: np.ndarray,
+    p_sld_copies: np.ndarray | None = None,
 ) -> dict[str, np.ndarray]:
     """Strict leave-one-1cM-block-out allele probability predictions for C-copy mixture vs max_pair."""
     sc = score_multicopy_cluster(cluster, c_dos, t_dos, block, n_blocks, mu, var, is_rare)
@@ -475,6 +476,10 @@ def loo_multicopy_alleles(
     p_c0 = np.clip(ERROR + s1 * (0.75 * p_ref), 1e-6, 1.0 - 1e-6)
 
     copy_p = np.stack([np.clip(cp.p2_h1, 1e-6, 1.0 - 1e-6) for cp in cluster.copies], axis=0)  # (C, M)
+    if p_sld_copies is not None:
+        sld_mat = np.clip(np.asarray(p_sld_copies, dtype=np.float64), 1e-6, 1.0 - 1e-6)
+    else:
+        sld_mat = np.repeat(p_ref[None, :], len(cluster.copies), axis=0)
     log_priors = np.array([math.log(max(cp.prior_weight, 1e-6)) for cp in cluster.copies], dtype=np.float64)
     cb = sc["copy_block_llrs"]  # (N, C, B)
     ctot = sc["copy_sums"]      # (N, C)
@@ -483,6 +488,7 @@ def loo_multicopy_alleles(
 
     p_mp_loo = np.repeat(p_ref[None, :], n_t, axis=0)
     p_mc_loo = np.repeat(p_ref[None, :], n_t, axis=0)
+    p_sld_loo = np.repeat(p_ref[None, :], n_t, axis=0)
 
     for b in range(n_blocks):
         mask_b = block == b
@@ -499,10 +505,12 @@ def loo_multicopy_alleles(
         wc = np.exp(loo_c - mc)
         wc /= np.maximum(wc.sum(axis=1, keepdims=True), 1e-300)
         p_mc_loo[:, mask_b] = np.clip(wc @ copy_p[:, mask_b], 1e-6, 1.0 - 1e-6)
+        p_sld_loo[:, mask_b] = np.clip(wc @ sld_mat[:, mask_b], 1e-6, 1.0 - 1e-6)
 
     return {
         "ref": np.repeat(p_ref[None, :], n_t, axis=0),
         "consensus": np.repeat(np.clip(cluster.consensus.p2_h1, 1e-6, 1.0 - 1e-6)[None, :], n_t, axis=0),
         "max_pair_loo": p_mp_loo,
         "multicopy_loo": p_mc_loo,
+        "sld_loo": p_sld_loo,
     }

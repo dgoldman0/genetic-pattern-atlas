@@ -27,6 +27,14 @@ Large row-level stores, `profiles.npz` arrays, and compressed study trial tables
 - **Self-verifying release bundles:** Every production store directory contains `manifest.json` pinning exact byte sizes, row counts, and SHA-256 digests for `person_registry.jsonl.gz`, `evidence_blocks.jsonl.gz`, `pattern_vertices.jsonl.gz`, `person_pattern_incidences.jsonl.gz`, `pattern_edges.jsonl.gz`, and optional `profiles.npz`.
 - **Check before retiring working files:** Always run `pattern-atlas verify` (for stores) or the study's `audit.py` (for historical archives) on the archived copy before deleting temporary compute directories.
 
+### Verified autosomal store (`atlas-autosomes-v1`)
+
+The full 22-autosome `schema: 1` build (`--chroms 1-22 --include-evaluation`, pinned against `genetic-networks` collection `5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b` and the Study 71 `merged_45panel` bundle) is cached outside Git at `work/archives/atlas-autosomes-v1/` (`63,107,213` bytes across the 7 store files) and matched a concurrent repeat build byte for byte.
+
+- **Store census:** `18,629` evidence blocks, `15,063` pattern vertices (`2,716` `ibd_clade:core_segment` across `2,152` cores; `12,347` `short_ld:local_haplotype` across `3,389` windows), `10,821` person incidences (`10,817` supported), `44,009` edges (`43,190` cross-scale), and `14,449` allele profiles.
+- **Manifest pin (`store/manifest.json`):** `1,783` bytes, SHA-256 `caed6da65274db685350b4c4fc249fb5df8c9a285abb53b2c208adc7d3434aa1`.
+- **Verification:** `pattern-atlas verify work/archives/atlas-autosomes-v1/store` runs in under 2 seconds using only the Python 3.10+ standard library.
+
 ## Verifying the repository and historical studies
 
 Choose the verification level matching what you need to establish. Run commands from the repository root.

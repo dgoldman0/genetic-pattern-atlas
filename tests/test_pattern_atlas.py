@@ -179,13 +179,18 @@ class TestMultiCopyAndModels(unittest.TestCase):
         self.assertGreater(auc_mc, 0.95)
         self.assertGreater(auc_mc, auc_cons)
 
-        # Strict LOO allele Brier: multicopy beats single consensus
-        preds = loo_multicopy_alleles(cluster, c_dos, t_pos, e_block, n_blocks, mu, var, is_rare)
+        # Strict LOO allele Brier: multicopy beats single consensus, and per-copy short-LD blend stays valid
+        p_sld_copies = np.stack([np.clip(0.5 * cp.p2_h1 + 0.5 * mu, 1e-4, 1.0 - 1e-4) for cp in cluster.copies], axis=0)
+        preds = loo_multicopy_alleles(
+            cluster, c_dos, t_pos, e_block, n_blocks, mu, var, is_rare, p_sld_copies=p_sld_copies
+        )
         obs = (t_pos == 0) | (t_pos == 2)
         yt = (t_pos == 2).astype(np.float64)
         b_cons = float(((yt - preds["consensus"]) ** 2)[obs].mean())
         b_mc = float(((yt - preds["multicopy_loo"]) ** 2)[obs].mean())
         self.assertLess(b_mc, b_cons)
+        self.assertEqual(preds["sld_loo"].shape, preds["multicopy_loo"].shape)
+        self.assertTrue(np.all((preds["sld_loo"] > 0.0) & (preds["sld_loo"] < 1.0)))
 
         # Armijo-backtracked logistic never diverges on separated rare outcomes
         X = rng.normal(size=(800, 12))

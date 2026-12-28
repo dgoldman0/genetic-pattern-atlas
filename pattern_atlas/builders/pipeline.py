@@ -365,6 +365,8 @@ def build_and_evaluate(
         copy_vids: list[str] = []
         per_copy_flanks: list[list[dict[str, Any]]] = []
         per_copy_flank_means: list[dict[int, tuple[float, int, str, str, str]]] = []
+        per_copy_p_sld: list[np.ndarray] = []
+        core_col_to_idx = {int(col): i for i, col in enumerate(e_cols.tolist())}
 
         for copy_i, cp in enumerate(cluster.copies):
             pd = sha256(np.round(cp.p2_h1, 10).astype("<f8").tobytes()).hexdigest()
@@ -410,7 +412,8 @@ def build_and_evaluate(
             # Per-copy fit positions
             copy_fit_rows = use_fit_rows[cp.member_indices]
             copy_fit_pos = np.array([row_to_meta[int(r)]["pos"] for r in copy_fit_rows.tolist()], dtype=np.int64)
-            # Attach per-copy interior contains_scale and flanking short-LD edges
+            # Attach per-copy interior contains_scale, interior short-LD allele profile, and flanking short-LD edges
+            p_sld_copy = mu.copy()
             flank_list: list[dict[str, Any]] = []
             flank_map: dict[int, tuple[float, int, str, str, str]] = {}
             for w in sld_by_chrom[c]:
@@ -419,6 +422,12 @@ def build_and_evaluate(
                     val = np.isfinite(sub_r[:, 0])
                     if int(val.sum()) >= 2:
                         means_w = np.nanmean(sub_r, axis=0)
+                        bg_w = max(0.0, 1.0 - float(means_w.sum()))
+                        p_win = means_w @ w["q_tpl"] + bg_w * w["bg_prob"]
+                        for wi_col, wi_pos in w["col_to_pos"].items():
+                            ci_pos = core_col_to_idx.get(wi_col)
+                            if ci_pos is not None:
+                                p_sld_copy[ci_pos] = float(p_win[wi_pos])
                         for loc_j, vi in enumerate(w["vidx"]):
                             fm, rm = float(means_w[loc_j]), float(sld_ref_mean[vi])
                             if fm >= INTERIOR_MIN_MEAN and (fm - rm) >= INTERIOR_MIN_ENRICH:
@@ -462,6 +471,7 @@ def build_and_evaluate(
                         flank_list.append({"vi": vi, "side": side, "ref_mean": rm, "enrich": enr})
             per_copy_flanks.append(flank_list)
             per_copy_flank_means.append(flank_map)
+            per_copy_p_sld.append(p_sld_copy)
 
         # Link competing copies and emit cross_scale_branch edges where flanking short-LD separates copies
         for a in range(n_copies):
@@ -515,14 +525,43 @@ def build_and_evaluate(
             "core_index": core_idx, "chrom": c, "start_cm": s_cm, "end_cm": e_cm,
             "e_cols": e_cols, "e_block": e_block, "mu": mu, "var": var, "is_rare": is_rare, "n_blocks": n_blocks,
             "use_fit_rows": use_fit_rows, "c_dos": c_dos, "cluster": cluster, "copy_vids": copy_vids,
-            "comp_set_id": cset_id, "per_copy_flanks": per_copy_flanks, "true_heldout": true_heldout,
+            "comp_set_id": cset_id, "per_copy_flanks": per_copy_flanks,
+            "p_sld_copies": np.stack(per_copy_p_sld, axis=0),
+            "true_heldout": true_heldout,
             "fit_sites": {row_to_meta[int(r)]["site"] for r in cand["fit_rows"]},
             "fit_nets": {row_to_meta[int(r)]["net"] for r in cand["fit_rows"]},
         })
 
-    # 3. Calibrate global gated-flank weights on discovery cores and record discovery carrier incidences
+    def _compute_gated_flank(core_obj: dict[str, Any], sc_obj: dict[str, np.ndarray], role_name: str) -> np.ndarray:
+        best_cp = np.argmax(sc_obj["copy_sums"], axis=1)
+        out_g = np.zeros(len(role_data[role_name]["rows"]), dtype=np.float64)
+        for ci_c, fls in enumerate(core_obj["per_copy_flanks"]):
+            mask_c = best_cp == ci_c
+            if not np.any(mask_c) or not fls:
+                continue
+            idx_c = np.flatnonzero(mask_c)
+            fl_l = np.zeros(len(idx_c), dtype=np.float64)
+            fl_r = np.zeros(len(idx_c), dtype=np.float64)
+            for fe in fls:
+                rc = S_mat[role_name][idx_c, fe["vi"]]
+                val = np.isfinite(rc)
+                contrib = fe["enrich"] * (rc[val] - fe["ref_mean"])
+                if fe["side"] == "left":
+                    fl_l[val] += contrib
+                else:
+                    fl_r[val] += contrib
+            # One-sided continuation gating: recombinant flanks never subtract from a core match
+            out_g[idx_c] = np.maximum(0.0, fl_l) + np.maximum(0.0, fl_r)
+        return out_g
+
+    # 3. Calibrate global gated-flank weights & interior short-LD allele blend alpha strictly on discovery
     disc_sites = role_data["discovery"]["site"]
     disc_z_core, disc_z_fl, disc_y = [], [], []
+    alpha_grid = [round(0.05 * k, 2) for k in range(11)]
+    disc_alpha_losses = np.zeros(len(alpha_grid), dtype=np.float64)
+    disc_alpha_calls = 0
+    disc_norm_cache: dict[int, tuple[float, float, float, float, float, float, float, float]] = {}
+
     for core in cores:
         c = core["chrom"]
         true_d = core["true_heldout"]["discovery"]
@@ -559,31 +598,36 @@ def build_and_evaluate(
                     ),
                     family_unit=role_data["discovery"]["units"][pi],
                 )
+            # Calibrate interior short-LD allele blending weight alpha on discovery carriers
+            t_pos_d = t_d[pos_d]
+            obs_td = (t_pos_d == 0) | (t_pos_d == 2)
+            if np.any(obs_td):
+                yt_d = (t_pos_d == 2).astype(np.float64)
+                al_d = loo_multicopy_alleles(
+                    core["cluster"], core["c_dos"], t_pos_d, core["e_block"], core["n_blocks"],
+                    core["mu"], core["var"], core["is_rare"], p_sld_copies=core["p_sld_copies"],
+                )
+                for ai, a_val in enumerate(alpha_grid):
+                    p_bl = (1.0 - a_val) * al_d["multicopy_loo"] + a_val * al_d["sld_loo"]
+                    disc_alpha_losses[ai] += float(((yt_d - p_bl) ** 2)[obs_td].sum())
+                disc_alpha_calls += int(obs_td.sum())
+
         keep_50 = np.array([(int(sha256(f"{SPARSE_MASK_SEED}|{core['core_index']}|{m}".encode()).hexdigest(), 16) % 2) == 0 for m in range(len(core["e_cols"]))], dtype=bool)
         t_sp = t_d.copy()
         t_sp[:, ~keep_50] = 3
         sc_sp = score_multicopy_cluster(core["cluster"], core["c_dos"], t_sp, core["e_block"], core["n_blocks"], core["mu"], core["var"], core["is_rare"])
-        best_cp = np.argmax(sc_sp["copy_sums"], axis=1)
-        fl_g = np.zeros(len(disc_rows), dtype=np.float64)
-        for ci_c, fls in enumerate(core["per_copy_flanks"]):
-            mask_c = best_cp == ci_c
-            if not np.any(mask_c) or not fls:
-                continue
-            fl_l = np.zeros(int(mask_c.sum()), dtype=np.float64)
-            fl_r = np.zeros(int(mask_c.sum()), dtype=np.float64)
-            idx_c = np.flatnonzero(mask_c)
-            for fe in fls:
-                rc = S_mat["discovery"][idx_c, fe["vi"]]
-                val = np.isfinite(rc)
-                contrib = fe["enrich"] * (rc[val] - fe["ref_mean"])
-                if fe["side"] == "left":
-                    fl_l[val] += contrib
-                else:
-                    fl_r[val] += contrib
-            # One-sided continuation gating: recombinant flanks never subtract from a core match
-            fl_g[idx_c] = np.maximum(0.0, fl_l) + np.maximum(0.0, fl_r)
+        fl_sp_d = _compute_gated_flank(core, sc_sp, "discovery")
+        fl_fu_d = _compute_gated_flank(core, sc_d_full, "discovery")
         a = sc_sp["mix_sum"][sup_d]
-        b = fl_g[sup_d]
+        b = fl_sp_d[sup_d]
+        af = sc_d_full["mix_sum"][sup_d]
+        bf = fl_fu_d[sup_d]
+        disc_norm_cache[core["core_index"]] = (
+            float(a.mean()), max(float(a.std()), 1e-6),
+            float(b.mean()), max(float(b.std()), 1e-6),
+            float(af.mean()), max(float(af.std()), 1e-6),
+            float(bf.mean()), max(float(bf.std()), 1e-6),
+        )
         disc_z_core.append((a - a.mean()) / max(float(a.std()), 1e-6))
         disc_z_fl.append((b - b.mean()) / max(float(b.std()), 1e-6))
         disc_y.append(y_d[sup_d].astype(np.float64))
@@ -594,6 +638,14 @@ def build_and_evaluate(
         w_flank_g = max(0.0, float(m_cal.beta[2]))
     else:
         w_core_g, w_flank_g = 1.0, 0.35
+    alpha_allele = float(alpha_grid[int(np.argmin(disc_alpha_losses))]) if disc_alpha_calls > 0 else 0.15
+
+    weights_dict = {
+        "w_core": round(w_core_g, 6),
+        "w_flank": round(w_flank_g, 6),
+        "alpha_allele": round(alpha_allele, 4),
+        "disc_alpha_calls": int(disc_alpha_calls),
+    }
 
     if not include_evaluation:
         return {
@@ -601,10 +653,10 @@ def build_and_evaluate(
             "n_sld_vertices": n_sld,
             "n_cores": len(cores),
             "copy_hist": dict(sorted(copy_hist.items())),
-            "weights": {"w_core": round(w_core_g, 6), "w_flank": round(w_flank_g, 6)},
+            "weights": weights_dict,
         }
 
-    # 4. Evaluate upgraded C-copy + per-copy gated flanking rescue on held-out evaluation
+    # 4. Evaluate upgraded C-copy + per-copy gated flanking rescue + blended interior alleles on evaluation
     eval_rows_list: list[dict[str, Any]] = []
     eval_nets = role_data["evaluation"]["net"]
     eval_sites = role_data["evaluation"]["site"]
@@ -632,35 +684,35 @@ def build_and_evaluate(
         t_sp[:, ~keep_50] = 3
         sc_sp = score_multicopy_cluster(core["cluster"], core["c_dos"], t_sp, core["e_block"], core["n_blocks"], core["mu"], core["var"], core["is_rare"])
 
-        def _gated_flank(sc_obj: dict[str, np.ndarray]) -> np.ndarray:
-            best_cp = np.argmax(sc_obj["copy_sums"], axis=1)
-            out_g = np.zeros(len(eval_rows), dtype=np.float64)
-            for ci_c, fls in enumerate(core["per_copy_flanks"]):
-                mask_c = best_cp == ci_c
-                if not np.any(mask_c) or not fls:
-                    continue
-                idx_c = np.flatnonzero(mask_c)
-                fl_l = np.zeros(len(idx_c), dtype=np.float64)
-                fl_r = np.zeros(len(idx_c), dtype=np.float64)
-                for fe in fls:
-                    rc = S_mat["evaluation"][idx_c, fe["vi"]]
-                    val = np.isfinite(rc)
-                    contrib = fe["enrich"] * (rc[val] - fe["ref_mean"])
-                    if fe["side"] == "left":
-                        fl_l[val] += contrib
-                    else:
-                        fl_r[val] += contrib
-                out_g[idx_c] = np.maximum(0.0, fl_l) + np.maximum(0.0, fl_r)
-            return out_g
+        fl_sp = _compute_gated_flank(core, sc_sp, "evaluation")
+        fl_fu = _compute_gated_flank(core, sc_full, "evaluation")
 
-        fl_sp = _gated_flank(sc_sp)
-        fl_fu = _gated_flank(sc_full)
-        z_sp = (sc_sp["mix_sum"] - sc_sp["mix_sum"][sup_e].mean()) / max(float(sc_sp["mix_sum"][sup_e].std()), 1e-6)
-        z_fl_sp = (fl_sp - fl_sp[sup_e].mean()) / max(float(fl_sp[sup_e].std()), 1e-6)
+        # Standardize strictly from discovery moments (zero evaluation covariate leakage)
+        norm_stats = disc_norm_cache.get(core["core_index"])
+        if norm_stats is None:
+            t_d = unpack_dosage(packed, disc_rows, core["e_cols"])
+            sc_df = score_multicopy_cluster(core["cluster"], core["c_dos"], t_d, core["e_block"], core["n_blocks"], core["mu"], core["var"], core["is_rare"])
+            sup_d = sc_df["n_obs"] >= MIN_OBS_CORE
+            t_dsp = t_d.copy()
+            t_dsp[:, ~keep_50] = 3
+            sc_dsp = score_multicopy_cluster(core["cluster"], core["c_dos"], t_dsp, core["e_block"], core["n_blocks"], core["mu"], core["var"], core["is_rare"])
+            fl_dsp = _compute_gated_flank(core, sc_dsp, "discovery")
+            fl_dfu = _compute_gated_flank(core, sc_df, "discovery")
+            norm_stats = (
+                float(sc_dsp["mix_sum"][sup_d].mean()), max(float(sc_dsp["mix_sum"][sup_d].std()), 1e-6),
+                float(fl_dsp[sup_d].mean()), max(float(fl_dsp[sup_d].std()), 1e-6),
+                float(sc_df["mix_sum"][sup_d].mean()), max(float(sc_df["mix_sum"][sup_d].std()), 1e-6),
+                float(fl_dfu[sup_d].mean()), max(float(fl_dfu[sup_d].std()), 1e-6),
+            )
+            disc_norm_cache[core["core_index"]] = norm_stats
+
+        mu_sp, sd_sp, mu_fsp, sd_fsp, mu_fu, sd_fu, mu_ffu, sd_ffu = norm_stats
+        z_sp = (sc_sp["mix_sum"] - mu_sp) / sd_sp
+        z_fl_sp = (fl_sp - mu_fsp) / sd_fsp
         comb_sp = w_core_g * z_sp + w_flank_g * np.maximum(0.0, z_fl_sp)
 
-        z_fu = (sc_full["mix_sum"] - sc_full["mix_sum"][sup_e].mean()) / max(float(sc_full["mix_sum"][sup_e].std()), 1e-6)
-        z_fl_fu = (fl_fu - fl_fu[sup_e].mean()) / max(float(fl_fu[sup_e].std()), 1e-6)
+        z_fu = (sc_full["mix_sum"] - mu_fu) / sd_fu
+        z_fl_fu = (fl_fu - mu_ffu) / sd_ffu
         comb_fu = w_core_g * z_fu + w_flank_g * np.maximum(0.0, z_fl_fu)
 
         # LOCO ancestry PC baseline for chrom c
@@ -669,15 +721,20 @@ def build_and_evaluate(
         centroid = pca_c["fit"]["pcs"][fit_pos].mean(axis=0)
         s_pc_net = -np.linalg.norm(pca_c["evaluation"]["pcs"][use_net] - centroid[None, :], axis=1)
 
-        # Strict LOO allele Brier on held-out carriers
+        # Strict LOO allele Brier on held-out carriers (pure multi-copy and discovery-calibrated interior blend)
         t_pos = unpack_dosage(packed, eval_rows[pos_e], core["e_cols"])
         obs_t = (t_pos == 0) | (t_pos == 2)
         yt = (t_pos == 2).astype(np.float64)
-        al_preds = loo_multicopy_alleles(core["cluster"], core["c_dos"], t_pos, core["e_block"], core["n_blocks"], core["mu"], core["var"], core["is_rare"])
+        al_preds = loo_multicopy_alleles(
+            core["cluster"], core["c_dos"], t_pos, core["e_block"], core["n_blocks"],
+            core["mu"], core["var"], core["is_rare"], p_sld_copies=core["p_sld_copies"],
+        )
+        p_mc_blend = (1.0 - alpha_allele) * al_preds["multicopy_loo"] + alpha_allele * al_preds["sld_loo"]
         b_ref = float(((yt - al_preds["ref"]) ** 2)[obs_t].mean()) if np.any(obs_t) else float("nan")
         b_cons = float(((yt - al_preds["consensus"]) ** 2)[obs_t].mean()) if np.any(obs_t) else float("nan")
         b_mp = float(((yt - al_preds["max_pair_loo"]) ** 2)[obs_t].mean()) if np.any(obs_t) else float("nan")
         b_mc = float(((yt - al_preds["multicopy_loo"]) ** 2)[obs_t].mean()) if np.any(obs_t) else float("nan")
+        b_mc_blend = float(((yt - p_mc_blend) ** 2)[obs_t].mean()) if np.any(obs_t) else float("nan")
 
         # Record evaluation incidences on best-matching copy vertex for carriers
         md = sha256(core["e_cols"].astype("<i8").tobytes()).hexdigest()
@@ -727,6 +784,7 @@ def build_and_evaluate(
             "brier_cons": round(b_cons, 6),
             "brier_mp_loo": round(b_mp, 6),
             "brier_mc_loo": round(b_mc, 6),
+            "brier_mc_blend_loo": round(b_mc_blend, 6),
         })
 
     return {
@@ -734,6 +792,6 @@ def build_and_evaluate(
         "n_sld_vertices": n_sld,
         "n_cores": len(cores),
         "copy_hist": dict(sorted(copy_hist.items())),
-        "weights": {"w_core": round(w_core_g, 6), "w_flank": round(w_flank_g, 6)},
+        "weights": weights_dict,
         "eval_cores": eval_rows_list,
     }

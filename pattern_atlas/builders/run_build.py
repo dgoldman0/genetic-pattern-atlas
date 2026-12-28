@@ -143,6 +143,7 @@ def run_build(
             "brier_cons": _mean("brier_cons"),
             "brier_mp_loo": _mean("brier_mp_loo"),
             "brier_mc_loo": _mean("brier_mc_loo"),
+            "brier_mc_blend_loo": _mean("brier_mc_blend_loo"),
             "sparse_flank_wins": sum(1 for r in rows if r["auc_sp_gated_flank_net"] > r["auc_sp_mc_net"] + 1e-6),
             "sparse_flank_ties": sum(1 for r in rows if abs(r["auc_sp_gated_flank_net"] - r["auc_sp_mc_net"]) <= 1e-6),
             "sparse_flank_losses": sum(1 for r in rows if r["auc_sp_gated_flank_net"] < r["auc_sp_mc_net"] - 1e-6),
@@ -150,6 +151,8 @@ def run_build(
             "full_flank_ties": sum(1 for r in rows if abs(r["auc_fu_gated_flank_net"] - r["auc_mc_sum_net"]) <= 1e-6),
             "full_flank_losses": sum(1 for r in rows if r["auc_fu_gated_flank_net"] < r["auc_mc_sum_net"] - 1e-6),
             "mc_beats_mp_brier": sum(1 for r in rows if r["brier_mc_loo"] < r["brier_mp_loo"] - 1e-9),
+            "mc_blend_beats_mp_brier": sum(1 for r in rows if r["brier_mc_blend_loo"] < r["brier_mp_loo"] - 1e-9),
+            "mc_blend_beats_cons_brier": sum(1 for r in rows if r["brier_mc_blend_loo"] < r["brier_cons"] - 1e-9),
         }
 
     (out_dir / "build_report.json").write_text(json.dumps(report, indent=2, sort_keys=True) + "\n", encoding="utf-8")
