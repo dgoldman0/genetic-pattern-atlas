@@ -5,6 +5,8 @@ Choose a check according to the question you want to answer. Run the commands fr
 | Check | What it establishes | Requirements |
 |---|---|---|
 | `python3 -B verify.py` | The compact records match their study digests, the archive indexes agree and selected counts reconcile. | Python 3.10 or later, standard library only |
+| `python3 -B copies/summary.py work/archives/copies-4301542` | Ranks, paired changes, outside nominations and decisions reproduce from the two-copy searches. | Python, NumPy and the [two-copy archive](copies/REPRODUCE.md) |
+| `python3 -B extent/results.py work/archives/extent-c31c3eb` | Left and right extension calls, prediction errors, intervals and decisions reproduce from both trial tables. | Python, NumPy and the [neighboring-span archive](extent/REPRODUCE.md) |
 | `python3 -B flanks/summarize.py work/archives/flanks-013bdee --replay` | The known pairings, historical predictions, uncertainty estimates and decisions reproduce from two trial tables. | Python, NumPy and the [flank study archive](flanks/REPRODUCE.md) |
 | `python3 -B reconstruction/audit.py --archive work/archives/reconstruction-e579164` | The family eligibility counts, prediction errors, controls and decisions reproduce from the separate pilot archive. | Python, NumPy and the four compressed pilot tables |
 | `python3 -B expansion/audit.py --archive work/archives/expansion-abe1376` | All six 45-panel rare-marker tables and decisions reproduce from the separate expansion archive. | Python, NumPy and the four compressed expansion tables |
@@ -14,7 +16,7 @@ Choose a check according to the question you want to answer. Run the commands fr
 
 The compact check works in a source download with no Git metadata. It checks the recorded results without recalculating individual scores. To test archive handling, run `python3 -B -m unittest discover -s tests` on a machine with Git installed.
 
-The historical family and graph studies each have a separate archive. Use the corresponding guide to recover the tables or regenerate the study from its public inputs. The [sibling and pairing guide](flanks/REPRODUCE.md) also describes how to rebuild the selection of families, reference groups and missingness masks. The [carrier search](carriers/REPRODUCE.md), [rare-marker expansion](expansion/REPRODUCE.md) and [parental reconstruction pilot](reconstruction/REPRODUCE.md) have their own nomination rules and source versions.
+Each later study has a separate archive. For comparisons on the same people, follow the [original carrier selection](carriers/REPRODUCE.md), the [two-copy comparison](copies/REPRODUCE.md) and the [neighboring-span check](extent/REPRODUCE.md) in that order. The guides include an exact comparison of the original scores and an independent recount of the simulated calls and historical prediction errors. The [sibling and pairing study](flanks/REPRODUCE.md), [rare-marker expansion](expansion/REPRODUCE.md) and [parental reconstruction pilot](reconstruction/REPRODUCE.md) have their own selection rules and source versions.
 
 For the published snapshot, choose `benchmark`, `sparse_anchors`, `calibration` or `tracking` to replay one study. The `all` option replays all four original studies. Tracking also needs the [pinned Discovery imports](tracking/REPRODUCE.md#source-pins-and-offline-checks). Use absolute paths in `PYTHONPATH` because each audit runs in temporary storage. For the network census, pass the pinned historical registry with `--release "$WORK/merged.jsonl"`.
 

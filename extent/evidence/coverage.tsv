@@ -1,0 +1,16 @@
+scope	side	cases	spans	supported	unsupported	draws	any_copy	same	other	people_same	reserve_n	reserve	core_removed	eligible_removed	removed_link
+all	both	143	286	286	0	53948	30	20	3	17	285	0	9	9	0
+all	left	143	143	143	0	26017	10	6	2	6	142	0	9	9	0
+all	right	143	143	143	0	27931	20	14	1	14	143	0	9	9	0
+outside	both	42	84	84	0	11766	3	1	2	1	83	0	0	0	0
+outside	left	42	42	42	0	5785	1	0	1	0	41	0	0	0	0
+outside	right	42	42	42	0	5981	2	1	1	1	42	0	0	0	0
+star	both	93	186	186	0	35568	22	15	3	12	185	0	8	8	0
+star	left	93	93	93	0	17566	8	5	2	5	92	0	8	8	0
+star	right	93	93	93	0	18002	14	10	1	10	93	0	8	8	0
+unlinked	both	83	166	166	0	29351	12	8	1	6	166	0	6	6	0
+unlinked	left	83	83	83	0	14293	6	4	1	4	83	0	6	6	0
+unlinked	right	83	83	83	0	15058	6	4	0	4	83	0	6	6	0
+core_called	both	41	82	82	0	23408	23	19	3	16	81	0	6	6	0
+core_called	left	41	41	41	0	11464	8	5	2	5	40	0	6	6	0
+core_called	right	41	41	41	0	11944	15	14	1	14	41	0	6	6	0

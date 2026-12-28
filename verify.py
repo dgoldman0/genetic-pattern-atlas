@@ -18,6 +18,8 @@ IDENTITY_AUDIT = "9c2a8fa7711caaed9357e6684ca0ed85a81b4eed1da5634fbe1032bb72abb5
 EXPANSION = "2bdd31b1642d9ccbdcf5e71f0f6ff4cfa18b2fbf834a4c29e5641a238e6404d9"
 CARRIERS = "28f671e9f50831fcb9fc732f6fd04d82d4300dbdebc8033152c6abda4d10855e"
 FLANKS = "9846753f6992e9934658186fcc00f385c4c25d7e3b422b2b199e72be78e9fe94"
+COPIES = "b6011305e1b959d11ff4d0dbd5d06699676ba6735311322680053f377ff53aef"
+EXTENT = "819277172d6ec7a663e0a1b9c188ec0cd3afc5de0656019827667123c487dbff"
 # The calibration binds the pilot manifest itself. Never reseal a historical run
 # when changing a reader guide or moving the trial records out of the checkout.
 MANIFESTS = {
@@ -82,7 +84,8 @@ def compact(local, archived):
     # These studies keep independent archives outside the published ZIP.
     check((ROOT / "reconstruction/evidence/independence.tsv").read_bytes(), IDENTITY_AUDIT, "identity audit")
     for study, pin in (("reconstruction", RECONSTRUCTION), ("expansion", EXPANSION),
-                       ("carriers", CARRIERS), ("flanks", FLANKS)):
+                       ("carriers", CARRIERS), ("flanks", FLANKS),
+                       ("copies", COPIES), ("extent", EXTENT)):
         folder = ROOT / study
         check((folder / "checksums.sha256").read_bytes(), pin, f"{study} manifest")
         subprocess.run([sys.executable, "-B", str(folder / "audit.py")], check=True)

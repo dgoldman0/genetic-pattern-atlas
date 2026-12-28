@@ -1,0 +1,6 @@
+test	status
+simulated_extent	short
+simulated_copy	short
+replacement_control	pass
+historical_vs_reset	pass
+historical_vs_background	pass
