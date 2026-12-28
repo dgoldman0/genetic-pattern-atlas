@@ -51,6 +51,8 @@ Two questions need separate tests.
 
 The [chromosome 22 experiment](benchmark/README.md) improved allele prediction while falling short of its carrier recovery goal. The [sparse chromosome 21 comparison](sparse_anchors/README.md) and [autosomal calibration](calibration/README.md) show how coverage and partial sharing affect that distinction.
 
+The [parental reconstruction pilot](reconstruction/README.md) tested the first question in historical families. It used the original network's candidate intervals to choose a region, then estimated possible patterns from a parent and two other people. The child's flanking observations helped estimate which parental copy the child received. The small gains over simpler predictions and limited number of usable families leave the advantage of joint reconstruction unresolved.
+
 In the [tracking study](tracking/README.md), simulations tested joint assignments and family observations checked transmissions. Historical searches used marker scores and network contacts to recover existing links. The reliability of new historical matches remains open.
 
 If reconstructed patterns predict DNA in new people, researchers could ask where and when those patterns occur across sampled populations. Connecting those observations to a particular ancestor or migration would require further evidence.

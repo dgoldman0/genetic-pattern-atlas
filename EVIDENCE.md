@@ -1,27 +1,30 @@
-# Verifying the atlas evidence
+# Verifying Genetic Pattern Atlas evidence
 
-Choose a check according to the question you want to answer. Run the commands from the atlas root.
+Choose a check according to the question you want to answer. Run the commands from the repository root.
 
 | Check | What it establishes | Requirements |
 |---|---|---|
 | `python3 -B verify.py` | The compact records match their study digests, the archive indexes agree and selected counts reconcile. | Python 3.10 or later, standard library only |
+| `python3 -B reconstruction/audit.py --archive work/archives/reconstruction-e579164` | The family eligibility counts, prediction errors, controls and decisions reproduce from the separate pilot archive. | Python, NumPy and the four compressed pilot tables |
 | `python3 -B verify.py --replay benchmark` | The original verifier can derive the cutoffs and result tables from individual trials. | Python, NumPy and the archived results |
 | Full regeneration | The original public inputs produce the same trials, controls and summaries. | Public datasets and the runtime pinned by each study |
 
 The compact check works in a source download with no Git metadata. It checks the recorded results without recalculating individual scores. To test archive handling, run `python3 -B -m unittest discover -s tests` on a machine with Git installed.
 
-For an archive replay, choose `benchmark`, `sparse_anchors`, `calibration`, `tracking` or `all`. Tracking also needs the [pinned Discovery imports](tracking/REPRODUCE.md#source-pins-and-offline-checks). Use absolute paths in `PYTHONPATH` because each audit runs in temporary storage. For the network census, pass the pinned historical registry with `--release "$WORK/merged.jsonl"`.
+The [parental reconstruction guide](reconstruction/REPRODUCE.md) describes how to retrieve the pilot archive, reproduce the group census and regenerate the predictions. Its four trial tables remain outside the original ZIP.
+
+For the published snapshot, choose `benchmark`, `sparse_anchors`, `calibration` or `tracking` to replay one study. The `all` option replays all four original studies. Tracking also needs the [pinned Discovery imports](tracking/REPRODUCE.md#source-pins-and-offline-checks). Use absolute paths in `PYTHONPATH` because each audit runs in temporary storage. For the network census, pass the pinned historical registry with `--release "$WORK/merged.jsonl"`.
 
 ## Getting the archived trials
 
-The [published evidence snapshot](https://github.com/dgoldman0/genetic-pattern-atlas/commit/933d405171fe5ac0945f4e6b500593dd6803f2e1) contains all four studies. A checkout with that commit in local history can replay them directly or export a portable ZIP. The verifier reads only the named records and checks each SHA-256 digest against the original study manifest.
+The [published evidence snapshot](https://github.com/dgoldman0/genetic-pattern-atlas/commit/933d405171fe5ac0945f4e6b500593dd6803f2e1) contains the first four studies. A checkout with that commit in local history can replay them directly or export a portable ZIP. The verifier reads only the named records and checks each SHA-256 digest against the original study manifest.
 
 ```sh
 python3 -B verify.py --export work/archives/atlas-evidence-933d405.zip
 python3 -B verify.py --replay calibration
 ```
 
-A shallow clone can obtain the snapshot with the following command if its `origin` points to the atlas repository.
+A shallow clone can obtain the snapshot with the following command if its `origin` points to the Genetic Pattern Atlas repository.
 
 ```sh
 git fetch --depth=1 origin 933d405171fe5ac0945f4e6b500593dd6803f2e1

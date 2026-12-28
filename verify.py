@@ -1,4 +1,4 @@
-"""Check the compact atlas records or replay the published studies in isolation."""
+"""Check Genetic Pattern Atlas records or replay the four published studies in isolation."""
 import argparse
 import csv
 from hashlib import sha256
@@ -13,6 +13,7 @@ from zipfile import BadZipFile, ZipFile
 ROOT = Path(__file__).resolve().parent
 SNAPSHOT = "933d405171fe5ac0945f4e6b500593dd6803f2e1"
 BUNDLE = ROOT / "work/archives/atlas-evidence-933d405.zip"
+RECONSTRUCTION = "228b0997f18f358e3265c7c03d8132959c92dfbaef2c02ebdb16aa10dc4587a5"
 # The calibration binds the pilot manifest itself. Never reseal a historical run
 # when changing a reader guide or moving the trial records out of the checkout.
 MANIFESTS = {
@@ -74,6 +75,10 @@ def compact(local, archived):
         require(float(r["both"]) <= min(float(r["partner"]), int(r["located"])),
                 "Joint recoveries exceed partner or location recoveries")
     print(f"Checked {len(local)} compact records, archive indexes and search totals.", flush=True)
+    # The new study keeps its own archive. It never enters the published ZIP.
+    folder = ROOT / "reconstruction"
+    check((folder / "checksums.sha256").read_bytes(), RECONSTRUCTION, "reconstruction manifest")
+    subprocess.run([sys.executable, "-B", str(folder / "audit.py")], check=True)
 
 
 def from_history(dest, archived):
