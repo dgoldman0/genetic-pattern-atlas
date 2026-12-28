@@ -1,0 +1,7 @@
+criterion	pass	detail
+store_integrity	1	blocks=870,vertices=1136,incidences=1433510,edges=751
+1A_ibd_core_recovery	0	cores=19,auc_hmm=0.9033,auc_pc=0.9512,auc_mp=0.9436,al_gain_pc=0.002514,al_gain_mp=-0.002098
+1C_ibd_cross_chrom	0	tested=0,beat_pc=0,beat_pc_ibd=0,pass=0,min_p=1.0000
+2A_short_ld_coherence	0	windows=167,beat_pc_frac=0.5928,mean_gain_ref=0.008975,mean_gain_pc=0.001463
+2B_short_ld_1_5cm_support	1	supported=115/154
+2C_short_ld_beyond_pca_cross_chrom	0	pass_pc_adj_or_branch=0

@@ -1,0 +1,5 @@
+builder	permutations	disc_n	disc_exchangeable	eval_n	eval_exchangeable	perm_max_median	perm_max_p95
+ibd_clade_v1	199	2041	2041	2066	2066	0.0	0.0
+short_ld_v1:raw	199	2710	2710	2680	2680	2.902453	3.854096
+short_ld_v1:pc_adj	199	2710	2710	2680	2680	1.73836	2.827595
+short_ld_v1:branch	199	2710	2710	2680	2680	1.18102	2.215327

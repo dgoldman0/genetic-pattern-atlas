@@ -1,0 +1,4 @@
+track	tested	beat_pooled_raw	beat_pc	beat_pc_and_snp	pass_2c	min_p_max	mean_gain_raw_vs_pooled	mean_gain_pc_vs_pooled	mean_gain_pat_vs_pc
+raw	45	45	16	31	0	1.0	0.008736	0.033849	-5.8e-05
+pc_adj	45	4	0	13	0	1.0	-0.000285	0.004141	-0.000586
+branch	60	7	6	19	0	0.805	-0.000485	0.004086	-0.000567
