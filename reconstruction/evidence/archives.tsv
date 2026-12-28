@@ -1,0 +1,5 @@
+file	bytes	sha256
+availability.tsv.gz	1967	7c21a4eae703ded6132adca892c10160b6cb7730a3ff685e9efb6ced1378cf1a
+historical.tsv.gz	3110	dd796856a6f950559fdb07ebf38c35ed20dde4046bae9c60ca2e8bb48de77cde
+calibration.tsv.gz	20843	73eac722012fe372e512d79caa42740e2719379823c8826c72a7659442292db0
+controls.tsv.gz	159455	ffeab7aed1b7be052d7e80fda4ea957500dee601eeb85979abcc9d0816a165d2

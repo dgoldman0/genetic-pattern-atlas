@@ -1,0 +1,7 @@
+test	comparison	reduction	low	outside	result
+historical	single	0.00701658084	-0.00308065887	-0.005738003821	unresolved
+historical	pool	0.006320634287	0.001415363554	0.009008416031	unresolved
+historical	population	0.03991585183	0.02132378984	0.05452733443	unresolved
+transmission	star	0.08722296718	.	.	pass
+transmission	triangle	0.1155344928	.	.	pass
+draw	none	-0.0008686527144	.	.	pass

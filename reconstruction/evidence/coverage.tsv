@@ -1,0 +1,7 @@
+scope	children	reference	gaps	uncovered	covered	low_count	rare	n	complementary	extra_coverage	supported	abstained	families	groups	scored	both	extra
+all	83	.	11003	2534	8469	0	5030	3439	79	1083	49	34	25	11	3065	1602	378
+outside	12	.	1197	401	796	0	445	351	12	135	8	4	5	5	315	128	54
+carpathian_migration	71	977	9806	2133	7673	0	4585	3088	67	948	41	30	20	6	2750	1474	324
+central_europe_neolithic_ca	4	685	299	120	179	0	116	63	4	29	2	2	1	1	49	17	6
+central_europe_steppe_ba	7	697	694	186	508	0	285	223	7	79	5	2	3	3	201	93	34
+oceania_isea	1	168	204	95	109	0	44	65	1	27	1	0	1	1	65	18	14
