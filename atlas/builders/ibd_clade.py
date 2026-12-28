@@ -592,7 +592,7 @@ def run_ibd_clade_builder(
             source_panel=source_panel,
             view_name=view_name,
             split_role="fit",
-            provenance={"core_index": core_idx, "n_fit_contributors": int(len(use_fit_rows))},
+            provenance={"window_type": "ibd_core"},
         ))
 
         prof_bytes = np.round(fitted["p2_h1"], 10).astype("<f8").tobytes()
@@ -600,7 +600,7 @@ def run_ibd_clade_builder(
         store.set_profile(prof_digest, {"cols": e_cols, "p2_h1": fitted["p2_h1"], "p2_h0": fitted["p2_h0"], "mu": mu})
 
         comp_set_id = content_id("cset", [view_name, builder_name, c, s_cm, e_cm, core_idx])
-        core_vid = content_id("vtx", [view_name, builder_name, "core", c, s_cm, e_cm, prof_digest])
+        core_vid = content_id("vtx", [view_name, builder_name, "core", c, s_cm, e_cm, core_idx, prof_digest])
         copy_res = "two_copy_mixture" if split_2copy is not None else "unresolved_pseudohaploid"
         fit_sites = sorted({row_to_meta[int(r)]["site"] for r in cand["fit_rows"]})
         fit_nets = sorted({row_to_meta[int(r)]["net"] for r in cand["fit_rows"]})
@@ -720,7 +720,7 @@ def run_ibd_clade_builder(
                 b_dos = unpack_dosage(packed, b_rows, b_cols)
                 b_fit = _fit_haplotype_em(b_dos, b_blk, b_nb, b_mu, b_var, b_rare)
                 b_md = sha256(b_cols.astype("<i8").tobytes()).hexdigest()
-                b_bid = content_id("blk", [view_name, builder_name, "fit_flank", side_name, bspec["tag"], c, bs, be, b_md])
+                b_bid = content_id("blk", [view_name, builder_name, "fit_flank", c, bs, be, b_md])
                 store.add_block(EvidenceBlock(
                     block_id=b_bid,
                     build="GRCh37",
@@ -734,7 +734,7 @@ def run_ibd_clade_builder(
                     source_panel=source_panel,
                     view_name=view_name,
                     split_role="fit",
-                    provenance={"parent_core": core_vid, "side": side_name, "reason": bspec["reason"]},
+                    provenance={"window_type": "ibd_flank"},
                 ))
                 b_pd = sha256(np.round(b_fit["p2_h1"], 10).astype("<f8").tobytes()).hexdigest()
                 b_cset = content_id("cset", [core_vid, side_name, "flank"])
@@ -883,7 +883,7 @@ def run_ibd_clade_builder(
                 source_panel=source_panel,
                 view_name=view_name,
                 split_role=role,
-                provenance={"core_index": core["core_index"]},
+                provenance={"window_type": "ibd_core"},
             ))
             # Store incidences for true held-out members, high-scoring carriers (pat_hmm >= 0), and explicit unsupported rows for true members
             masters = role_data[role]["masters"]

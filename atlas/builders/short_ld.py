@@ -487,7 +487,10 @@ def run_short_ld_builder(
                     parent_versions=(vertices_meta[li]["vertex_id"], core_vid, vertices_meta[ri]["vertex_id"]),
                     metadata={"left_vid": vertices_meta[li]["vertex_id"], "core_vid": core_vid, "right_vid": vertices_meta[ri]["vertex_id"]},
                 ))
-                # Record left_branch and right_branch edges from core
+                # Record pairwise left_branch and right_branch edges from core (idempotent across pairs)
+                eff_left = float(np.nansum(P_mat["discovery"][:, li] * P_mat["discovery"][:, core_vi]))
+                eff_right = float(np.nansum(P_mat["discovery"][:, core_vi] * P_mat["discovery"][:, ri]))
+                core_mass = max(float(np.nansum(P_mat["discovery"][:, core_vi])), 1.0)
                 store.add_edge(PatternEdge(
                     edge_id=content_id("edg", [core_vid, vertices_meta[li]["vertex_id"], "left_branch"]),
                     src_vertex_id=core_vid,
@@ -495,11 +498,11 @@ def run_short_ld_builder(
                     relation="left_branch",
                     builder=builder_name,
                     view_name=view_name,
-                    split_role="catalog",
-                    evidence_block_ids=(w["cat_blk"], w_left["cat_blk"]),
-                    n_shared=int(round(eff_d)),
-                    eff_mass_joint=round(eff_d, 6),
-                    effect_size=round(eff_d / max(float(np.nansum(P_mat["discovery"][:, core_vi])), 1.0), 6),
+                    split_role="discovery",
+                    evidence_block_ids=(w["proj_blocks"]["discovery"], w_left["proj_blocks"]["discovery"]),
+                    n_shared=int(round(eff_left)),
+                    eff_mass_joint=round(eff_left, 6),
+                    effect_size=round(eff_left / core_mass, 6),
                     competing_alternatives=({"alt_id": "no_connection"},),
                 ))
                 store.add_edge(PatternEdge(
@@ -509,11 +512,25 @@ def run_short_ld_builder(
                     relation="right_branch",
                     builder=builder_name,
                     view_name=view_name,
-                    split_role="catalog",
-                    evidence_block_ids=(w["cat_blk"], w_right["cat_blk"]),
+                    split_role="discovery",
+                    evidence_block_ids=(w["proj_blocks"]["discovery"], w_right["proj_blocks"]["discovery"]),
+                    n_shared=int(round(eff_right)),
+                    eff_mass_joint=round(eff_right, 6),
+                    effect_size=round(eff_right / core_mass, 6),
+                    competing_alternatives=({"alt_id": "no_connection"},),
+                ))
+                store.add_edge(PatternEdge(
+                    edge_id=content_id("edg", [b_vid, core_vid, "contains"]),
+                    src_vertex_id=b_vid,
+                    dst_vertex_id=core_vid,
+                    relation="contains",
+                    builder=builder_name,
+                    view_name=view_name,
+                    split_role="discovery",
+                    evidence_block_ids=(w_left["proj_blocks"]["discovery"], w["proj_blocks"]["discovery"], w_right["proj_blocks"]["discovery"]),
                     n_shared=int(round(eff_d)),
                     eff_mass_joint=round(eff_d, 6),
-                    effect_size=round(eff_d / max(float(np.nansum(P_mat["discovery"][:, core_vi])), 1.0), 6),
+                    effect_size=round(eff_d / core_mass, 6),
                     competing_alternatives=({"alt_id": "no_connection"},),
                 ))
                 branches.append({
