@@ -1,41 +1,37 @@
 # Scope and Project Boundaries
 
-Genetic Pattern Atlas is one of three sibling repositories that share public ancient DNA records while keeping methods, reviewed person graphs, and pattern stores strictly separated.
+Genetic Pattern Atlas is the pattern-centric member of three sibling repositories built over shared public ancient DNA records. The upstream registry and discovery toolkit focus on **people**—who shares a segment with whom, how identities reconcile, and how relatives connect. Genetic Pattern Atlas focuses on **genetic patterns**—which distinct allele patterns occupy a locus, how alleles co-travel along competing chromosome copies, and how shorter population haplotypes nest inside or continue along the flanks of longer shared cores.
 
-## Three-repository boundary
+## Choosing the right repository for your question
 
-| Repository | Responsibility | Interface contract |
+| Question you want to answer | Repository | Interface contract |
 |---|---|---|
-| [genetic-network-discovery](https://github.com/dgoldman0/genetic-network-discovery) | Reusable readers, identity checks, packed panel access, local haplotype inference, masked predictions and ancestry controls. | The atlas imports the three packages through `pattern_atlas/adapters/discovery.py`. |
-| [genetic-networks](https://github.com/dgoldman0/genetic-networks) | The historical person registry owns identity and pair decisions, measured links with their source maps, documented relationships and separate candidate and review records. | Consumers pin the collection digest of `checksums.tsv` and read the release without changing it. |
-| **genetic-pattern-atlas** (this repository) | Pattern-centric haplotype graph format (`schema: 1`), invariant-enforcing `AtlasStore`, read-only inspection CLI, and multi-scale builders that turn pinned upstream inputs into verifiable pattern stores. | Produces durable, self-verifying store directories and read-only queries. Holds no private genomes and alters no upstream release. |
+| Which individuals share measured segments, how are duplicate assays and holds resolved, and what pedigree arms or candidate intervals exist? | [genetic-networks](https://github.com/dgoldman0/genetic-networks) | Publishes immutable, checksummed releases (`checksums.tsv`) of historical people, measured links with source maps, documented relationships, and companion review tables. Consumers read pinned releases unchanged. |
+| How do two to six individuals relate, which donor matches a target best, and what do reusable haplotype or ancestry-control models return on raw genotypes? | [genetic-network-discovery](https://github.com/dgoldman0/genetic-network-discovery) | Supplies reusable readers (`genetic_network`), local haplotype and copy models (`genetic_kinship`), and packed-panel and LOCO ancestry baselines (`adaptive_kinship`). Imported read-only through `pattern_atlas/adapters/discovery.py`. |
+| Which competing haplotype copies sit at a locus, what alleles travel together on each copy, and which short population haplotypes sit inside or flank a copy? | **genetic-pattern-atlas** (this repository) | Defines the `schema: 1` pattern graph (`AtlasStore`), zero-dependency read-only CLI, and multi-scale builders that turn pinned upstream releases into verifiable pattern stores. |
 
-## What belongs inside Genetic Pattern Atlas
+## What lives inside Genetic Pattern Atlas
 
 1. **Canonical pattern-graph representation (`pattern_atlas.format`, `pattern_atlas.store`).** The five `schema: 1` record types, global biological-person and nuclear-family split isolation, cross-scale edge accounting, and deterministic serialization.
-2. **Read-only store verification and inspection (`pattern_atlas.cli`).** Zero-dependency commands (`verify`, `find`, `inspect`, `person`) that audit digests and invariants and answer locus, copy, flank, and carrier queries on built stores.
-3. **Multi-scale builders.** The atlas defines eligibility, sample splits and core boundaries. It fits short templates in 0.5 centimorgan windows, assigns competing vertices, links each component to its interior and flanks, and calibrates and tests the combined predictions.
-4. **Adapter isolation.** The adapter specifies the atlas map, review classes and reference marker rule. The compatibility modules under `pattern_atlas/models/` call the toolkit and translate the alternate prediction into the atlas short-template score.
-5. **Archived validation record (`studies/`).** The 16 frozen pre-production studies that established error budgets, controls, and design constraints.
+2. **Zero-dependency verification and querying (`pattern_atlas.cli`).** Standard-library commands (`verify`, `find`, `inspect`, `person`) that validate digests and graph invariants and answer locus, competing-copy, flanking-extension, and provenance queries on built stores.
+3. **Multi-scale pattern builders (`pattern_atlas.builders`, `pattern_atlas.models.short_ld`).** Cohort eligibility, atomic family partitioning, core boundary selection, 0.5 cM short-LD template fitting, per-copy interior and flanking cross-scale edge construction, and held-out prediction calibration.
+4. **Narrow upstream adapter (`pattern_atlas/adapters/discovery.py`).** Pins the atlas map, review classes, and reference marker eligibility rule while delegating registry screening, packed genotype I/O, $C$-copy quadrature EM, and LOCO ancestry baselines to the three Discovery packages.
+5. **Audits and historical validation record (`audits/`, `studies/`).** Exploratory audits of production builds alongside the 16 frozen pre-production studies that set error budgets, controls, and design constraints.
 
-## Where additional observations belong
+## Current utility and operating boundaries
 
-The person registry can preserve a source measurement and the wider set of candidate intervals that led to it. A candidate remains in a separate companion table. The source study retains its full screening output, genotype files and calibration. An identity hold or pair review changes through the registry's review process. No pattern score revises that decision.
+Empirical results across all 22 autosomes ([audits/AUTOSOMES.md](audits/AUTOSOMES.md)) and the 16 validation studies ([STUDIES.md](STUDIES.md)) show where the atlas delivers direct value and where companion tools or separate study designs take over:
 
-Discovery binds each selected window to its measured link and exposes additional measurements with their original coordinates and pair status. An exact review class can be requested separately from the identity screen. Genetic distances are comparable within one map. Across maps on the same build, a physical interval can select candidate markers on a second map. Any later analysis must identify both maps and test marker coverage and allele compatibility.
+- **Local along-chromosome pattern analysis is the atlas's primary domain.** Reconstructing competing copies inside 6–12 cM cores, predicting withheld alleles by combining long cores with interior 0.5 cM short-LD templates, and rescuing sparse core observations via per-copy flanking short-LD continuations all show measurable held-out lift above genome-wide ancestry controls.
+- **Pairwise person matching and pedigree reconstruction belong upstream.** When the goal is ranking which individual matches another across dense multi-lineage hubs or assembling multi-generation pedigrees, pairwise and pedigree workflows in `genetic-network-discovery` and `genetic-networks` answer the person-level question directly.
+- **Cross-chromosome association searches require dedicated ancestry-controlled designs.** Across chromosomes, genome-wide population structure drives strong raw co-occurrence among short haplotypes; testing whether specific pattern combinations predict distant chromosomes beyond ancestry belongs in targeted studies equipped with LOCO ancestry models and ancestry-stratified permutations.
+- **Benchmark stores and descriptive catalogs stay separate.** Predictive evaluation reserves half of eligible IBD contributors for calibration and held-out testing (`reference`, `catalog`, `fit`, `discovery`, `evaluation`), ensuring patterns fitted from a person's genotypes are tested strictly on other individuals. Broader pattern coverage using all eligible standard-map contributors belongs in a separate descriptive catalog store with its own fit provenance; candidate counts appear in [audits/AUTOSOMES.md](audits/AUTOSOMES.md).
+- **Map consistency governs interval ingestion.** Genetic distances are directly comparable within one genetic map (`grch37_1240k_std` in the current autosomal benchmark). Incorporating segments from alternate GRCh37 maps (`grch37_jewish_imputed`, `grch37_pacific_offset`, `grch37_armenia_offset`, `grch37_mediterranean_legacy`) proceeds via shared GRCh37 physical base-pair coordinates with both maps, marker coverage, and assay compatibility recorded explicitly.
+- **Upstream curation owns identity and historical claims.** Biological individuals are counted once through `genetic_network.identity.Registry`, active holds and pair reviews evolve exclusively through `genetic-networks` releases, and attributing a reconstructed pattern to a specific ancestor, named migration, or genealogical pedigree draws on independent archaeological, historical, phased, or family evidence beyond the store.
 
-The [autosome audit](audits/AUTOSOMES.md) counts these opportunities. The benchmark still uses only primary profiles marked `none` and regional candidates on `grch37_1240k_std`. All measured links and relationships constrain the partition. A larger descriptive catalog would require its own store and fit provenance. Patterns estimated from a person's observations cannot also count as predictions on that person.
+## Core invariants enforced by every store
 
-## Other boundaries
-
-- **Historical or genealogical identity claims.** A pattern match or cross-scale edge nominates local allele sharing. Held-out tests quantify predictive accuracy against ancestry and pairwise baselines. Establishing a specific ancestor, migration or pedigree requires independent archaeological, historical and genomic evidence beyond the store.
-- **Private or unpinned genomic data.** Every build requires public inputs with recorded accession, genome build (`GRCh37`), genetic map (`grch37_1240k_std`), file sizes, and SHA-256 digests. Genomes, intermediate matrices, machine paths, and hostnames remain outside version control.
-- **Automated upstream release edits.** Atlas outputs never auto-populate or override `genetic-networks` relationships, identity holds, or regional interval registers.
-
-## Epistemic limits enforced by the architecture
-
-- **Biological individuals are the unit of counting.** Duplicate assays reconciled by the upstream `Registry` are collapsed to one primary representative before partitioning, and held pairs are excluded completely.
-- **Nuclear families never straddle splits.** Parent–child and full-sibling components remain atomic across `reference`, `catalog`, `fit`, `discovery`, and `evaluation` roles.
-- **Observed overlap nominates a locus.** Pseudohaploid observations leave chromosome copy assignment open. The store keeps competing models under one `competing_set_id`. A mixture fit alone cannot establish phase.
-- **Unsupported comparisons.** The store distinguishes unsupported observations from evidence against a match. The evaluation ledger includes only cores with enough support. Missing entries leave sharing unresolved.
-- **Background ancestry is a competing explanation.** The benchmark estimates ancestry components on the `reference` partition with the target chromosome omitted. A separate test of associations across chromosomes needs controls for ancestry and for the search itself.
+- **Biological-person and family-unit isolation.** Reconciled duplicate assays collapse to one primary biological representative, and parent–child or full-sibling units stay atomic within one split role (`reference`, `catalog`, `fit`, `discovery`, or `evaluation`).
+- **Explicit competing hypotheses.** Pseudohaploid data leave phase open; the store preserves up to four fitted copy components under one `competing_set_id` so readers can inspect alternative allele profiles side by side.
+- **Transparent coverage and abstention.** Supported observations (`supported: true`) stay distinct from low-coverage abstentions (`supported: false`), keeping unobserved stretches explicitly open for future sequencing.
+- **Public, digest-pinned provenance.** Every build reads pinned public inputs (`GRCh37`, recorded map, file sizes, and SHA-256 digests) and writes self-verifying stores outside version control.

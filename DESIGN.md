@@ -1,14 +1,14 @@
 # Genetic Pattern Atlas Design
 
-Which shorter stretches of DNA travel together on one chromosome copy? A haplotype is a pattern of alleles along a single chromosome copy. A short haplotype can occur inside several longer ones, and people who share a central stretch may match different groups—or diverge onto different chromosome copies—on either side. In sparse ancient DNA records, the observations that distinguish those longer haplotypes often come from different people.
+Which shorter stretches of DNA travel together on one chromosome copy? A haplotype is a pattern of alleles along a single chromosome copy. A short haplotype can sit inside several longer ones, and people who share the middle may diverge onto different chromosome copies or extensions on either side. In sparse ancient DNA records, the observations that distinguish those longer haplotypes often come from different people.
 
-Genetic Pattern Atlas addresses this by making **patterns themselves** first-class versioned vertices in a verifiable graph store (`schema: 1`; see [FORMAT.md](FORMAT.md)). Instead of collapsing matches into pairwise edges between people, the store links biological individuals to competing allele patterns, records how short population-scale haplotypes sit inside or flank multi-centimorgan IBD cores, and preserves boundary uncertainty, split provenance, and abstentions so predictive claims can be checked on held-out individuals.
+Genetic Pattern Atlas makes **genetic patterns themselves** first-class versioned vertices in a verifiable graph store (`schema: 1`; see [FORMAT.md](FORMAT.md)). Upstream [genetic-networks](https://github.com/dgoldman0/genetic-networks) and [genetic-network-discovery](https://github.com/dgoldman0/genetic-network-discovery) organize the **people** who carry shared DNA—reconciling identities, screening pairwise matches, and tracing pedigrees. This atlas builds the complementary **pattern graph**: linking biological individuals as evidence behind competing allele patterns, connecting short population-scale haplotypes to multi-centimorgan IBD cores, and preserving boundary uncertainty, split provenance, and abstentions so local pattern predictions can be checked on held-out observations.
 
-Two foundational ambiguities drive the design: copy ambiguity among people at one locus, and phase/continuation ambiguity as we follow people along a chromosome.
+Two foundational ambiguities guide the architecture: copy ambiguity among contributors at one locus, and continuation ambiguity along the flanks of a shared core.
 
 ## Three matches, two explanations
 
-Suppose Alice, Bob, and Carol each match the other two across the same stretch of an autosome. Each person carries two chromosome copies. Even if every pair shared exactly one copy throughout, two distinct haplotype arrangements fit the same pairwise triangle:
+Suppose Alice, Bob, and Carol each match the other two across the same stretch of an autosome. Each person carries two chromosome copies. Even when every pair shares one copy throughout, two distinct haplotype arrangements fit the same pairwise triangle:
 
 | Person | One pattern common to all three | A different pattern for each pair |
 |---|---|---|
@@ -16,9 +16,9 @@ Suppose Alice, Bob, and Carol each match the other two across the same stretch o
 | Bob | X and B | X and Z |
 | Carol | X and C | Y and Z |
 
-Both arrangements yield identical pairwise coordinates and copy counts. Yet if Alice carries G on both copies at a marker unobserved in Bob and Carol, the first arrangement predicts G on the copy Bob and Carol share, whereas the second tells us about X and Y while leaving Z open.
+Both arrangements yield identical pairwise coordinates and copy counts. Yet if Alice carries G on both copies at a marker unobserved in Bob and Carol, the first arrangement predicts G on the copy Bob and Carol share, whereas the second informs X and Y while leaving Z open.
 
-For each core, Genetic Kinship fits one to four components to observations from up to 24 contributors. Its `genetic_kinship.reconstruction.haplotype` model scores proposed splits by the gain in leave-one-contributor-out log likelihood after a penalty for complexity. Each fitted component becomes a sibling `PatternVertex` under one `competing_set_id`. The `competing_copy` edges let a reader compare alternative allele profiles. Inferring how many historical lineages carried them would require independent evidence.
+To keep competing arrangements explicit, Genetic Kinship (`genetic_kinship.reconstruction.haplotype`) fits one to four copy components from up to 24 contributors per core. The model adds a component whenever leave-one-contributor-out log-likelihood gain exceeds its complexity penalty, and each component becomes a sibling `PatternVertex` linked by `competing_copy` edges under one `competing_set_id`. Across the 61 evaluated multi-component cores in the [22-autosome benchmark](audits/AUTOSOMES.md), preserving competing copies lowered masked allele error by ~`7.3%` compared with a single consensus. Dense hubs carrying five or more distinct lineages remain candidates for pairwise donor inspection in Discovery or higher-multiplicity extensions, while attributing fitted components to specific historical lineages draws on independent family or phased evidence.
 
 ## Which extensions travel together?
 
@@ -29,61 +29,65 @@ Imagine a person carrying the same short pattern X on both copies, with two dist
 | First (*cis* A–C) | A–X–C | B–X–D |
 | Second (*trans* A–C) | A–X–D | B–X–C |
 
-Both arrangements contain A–X, B–X, X–C, and X–D. Joining every pairwise overlap through X returns four longer paths when only two occur on the chromosome copies. Even perfect knowledge of the four flanking segments leaves the pairing open until observations across carriers (allowing for recombination switches) separate the alternatives—and when observations leave the pairing open, the store must keep the unextended alternative explicit.
+Both arrangements contain A–X, B–X, X–C, and X–D. Joining every pairwise overlap through X yields four longer paths when only two exist on the chromosome copies. Even complete knowledge of all four shorter stretches leaves the pairing open until observations across carriers (allowing for recombination) separate the alternatives, and the store retains the unextended alternative explicitly whenever the flanks remain ambiguous.
 
-The [pairing validation study](studies/flanks/README.md#when-can-a-confident-pairing-be-misleading) illustrated why unextended alternatives matter: when right-flank labels were randomized independently per simulated child, a model assuming consistent linkage still declared confident pairings in `51.4%` of four-child 16 cM trials. Similarly, the [neighboring-span study](studies/extent/README.md) showed that retaining central copy assignments lowered flanking prediction error by `1.19%` across 143 historical children while hard flank cutoffs discarded `25/41` true central carriers.
+The [pairing validation study](studies/flanks/README.md#when-can-a-confident-pairing-be-misleading) illustrated why explicit unextended alternatives matter: when right-flank labels were randomized independently per simulated child, a model assuming consistent linkage still declared confident pairings in `51.4%` of four-child 16 cM trials. Similarly, the [neighboring-span study](studies/extent/README.md) showed that retaining central copy assignments lowered flanking prediction error by `1.19%` across 143 historical children while hard continuation cutoffs discarded `25/41` true central carriers.
 
 ## Cross-scale integration: short-LD haplotypes meet multi-cM IBD cores
 
-The atlas fits short templates of common variation in 0.5 centimorgan (cM) windows on the separate catalog sample. These patterns describe local linkage disequilibrium (LD). Regional screens for identity by descent (IBD) nominate longer cores of 6–12 cM where several people may share a chromosome segment. A short template inside a core can help predict an unobserved allele. One on a flank can help distinguish possible continuations.
+The atlas integrates two complementary biological scales inside one leak-free graph:
 
-The [chromosomes 20–22 pilot](studies/cross_scale/README.md) met four of six criteria. On 19 cores with half their markers masked, adding flanks improved mean same-network ranking from 0.7913 to 0.8182. The long-core model alone had slightly lower masked allele error than the blend. No flank passed the population permutation test and too few evaluation observations were available to test copy differentiation. The [22-autosome benchmark](audits/AUTOSOMES.md) extends the comparison to 230 evaluated cores. Its two design choices address ambiguity on the flanks.
+- **Short population haplotypes (`short_ld`):** 0.5 cM multi-marker templates (`K = 1..4`) fitted strictly on non-IBD `catalog` genomes. They capture local linkage disequilibrium across common variation and project across every genome in the panel, including sparse individuals outside any IBD cluster.
+- **Copy-resolved multi-cM IBD cores (`ibd_clade`):** 6–12 cM cores seeded from regional IBD overlaps on `fit` genomes and resolved into 1–4 competing copy components.
 
-1. **Per-copy flanking edges.** Averaging flanking `short_ld` enrichment across all contributors of a mixed multi-copy cluster blurred distinct copy flanks. Production `pattern_atlas` computes `contains_scale`, `flank_short_ld_left`, and `flank_short_ld_right` edges per fitted copy vertex and emits `cross_scale_branch` edges where a flanking haplotype specifically distinguishes one copy from its siblings (`effect_size >= 0.15`).
-2. **One-sided continuation gating.** A recombination breakpoint on one flank should never subtract from a strong core match. Continuation scoring adds `max(0, flank_left) + max(0, flank_right)` matched to each individual's top-scoring copy, so non-matching recombinant flanks contribute zero penalty.
+Connecting these two scales supplies predictive and interpretive value beyond either scale alone. In the [22-autosome benchmark](audits/AUTOSOMES.md) (`2,152` long cores, `12,347` short templates across `3,389` windows, `43,190` cross-scale edges), blending copy-resolved cores with per-copy interior short-LD profiles (`65%` core / `35%` interior calibrated on `discovery`) lowered strict leave-one-1cM-block-out allele Brier error by ~`2.9%` over single consensus across `230` evaluated cores. That combined model outperformed the single-scale long model on `150/230` cores and matched the strongest individual pairwise donor (`0.09857` vs. `0.09867` mean Brier). Because interior short-LD profiles default to reference allele frequencies where a 0.5 cM window has sparse coverage, isolating pure haplotype-template lift from reference regularization remains an explicit follow-up check documented in [audits/AUTOSOMES.md](audits/AUTOSOMES.md).
 
-## When a combination becomes a pattern across chromosomes
+Two architectural choices make cross-scale flanking links informative on sparse ancient genomes:
 
-Across chromosomes, a compound local pattern (such as A–X–C vs. A–X–D) can co-occur with a distant pattern Y even when neither individual flank predicts Y alone. The [compound-structure simulation](studies/structures/README.md) and [starting-point study](studies/guidance/README.md) showed that comparing combinations jointly recovers such associations when present.
+1. **Per-copy interior and flanking edges.** Computing `contains_scale`, `flank_short_ld_left`, and `flank_short_ld_right` per fitted copy component keeps each copy's flanking extensions distinct across mixed clusters. Where a flanking short haplotype separates one copy from its siblings (`effect_size >= 0.15`), the builder emits a `cross_scale_branch` edge listing the competing copy vertices.
+2. **One-sided continuation gating.** A recombination breakpoint on one flank leaves an observed core match intact: continuation scoring adds `max(0, flank_left) + max(0, flank_right)` matched to the top-scoring copy, contributing positive support when a carrier extends into a flank and zero penalty when it recombines. Across the `230` evaluated autosomal cores, gated flanking continuation delivered its strongest gain on low-signal or sparse cores (`+0.0582` mean same-network AUC where baseline `< 0.85`, lifting 50%-masked cores overall from `0.8178` to `0.8377`), while strong cores (`>= 0.85`) stayed essentially flat.
 
-In the [chromosomes 20–22 pilot](studies/atlas/README.md), all 45 short-pattern pairs improved on pooled prevalence. The average improvement from ancestry components estimated on chromosomes 1–19 was almost four times as large. After adjustment and permutation tests, none of the 45 pairs or 60 compound pairs passed. The 22-autosome build evaluates local patterns. It leaves a broader search across chromosomes open.
+## Local patterns vs. cross-chromosome associations
 
-- For each target chromosome, `adaptive_kinship.baselines` fits ancestry principal components on reference observations from the other chromosomes and projects people by ridge regression on their observed markers. The atlas uses distance from the fitting group's centroid as a ranking baseline. A separate logistic fit on discovery observations calibrates the weights for the core and its flanks.
-- A cross-chromosome search requires permutations within ancestry strata. Separate edge types distinguish co-occurrence across chromosomes from physical continuity along one chromosome.
+Across chromosomes, a compound local pattern (such as A–X–C vs. A–X–D) can in principle predict a distant pattern Y even when single flanks hide the signal, as explored in the [compound-structure](studies/structures/README.md) and [starting-point](studies/guidance/README.md) simulations. On historical ancient DNA in the [chromosomes 20–22 pilot](studies/atlas/README.md), genome-wide population structure accounted for almost four times more cross-chromosome predictability than raw short-pattern co-occurrence, and ancestry-adjusted permutation controls retained zero cross-chromosome survivors across 45 simple and 60 compound pairs.
+
+Accordingly, the production autosomal atlas concentrates on **along-chromosome local structure** (competing copies, interior allele reconstruction, and *cis* flanking continuations), while keeping cross-chromosome co-occurrence explicitly typed (`cross_chrom_cooccurrence`) for dedicated future studies equipped with ancestry-stratified controls:
+
+- For every target chromosome, `adaptive_kinship.baselines` fits leave-one-chromosome-out (LOCO) `PC1..PC10` strictly on `reference` observations from the other 21 autosomes and projects active individuals via observed-marker ridge regression (`lam = 0.01`), preserving scale across low-coverage genomes.
+- Any future cross-chromosome study uses ancestry-stratified permutations and separates co-occurrence across chromosomes from physical continuity along one chromosome.
 
 ## Canonical `schema: 1` representation
 
-`pattern_atlas` stores five deterministic, content-addressed record tables plus an optional deterministic `profiles.npz` array archive (full field definitions in [FORMAT.md](FORMAT.md)):
+`pattern_atlas` persists five deterministic, content-addressed record tables plus an optional deterministic `profiles.npz` array archive (full specification in [FORMAT.md](FORMAT.md)):
 
 | Record | Role in the graph |
 |---|---|
-| `PersonRecord` | Binds each biological individual (`master_id`) and atomic nuclear-family unit (`family_unit`) to one global `split_role` (`reference`, `catalog`, `fit`, `discovery`, `evaluation`) and records any `fit_views` that consumed their genotypes. |
+| `PersonRecord` | Binds each biological individual (`master_id`) and atomic nuclear-family unit (`family_unit`) to one global `split_role` (`reference`, `catalog`, `fit`, `discovery`, `evaluation`) and records any `fit_views` that used their genotypes. |
 | `EvidenceBlock` | Immutable coordinate window (`build`, `map_id`, `chrom`, `start_cm`, `end_cm`), marker SHA-256 digest, pinned upstream release/panel identifiers, view name, and split role. |
-| `PatternVertex` | Versioned pattern node (`short_ld`, `ibd_clade`, or future builders) with fit provenance (`fit_view`, `evidence_block_ids`), boundary intervals, `competing_set_id`, `copy_resolution`, and `profile_digest`. |
-| `PersonPatternIncidence` | Weighted biological-person membership on a vertex and evidence block, carrying `llr`, `posterior_any`, optional 4-state copy posteriors, marker count, explicit `supported` flag, and `relation_class`. |
-| `PatternEdge` | Typed same-scale (`competing_copy`, `contains`, `left_branch`, `right_branch`) or cross-scale (`contains_scale`, `flank_short_ld_left`, `flank_short_ld_right`, `cross_scale_branch`, `cross_chrom_cooccurrence`) edge with explicit `competing_alternatives`. |
+| `PatternVertex` | Versioned pattern node (`short_ld`, `ibd_clade`, or future builders) carrying fit provenance (`fit_view`, `evidence_block_ids`), boundary ranges, `competing_set_id`, `copy_resolution`, and `profile_digest`. |
+| `PersonPatternIncidence` | Weighted biological-person observation on a vertex and evidence block, carrying `llr`, `posterior_any`, optional 4-state copy posteriors, marker count, explicit `supported` flag, and `relation_class`. |
+| `PatternEdge` | Typed same-scale (`competing_copy`, `contains`, `left_branch`, `right_branch`) or cross-scale (`contains_scale`, `flank_short_ld_left`, `flank_short_ld_right`, `cross_scale_branch`, `cross_chrom_cooccurrence`) relationship with explicit `competing_alternatives`. |
 
-### Anti-leakage and evidence accounting
+### Provenance, isolation, and evidence accounting
 
-- **Sample isolation.** Each person and parent–child or full-sibling unit belongs to one global `split_role`. A discovery or evaluation incidence cannot involve a person who contributed to the vertex's fit. An upstream screen can still have used that person's observations to nominate an interval.
-- **Evidence accounting.** `AtlasStore.check_disjoint_evidence(vertex_ids)` identifies shared block identifiers. Analyses that combine different blocks must also check for overlapping markers, reused assays and common selection.
-- **Abstentions remain distinct from negatives.** Zero observed markers force `supported=False`, `llr=0.0`, and `posterior_any=None`. Missing coverage provides no evidence against carrying a pattern.
+- **Person- and family-level split isolation.** Every biological individual and parent–child or full-sibling unit belongs to one global `split_role`, enabling leak-free cross-scale edges between `ibd_clade` (`fit_view="ibd_clusters"`) and `short_ld` (`fit_view="non_ibd_catalog"`) while keeping fit contributors strictly disjoint from `discovery` and `evaluation` incidences.
+- **Benchmark splits vs. descriptive catalogs.** Evaluation builds reserve half of eligible IBD contributors for calibration and testing (`2,156` raw fit candidates in `atlas-autosomes-v1`). Building a broader descriptive inventory using all eligible contributors (`5,225`–`5,368` candidate cores counted in [audits/AUTOSOMES.md](audits/AUTOSOMES.md)) uses a separate store with its own fit provenance so descriptive coverage and held-out prediction stay strictly separated.
+- **Disjoint-evidence checks.** `AtlasStore.check_disjoint_evidence(vertex_ids)` flags shared `EvidenceBlock` IDs; multi-vertex analyses also inspect overlapping markers, reused assays, and upstream selection provenance.
+- **Explicit abstentions.** Zero observed markers set `supported=False`, `llr=0.0`, and `posterior_any=None`, recording missing coverage explicitly as unobserved.
 
-## Identity reconciliation and project separation
+## Identity reconciliation and upstream separation
 
-Two publications can assay the same museum specimen. Counting both records as separate carriers or splitting them across `fit` and `evaluation` would double-count evidence and leak the target genome. Before partitioning or estimating reference frequencies, `pattern_atlas/adapters/discovery.py` screens every roster through `genetic_network.identity.Registry` at a pinned `genetic-networks` collection checksum:
+Two publications can assay the same museum specimen. Before partitioning or reference estimation, [pattern_atlas/adapters/discovery.py](pattern_atlas/adapters/discovery.py) screens every roster through `genetic_network.intervals.IntervalRelease` and `genetic_network.identity.Registry` at a pinned `genetic-networks` collection digest:
 
-- Reconciled duplicate clusters retain only their designated `PRIMARY` representative, keeping all assays of one biological individual on the same side of every split.
-- Both people on an active identity hold are excluded from inference, reference frequency estimation and controls. The pair validation tier is a separate assessment.
-- Exact `genetic_id`/`master_id` links to the pinned registry are required; unmapped records fail screening rather than guessing identity.
-
-Discovery checks the regional record against the source measurement and keeps both spans. Only regional candidates on the standard map nominate cores in this benchmark. The complete measured graph and recorded relationships constrain sample allocation. See [SCOPE.md](SCOPE.md) for ownership and [GUIDE.md](GUIDE.md) for the eligibility rule.
+- Reconciled duplicate clusters retain one `PRIMARY` representative so every assay of a biological individual stays on the same side of every split.
+- Active identity holds keep both endpoints outside inference, reference frequencies, and controls; exact `genetic_id`/`master_id` links to the pinned registry are verified before use.
+- Discovery pairs each regional candidate record with its underlying measured link, preserves source maps, and restricts genetic-coordinate matching to one shared map (`grch37_1240k_std` in the current benchmark) while using the full measured graph and documented relationships to constrain sample splits.
 
 ## Verification and evaluation standards
 
-The store preserves fitted hypotheses even where evaluation lacks support. Evaluate predictions on eligible cores and report the denominator for each comparison.
+The store preserves every fitted pattern vertex while held-out evaluation reports denominators, baselines, and label provenance explicitly ([audits/AUTOSOMES.md](audits/AUTOSOMES.md)):
 
-1. **Allele prediction accuracy.** Withhold one 1 cM block at a time and compare Brier scores against reference frequencies, single consensus and the best donor selected outside the block (`max_pair_loo`).
-2. **Regional nomination retrieval.** Compare same-network ranking against ancestry components, single consensus and the strongest pairwise contributor. The comparison group can contain people who share the pattern.
-3. **Cross-scale value.** Report wins, ties and losses when adding flanks to sparse and full cores.
-4. **Reproducibility.** Verify each store against its manifest with `pattern-atlas verify` and compare the files and evaluation tables byte for byte across runs.
+1. **Withheld allele prediction.** Leave-one-1cM-block-out Brier score comparing reference frequencies, single consensus, strongest individual donor (`max_pair_loo`), multi-copy mixture, and the discovery-calibrated interior `short_ld` blend—testing local allele reconstruction directly on held-out genotypes.
+2. **Regional nomination retrieval.** Same-network ranking AUC against LOCO `PC1..PC10`, single consensus, and strongest pairwise donor. Because regional evaluation labels come primarily from broad screening windows (`228/295` baseline candidates and `6/295` half-core measured overlaps across `53` individuals in `atlas-autosomes-v1`), these scores measure retrieval of screened regional nominations; pairwise person screening in Discovery remains the direct tool for person-to-person kinship ranking.
+3. **Cross-scale flanking rescue.** Wins, ties, losses, and stratified AUC changes across sparse and full cores when adding copy-matched gated flanking `short_ld` templates.
+4. **Byte-for-byte reproducibility.** Manifest verification via zero-dependency `pattern-atlas verify` and byte-identical comparison of all seven store files and evaluation tables across repeat builds.
