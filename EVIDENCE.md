@@ -5,6 +5,7 @@ Choose a check according to the question you want to answer. Run the commands fr
 | Check | What it establishes | Requirements |
 |---|---|---|
 | `python3 -B verify.py` | The compact records match their study digests, the archive indexes agree and selected counts reconcile. | Python 3.10 or later, standard library only |
+| `python3 -B cross_scale/audit.py --archive work/archives/cross-scale-5e0650c` | The populated schema-v2 CrossScaleStore (`2,260` cross-scale edges), ledgers and pre-registered decisions reconcile. | Python, NumPy and the [cross-scale archive](cross_scale/REPRODUCE.md) |
 | `python3 -B atlas/audit.py --archive work/archives/atlas-7ac894e` | The populated chr20–22 AtlasStore, digest-checked profiles, dual-builder ledgers and pre-registered decisions reconcile. | Python, NumPy and the [atlas pilot archive](atlas/REPRODUCE.md) |
 | `python3 -B empirical/audit.py --archive work/archives/empirical-0a7d0f8` | The sealed historical predictions, four-cell rates, prediction errors, shuffled comparisons and graph summaries reconcile. | Python and the [historical pattern archives](empirical/REPRODUCE.md) |
 | `python3 -B guidance/results.py work/archives/guidance-798ad41` | The effects of supplied clues, alternative groupings, agreement and two-step discovery reproduce from the paired searches. | Python, NumPy and the [starting point archive and viewer](guidance/REPRODUCE.md) |

@@ -1,0 +1,2 @@
+b1_links	b1_unique_cores	single_scale_flank_eval	b1_beat_pc	b1_pass_perm	b1_mean_gain_pooled	b1_mean_gain_pc	b1_min_p_max	b2_cores	b2_mean_flank_only_net	b2_mean_sparse_v2_net	b2_mean_sparse_plus_flank_net	b2_sparse_wins	b2_mean_full_v2_net	b2_mean_full_plus_flank_net	b2_full_wins	c1_cores	c1_mean_auc_pc	c1_mean_auc_flank_sld	c1_mean_brier_gain_pc	c2_cores	c2_wins_pc	c2_mean_gain_pc
+60	54	5	25	0	0.00473	-4.6e-05	0.11	19	0.696248	0.791274	0.818159	10	0.83673	0.844366	6	0	0.0	0.0	0.0	0	0	0.0

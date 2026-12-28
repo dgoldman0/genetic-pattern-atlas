@@ -1,0 +1,7 @@
+criterion	pass	detail
+store_v2_cross_scale_integrity	1	blocks=1147,vertices=867,incidences=302611,edges=2283,cross_scale_edges=2260
+A1_copy_resolved_carrier_recovery	1	cores=19,auc_net_v2=0.8367,v1=0.8033,mp=0.8817,cs_int=0.8364,pc=0.7928
+A2_cross_scale_interior_alleles	1	cores=19,alpha=0.15,gain_pc=0.005663,gain_v1=0.001973,gain_v2=-0.000072,gain_mp_loo=0.001965
+B1_core_to_flank_short_ld	0	links=60,cores=54_vs_ss=5,beat_pc=25,pass_perm=0,mean_gain_pc=-0.000046,min_p=0.1100
+B2_flank_short_ld_sparse_rescue	1	cores=19,sparse_v2=0.7913,plus_flank=0.8182,gain=0.0269,wins=10/19
+C1_flank_short_ld_copy_diff	0	cores=0,auc_flank_sld=0.0000,auc_pc=0.0000,brier_gain_pc=0.000000

@@ -1,0 +1,2 @@
+sld_windows	sld_vertices	ibd_cores	ibd_two_copy_cores	single_scale_flanks	contains_scale_edges	flank_short_ld_edges	copy_branch_edges	cores_with_interior_sld	cores_with_flank_sld	b1_nominated	single_scale_flank_eval	store_blocks	store_vertices	store_incidences	store_incidences_supported	store_edges	store_cross_scale_edges	store_profiles	store_manifest_sha256
+173	631	190	23	177	960	973	327	186	183	60	5	1147	867	302611	302611	2283	2260	860	500383f6ea073749eddab922935bbe31c4cf4961fc135ccf4a14c41d5b7763cf
