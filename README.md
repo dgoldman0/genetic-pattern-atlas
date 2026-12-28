@@ -1,17 +1,21 @@
 # Genetic Pattern Atlas
 
-Genetic Pattern Atlas asks which local patterns we can reconstruct from sparse ancient DNA and how well they predict alleles withheld from the reconstruction.
+Genetic Pattern Atlas asks which allele patterns recur together in sparse ancient DNA and how well those patterns predict withheld observations.
 
-A short stretch of DNA can occur inside several longer haplotypes. People who share the middle may differ on either flank. The atlas represents each proposed pattern as a vertex and records its alternatives, boundaries, supporting observations and links to shorter patterns. A fitted component describes a possible chromosome copy. Its phase and history can remain uncertain.
+A short stretch of DNA can occur inside several longer haplotypes. People who share the middle may differ on either flank. The atlas searches for combinations directly by asking how often both flanks occur among people who match the middle. Each qualifying combination becomes a pattern in its own right, with links to its parts and the observations behind it. The search can start anywhere with enough observations, including stretches where no pair of relatives has been identified.
 
-The [22-autosome benchmark](audits/AUTOSOMES.md) contains 2,152 long cores and 3,389 short windows. On 230 evaluated cores, combining the two scales lowered mean masked allele error by about 2.9% against a single consensus and 0.1% against the strongest individual donor. The blend beat that donor on 109 cores. These results concern prediction within previously screened regions. Coverage varies by locus, and the benchmark supplies no independent confirmation of transmission. A separate descriptive catalog build (`--mode catalog`, `atlas-catalog-v1`) expands pattern coverage to 12,613 cores across 42 of 45 networks and all five GRCh37 source maps while recording per-pattern strictness metadata for query-time filtering.
+The [descriptive catalog](audits/POPULATION.md) covers all 22 autosomes. It records 13,801 short templates, 7,578 pairs of low-frequency alleles, 935 local combinations and 14,766 fitted components of longer shared segments. A person can contribute observations from both parental copies. Recurrence alone leaves phase, transmission and geographic origin open.
+
+The [22-autosome benchmark](audits/AUTOSOMES.md) contains 2,152 long cores and 3,389 short windows. On 230 evaluated cores, combining the two scales lowered mean masked allele error by about 2.9% against a single consensus and 0.1% against the strongest individual donor. The blend beat that donor on 109 cores. These results concern prediction within previously screened regions. Coverage varies by locus, and the benchmark supplies no independent confirmation of transmission.
+
+Use [atlas-catalog-v3](OPERATIONS.md#local-pattern-catalog-atlas-catalog-v3) for numerical queries. In older archives, identical rounded sequences at different loci could retrieve the wrong markers. The [input audit](audits/POPULATION_INPUTS.md) explains the correction and its precision.
 
 ## Package architecture
 
 The repository separates queries, numerical builds and the historical validation record.
 
-- **Core** (`pattern_atlas`). The `AtlasStore` class and the four read-only commands verify and query the records with the Python 3.10+ standard library.
-- **Compute extra** (`genetic-pattern-atlas[compute]`). The three Discovery packages read public inputs, fit local mixtures and estimate ancestry controls. The atlas chooses the sample and intervals, fits short templates, links patterns across scales and evaluates predictions.
+- **Core** (`pattern_atlas`). The `AtlasStore` class and the five read-only commands verify and query the records with the Python 3.10+ standard library.
+- **Compute extra** (`genetic-pattern-atlas[compute]`). The three Discovery packages read public inputs, fit local mixtures and estimate ancestry controls. The atlas fits short templates and longer segments, searches for local combinations, records evidence and evaluates predictions.
 - **Historical validation.** [Sixteen studies](STUDIES.md) document the development and tests of these methods. Each retains its own input pins and decisions.
 
 ## Installation
@@ -39,7 +43,16 @@ pattern-atlas verify path/to/store
 pattern-atlas verify path/to/store --json
 ```
 
-Search pattern vertices by chromosome, genetic interval, builder, or kind:
+Find combinations of three or more templates in the full catalog and check one against its observations. The [guide](GUIDE.md#query-local-patterns-and-their-evidence) explains how to include nonmatches and missing data.
+
+```sh
+STORE=work/archives/atlas-catalog-v3/store
+pattern-atlas find "$STORE" --builder local_combination --min-parts 3
+pattern-atlas inspect "$STORE" --vertex vtx_a1e3c82564d74155
+pattern-atlas observations "$STORE" --vertex vtx_a1e3c82564d74155 --role catalog
+```
+
+Search for longer shared segments by locus and builder.
 
 ```sh
 pattern-atlas find path/to/store --chrom 20 --start-cm 10 --end-cm 30 --builder ibd_clade
@@ -51,13 +64,15 @@ Inspect one vertex alongside its competing copies and incident same-scale or cro
 pattern-atlas inspect path/to/store --vertex vtx_...
 ```
 
-List supported pattern incidences for a biological individual (`master_id`):
+List supported long-segment incidences for a biological individual (`master_id`):
 
 ```sh
 pattern-atlas person path/to/store --person-id M...
 ```
 
-## Build a multi-scale store
+## Build a store
+
+For the full local graph, follow the [population and verification procedure](OPERATIONS.md#local-pattern-catalog-atlas-catalog-v3). The example below builds just the short templates and longer segments on three chromosomes.
 
 With `.[compute]` installed, set `REGISTRY` to the Genetic Networks checkout and `COLLECTION` to the [pinned collection digest](OPERATIONS.md#reproduce-the-autosomal-benchmark). The registry maintains a separate genotype bundle for numerical work.
 
@@ -81,11 +96,12 @@ Reserve `--include-evaluation` for a prespecified evaluation or an exact replay.
 pattern_atlas/
   format.py          Canonical schema: 1 dataclasses and deterministic IDs (stdlib)
   store.py           AtlasStore validation, anti-leakage checks, deterministic I/O (stdlib)
-  cli.py             Read-only `pattern-atlas` CLI: verify, find, inspect, person (stdlib)
+  projections.py     Indexed observations for local patterns and their components (stdlib)
+  cli.py             Read-only queries and verification (stdlib)
   adapters/          Single narrow read-only boundary to Discovery, Registry, and panels
   models/            Short templates, interior prediction and compatibility imports
-  builders/          Nuclear-family-atomic partitioner and multi-scale store builder
-audits/              Exploratory analyses of archived production results
+  builders/          Family partitions, multi-scale fitting and local pattern discovery
+audits/              Production designs, evidence checks and results
 studies/             16 digest-sealed historical validation studies (frozen)
 tests/               Unit tests for pattern_atlas and archive verification
 verify.py            Compact manifest verifier and published-study replay tool

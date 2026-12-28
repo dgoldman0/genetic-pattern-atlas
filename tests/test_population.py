@@ -1,0 +1,230 @@
+"""Local support, missingness, conditional combinations and deterministic storage."""
+from __future__ import annotations
+
+from contextlib import redirect_stdout
+from dataclasses import replace
+from importlib.util import find_spec
+from io import StringIO
+from itertools import product
+import json
+from pathlib import Path
+import struct
+from tempfile import TemporaryDirectory
+import unittest
+
+from pattern_atlas import AtlasStore, EvidenceBlock, PatternVertex, StoreInvariantError
+from pattern_atlas.cli import main as cli
+from pattern_atlas.projections import Projections, write_projections
+
+
+@unittest.skipUnless(all(find_spec(name) for name in (
+    "numpy", "genetic_network", "genetic_kinship", "adaptive_kinship"
+)), "Install the pinned compute extra to test local discovery")
+class PopulationTests(unittest.TestCase):
+    def setUp(self):
+        import numpy as np
+        from pattern_atlas.builders import recurrence as rec
+        self.np = np
+        self.rec = rec
+        self.half = np.repeat([0, 1], 256)
+        self.everyone = (1 << len(self.half))-1
+
+    def event(self, key, values, start, region=0):
+        return self.rec.Event(key, start, start + .5, region, self.everyone, self.rec.mask(values))
+
+    def matcher(self):
+        return self.rec.Matcher(self.half, self.half)
+
+    def fixture(self):
+        # Marginally independent endpoints. Conditioning on the middle selects equal endpoints.
+        a, b = self.np.tile(self.np.repeat(list(product([0, 1], repeat=2)), 64, axis=0), (2, 1)).T
+        return [self.event("A", a, 0), self.event("X", a == b, .5), self.event("C", b, 1)]
+
+    def test_conditional_combination_without_pair_hits(self):
+        matcher = self.matcher()
+        hits = list(self.rec.search_templates([[x] for x in self.fixture()], matcher))
+        self.assertEqual([h["parts"] for h in hits], [["A", "X", "C"]])
+        self.assertEqual((hits[0]["joint"], hits[0]["expected"], hits[0]["callable"]), (128, 64, 256))
+        self.assertEqual(matcher.counts["template_pair"]["tested"], 3)
+        self.assertEqual(matcher.counts["triple"]["selected"], 1)
+
+    def test_all_parts_must_match_in_the_same_people(self):
+        a, x, c = self.fixture()
+        c = replace(c, match=c.match & ~a.match)
+        self.assertIsNone(self.matcher().select("triple", [a, x, c]))
+        pool = self.rec.mask(self.half == 1)
+        missing = replace(a, observed=pool, match=a.match & pool)
+        matcher = self.matcher()
+        self.assertIsNone(matcher.select("triple", [missing, x, c]))
+        self.assertEqual(matcher.counts["triple"]["sparse"], 1)
+        self.assertIsNone(self.matcher().select("pair", [a, replace(c, match=0)]))
+
+    def test_strata_remove_ancestry_and_breaks_block_paths(self):
+        a, x, c = self.fixture()
+        same = replace(c, match=a.match)
+        self.assertTrue(self.matcher().select("pair", [a, same]))
+        labels = 2*self.half + self.rec.indices(a.match, len(self.half))
+        conditioned = self.rec.Matcher(self.half, labels)
+        self.assertIsNone(conditioned.select("pair", [a, same]))
+        self.assertEqual(conditioned.counts["pair"]["no_variance"], 1)
+        self.assertEqual(list(self.rec.search_templates([[a], [x], [replace(c, region=1)]], self.matcher())), [])
+
+    def test_extensions_retested_from_both_sides(self):
+        a, x, c = self.fixture()
+        # Both internal states match all participants. Both ends recur together.
+        y = replace(x, key="Y", start=1., end=1.5, match=self.everyone)
+        d = replace(a, key="D", start=1.5, end=2.)
+        x = replace(x, match=self.everyone)
+        self.assertTrue(self.matcher().select("extension", [a, x, y, d]))
+        self.assertIsNone(self.matcher().select("extension", [a, x, y, replace(d, match=c.match)]))
+
+    def test_rare_pairs_and_disjoint_neighbor(self):
+        a, _, c = self.fixture()
+        left = replace(a, key="10", bp=9, end=0.)
+        right = replace(a, key="11", bp=10, start=.4, end=.4)
+        hits = list(self.rec.search_rare([left, right], [[a], [replace(c, match=a.match)]], self.matcher()))
+        self.assertEqual([h["search"] for h in hits], ["rare_pair", "mixed_pair"])
+        self.assertEqual(list(self.rec.search_rare([left, replace(right, bp=9)], [], self.matcher())), [])
+
+    def test_one_representative_and_no_held_out_selection(self):
+        from pattern_atlas.builders.populate import check_partition, representative_rows
+        candidates = [[0, 1, 0, 0, 0, key, key, 0, "family"] for key in ("b", "a")]
+        self.assertEqual(representative_rows(candidates), [candidates[1]])
+        with self.assertRaises(ValueError):
+            self.rec.strata(candidates, self.np.zeros((2, 10)), self.np.ones(2))
+        with self.assertRaises(ValueError):
+            self.rec.Matcher(self.half*0, self.half).select("pair", self.fixture()[:2])
+        store = AtlasStore()
+        store.register_person("a", "evaluation", "family")
+        with self.assertRaises(ValueError):
+            check_partition(store, {"roles": {"catalog": [candidates[1]]}})
+
+    def test_quantized_observations_and_competition(self):
+        from pattern_atlas.builders.populate import project
+        np = self.np
+        packed = np.array([[0, 0], [255, 255], [170, 170], [85, 85]], dtype=np.uint8)
+        seq = np.array([[0.]*8, [1.]*8])
+        obs, scores = project(packed, np.arange(4), np.arange(8), seq, np.full(8,.5), [1.,1.], 4)
+        self.assertEqual(obs.tolist(), [8,0,8,0])
+        self.assertTrue((scores[:, [1,3]] == 65535).all())
+        self.assertGreater(scores[0,0], 32767)
+        self.assertGreater(scores[1,2], 32767)
+        self.assertTrue((scores[:,[0,2]].sum(axis=0) <= 65535).all())
+
+    def test_rejects_wrong_base_pin(self):
+        from pattern_atlas.builders.populate import check_inputs
+        with TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            (p / "manifest.json").write_text("{}")
+            with self.assertRaisesRegex(ValueError, "parent"):
+                check_inputs(p, p, "catalog")
+
+    def test_graph_roundtrip_and_recipe_support(self):
+        from pattern_atlas.builders.local_graph import add_hits
+        st = AtlasStore(metadata={"source_release": "rel", "local_population": {"parent":"base"}})
+        people = [["p", "g"], ["q", "h"]]
+        for pid, _ in people:
+            st.register_person(pid, "catalog", fit_view="non_ibd_catalog")
+        for i, key in enumerate("AXC"):
+            b = EvidenceBlock(key, "GRCh37", "map", 1, i*.5, i*.5+.5, 8, "0"*64,
+                              "rel", "panel", "non_ibd_catalog", "catalog")
+            st.add_block(b)
+            st.add_vertex(PatternVertex(key, 1, "short_ld", "local_haplotype", b.view_name, 1,
+                                        (1,), b.start_cm, b.end_cm, None, None, (key,), key,
+                                        "unresolved_pseudohaploid", key, 1, 1., 0.))
+            st.set_profile(key, {"a": self.np.ones(2)})
+        hit = self.matcher().select("triple", self.fixture())
+        add_hits(st, 1, [hit], [])
+        vid = st.find_vertices(kind="compound_branch")[0].vertex_id
+        self.assertEqual(st.check_disjoint_evidence([vid, "X"]), ["X"])
+        with TemporaryDirectory() as tmp:
+            p = Path(tmp)
+            raw = struct.pack("<4H", 6, 0, 49000, 65535)
+            groups = [([k], raw) for k in "AXC"]
+            write_projections(p/"compact", people, groups)
+            st.projections = Projections(p/"compact", st)
+            self.assertEqual(st.projections.audit(), {"supported": 3, "unassessed": 3})
+            st.save(p/"saved")
+            loaded = AtlasStore.load(p/"saved")
+            self.assertEqual(len(loaded.vertex_edges(vid)), 3)
+            with self.assertRaisesRegex(StoreInvariantError, "partial store"):
+                AtlasStore.load(p/"saved", load_incidences=False).save(p/"partial")
+            self.assertEqual(loaded.save(p/"copy"), json.loads((p/"saved"/"manifest.json").read_text()))
+            output = StringIO()
+            with redirect_stdout(output):
+                self.assertEqual(cli(["observations", str(p/"saved"), "--vertex", vid, "--all"]), 0)
+            a, b = map(json.loads, output.getvalue().splitlines())
+            self.assertTrue(a["match"])
+            self.assertIsNone(b["match"])
+            with (p/"saved"/"projections.zip").open("ab") as f:
+                f.write(b"!")
+            with self.assertRaises(StoreInvariantError):
+                AtlasStore.load(p/"saved")
+            st.edges.pop(next(iter(st.edges)))
+            with self.assertRaisesRegex(StoreInvariantError, "component"):
+                st.validate()
+
+    def test_marker_binding_reconstructs_a_shared_sequence(self):
+        from hashlib import sha256
+        from pattern_atlas.builders.bindings import profile_key, rebind, sequence_key
+        np = self.np
+        store = AtlasStore()
+        # Two loci have the same rounded shape. Only the second column survived in the old archive.
+        seq = np.array([1.0-1e-14])
+        old = sequence_key(seq)
+        groups = {1: {}}
+        for i in range(2):
+            key = str(i)
+            md = sha256(i.to_bytes(8, "little")).hexdigest()
+            block = EvidenceBlock(key, "GRCh37", "map", 1, i, i+.5, 1, md, "rel", "panel",
+                                  "non_ibd_catalog", "catalog")
+            store.add_block(block)
+            v = PatternVertex(key, 1, "short_ld", "local_haplotype", block.view_name, 1,
+                              (1,), i, i+.5, None, None, (key,), key, "unresolved_pseudohaploid",
+                              old, 1, 1., 0.)
+            store.add_vertex(v)
+            groups[1][(i, i+.5)] = [v]
+        store.set_profile(old, {"cols": np.array([1]), "p_ref": np.array([.5]), "seq": seq})
+        with self.assertRaisesRegex(StoreInvariantError, "Conflicting payloads"):
+            store.set_profile(old, dict(store.profiles[old], cols=np.array([0])))
+        with TemporaryDirectory() as tmp:
+            p = Path(tmp) / "original"
+            store.save(p)
+            with self.assertRaisesRegex(StoreInvariantError, "marker digest"):
+                AtlasStore.load(p, load_profiles=True)
+            with self.assertRaisesRegex(StoreInvariantError, "original manifest"):
+                AtlasStore.load(p, load_profiles=True, repair_profile_manifest="0"*64)
+            pin = sha256((p/"manifest.json").read_bytes()).hexdigest()
+            store = AtlasStore.load(p, load_profiles=True, repair_profile_manifest=pin)
+        tv = {1: (np.array([0,1]), np.array([0,1]))}
+        raw = np.array([[0],[170]], dtype=np.uint8)
+        stale = store.blocks["0"]
+        store.blocks["0"] = replace(stale, marker_digest="invalid")
+        with self.assertRaisesRegex(ValueError, "marker digest"):
+            rebind(store, groups, raw, tv, np.arange(2))
+        store.blocks["0"] = stale
+        report = rebind(store, groups, raw, tv, np.arange(2))
+        self.assertEqual(report["wrong_grid"], 1)
+        self.assertEqual(len(store.profiles), 2)
+        for key, vertex in store.vertices.items():
+            data = store.profiles[vertex.profile_digest]
+            self.assertEqual(data["cols"].tolist(), [int(key)])
+            self.assertEqual(profile_key(data), vertex.profile_digest)
+            self.assertEqual(sequence_key(data["seq"]), old)
+            self.assertNotEqual(profile_key(dict(data, p_ref=np.array([.1]))), vertex.profile_digest)
+
+    def test_overlapping_pairs_share_evidence_without_carriage_claim(self):
+        from pattern_atlas.builders.local_graph import add_hits
+        st = AtlasStore(metadata={"source_release": "rel", "local_population": {"parent": "base"}})
+        a, _, c = self.fixture()
+        hit = self.matcher().select("rare_pair", [a, replace(c, match=a.match)])
+        markers = [dict(cm=.1*i, bp=i+1, col=i, draw=1) for i in range(3)]
+        hits = [dict(hit, key=str(i), markers=markers[i:i+2]) for i in range(2)]
+        keys = list(add_hits(st, 1, hits, []).values())
+        self.assertEqual(len(st.check_disjoint_evidence(keys)), 1)
+        edge, = st.vertex_edges(keys[0])
+        self.assertEqual(edge.relation, "overlaps")
+        self.assertFalse(edge.metrics["joint_carriage_tested"])
+        with self.assertRaises(StoreInvariantError):
+            st.add_edge(replace(edge, edge_id="wrong", n_shared=1))
+        st.validate()

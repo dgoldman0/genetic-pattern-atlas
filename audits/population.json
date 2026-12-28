@@ -1,0 +1,198 @@
+{
+  "benchmark": {
+    "binding": {
+      "checked": 12347,
+      "shared_keys": 346,
+      "shared_sequences": 960,
+      "wrong_grid": 614,
+      "wrong_grid_windows": 542
+    },
+    "families": 1698,
+    "outcomes": {
+      "observed_template_pair": {
+        "nonpositive": 2,
+        "positive": 186
+      },
+      "observed_triple": {
+        "positive": 1
+      },
+      "shuffle_template_pair": {
+        "positive": 1
+      }
+    },
+    "selection": {
+      "observed": {
+        "extension": {
+          "insufficient_joint": 3,
+          "sparse": 4,
+          "tested": 7
+        },
+        "template_pair": {
+          "below_screen": 59096,
+          "insufficient_joint": 45192,
+          "selected": 188,
+          "tested": 104476
+        },
+        "triple": {
+          "below_screen": 6168,
+          "insufficient_joint": 35819,
+          "no_variance": 1,
+          "selected": 1,
+          "sparse": 65333,
+          "tested": 107322
+        }
+      },
+      "review": [],
+      "shuffle": {
+        "template_pair": {
+          "below_screen": 58339,
+          "insufficient_joint": 46136,
+          "selected": 1,
+          "tested": 104476
+        },
+        "triple": {
+          "below_screen": 5311,
+          "insufficient_joint": 33348,
+          "no_variance": 1,
+          "sparse": 68662,
+          "tested": 107322
+        }
+      }
+    }
+  },
+  "binding": {
+    "checked": 13801,
+    "shared_keys": 604,
+    "shared_sequences": 1656,
+    "wrong_grid": 1052,
+    "wrong_grid_windows": 818
+  },
+  "census": {
+    "blocks": 32430,
+    "cross_scale_edges": 256978,
+    "edges": 275769,
+    "edges_by_relation": {
+      "cross_scale:contains_scale:fit": 118059,
+      "cross_scale:cross_scale_branch:fit": 14826,
+      "cross_scale:flank_short_ld_left:fit": 59430,
+      "cross_scale:flank_short_ld_right:fit": 62767,
+      "ibd_clade:competing_copy:fit": 2539,
+      "local_combination:contains:catalog": 1880,
+      "local_combination:local_cooccurrence:catalog": 925,
+      "local_combination:right_branch:catalog": 2,
+      "rare_pair:overlaps:catalog": 15341
+    },
+    "incidences": 44955,
+    "incidences_supported": 44938,
+    "name": "atlas-catalog-v3",
+    "people_by_role": {
+      "catalog": 8273,
+      "fit": 2810,
+      "reference": 2069
+    },
+    "profiles": 28567,
+    "projection_cells": 281176608,
+    "schema": 1,
+    "vertices": 37080,
+    "vertices_by_builder_kind": {
+      "ibd_clade:core_segment": 14766,
+      "local_combination:compound_branch": 935,
+      "rare_pair:observed_pair": 7578,
+      "short_ld:local_haplotype": 13801
+    }
+  },
+  "coverage": {
+    "low_frequency_markers": 65451,
+    "short_templates": 13801,
+    "short_windows": 3660,
+    "supported_windows": 32926418,
+    "unassessed_windows": 15209902,
+    "zero_marker_windows": 2772654
+  },
+  "pins": {
+    "benchmark/evaluation.jsonl": "fe513037b057fb78b4ea2cd8416aa347b43821ea75b161825e112efc05640f1d",
+    "benchmark/population.json": "2b592822cc932696bd3b8329ed517e9c35fa2095c4345ea05a8b0546b92b3804",
+    "benchmark/seal.json": "8681ce0d44d95a44a62dc85c97c0932d769b49feabc7277ddf5b2bd70f50f908",
+    "population.json": "41103e1945d4bf709095e851397947b9132f4756f5f2cc4269d1766352b4bf68",
+    "seal.json": "ed895b07a8294848c42601ce8e2461db0f8dfbd9b228ac8666ab3f399b6fef76",
+    "store/manifest.json": "7cec8bea271176793488efa9dfb39d8e43d7aad95f869697644735a158b71b3c"
+  },
+  "recount": {
+    "cells": {
+      "supported": 156712929,
+      "unassessed": 124463679,
+      "usable_template_windows": 32926418
+    },
+    "rare_columns": 8425,
+    "rare_pairs_sharing_markers": 5514,
+    "selected": {
+      "mixed_pair": 16,
+      "rare_pair": 7578,
+      "template_pair": 909,
+      "triple": 10
+    },
+    "triples_by_selected_subpairs": {
+      "0": 4,
+      "1": 4,
+      "2": 2
+    },
+    "wrong_first_template_grid_windows": 293
+  },
+  "selection": {
+    "observed": {
+      "extension": {
+        "below_screen": 17,
+        "insufficient_joint": 21,
+        "sparse": 25,
+        "tested": 63
+      },
+      "mixed_pair": {
+        "below_screen": 6266,
+        "insufficient_joint": 132979,
+        "selected": 16,
+        "tested": 139261
+      },
+      "rare_pair": {
+        "below_screen": 1955,
+        "insufficient_joint": 759721,
+        "selected": 7578,
+        "tested": 769254
+      },
+      "template_pair": {
+        "below_screen": 110477,
+        "insufficient_joint": 16758,
+        "selected": 909,
+        "tested": 128144
+      },
+      "triple": {
+        "below_screen": 40230,
+        "insufficient_joint": 84034,
+        "no_variance": 69,
+        "selected": 10,
+        "sparse": 11669,
+        "tested": 136012
+      }
+    },
+    "review": [],
+    "shuffle": {
+      "rare_pair": {
+        "below_screen": 338,
+        "insufficient_joint": 768916,
+        "tested": 769254
+      },
+      "template_pair": {
+        "below_screen": 111696,
+        "insufficient_joint": 16446,
+        "selected": 2,
+        "tested": 128144
+      },
+      "triple": {
+        "below_screen": 39308,
+        "insufficient_joint": 83584,
+        "no_variance": 42,
+        "sparse": 13078,
+        "tested": 136012
+      }
+    }
+  }
+}

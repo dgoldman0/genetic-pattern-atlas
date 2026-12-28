@@ -12,10 +12,12 @@ from hashlib import sha256
 import io
 import json
 import math
+import shutil
 from pathlib import Path
 from typing import Any, Iterable
 from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
+from .projections import Projections
 from .format import (
     FIT_ONLY_ROLES,
     REVIEW_ORDER,
@@ -61,10 +63,20 @@ class AtlasStore:
         self.edges: dict[str, PatternEdge] = {}
         self.profiles: dict[str, dict[str, Any]] = {}
 
+        self.projections: Projections | None = None
+        self._profile_source: tuple[Path, dict[str, Any]] | None = None
+        self._incidences_loaded = True
         self._person_role: dict[str, str] = {}
         self._person_unit: dict[str, str] = {}
         self._unit_role: dict[str, str] = {}
         self._fit_view_people: dict[str, set[str]] = defaultdict(set)
+
+    @property
+    def person_roles(self) -> dict[str, str]:
+        return self._person_role.copy()
+
+    def family_unit(self, person_id: str) -> str:
+        return self._person_unit[person_id]
 
     @property
     def incidences(self) -> list[PersonPatternIncidence]:
@@ -134,11 +146,22 @@ class AtlasStore:
                 blk.split_role != "evaluation",
                 f"Evaluation leakage into vertex {vertex.vertex_id} via block {bid}",
             )
-            if vertex.kind in ("core_segment", "branch_extension", "local_haplotype"):
+            if vertex.kind in ("core_segment", "branch_extension", "local_haplotype", "observed_pair"):
                 _require(
                     blk.split_role in FIT_ONLY_ROLES,
                     f"Atomic vertex {vertex.vertex_id} must fit only on {sorted(FIT_ONLY_ROLES)}, got {blk.split_role!r}",
                 )
+        if vertex.builder in ("local_combination", "rare_pair"):
+            expected = "observed_pair" if vertex.builder == "rare_pair" else "compound_branch"
+            _require(vertex.kind == expected and vertex.chrom is not None and vertex.chroms == (vertex.chrom,),
+                     "Expected a single-chromosome local pattern")
+            _require(vertex.copy_resolution == "unresolved_pseudohaploid", "Local phase must stay open")
+            _require(all(self.blocks[b].split_role == "catalog" for b in vertex.evidence_block_ids),
+                     "Local discovery requires catalog observations")
+            field = "parts" if vertex.builder == "local_combination" else "markers"
+            atoms = vertex.metadata.get(field, [])
+            _require(len(atoms) >= 2 and sha256(canonical_json(atoms).encode()).hexdigest() == vertex.profile_digest,
+                     "Invalid local pattern recipe")
         existing = self.vertices.get(vertex.vertex_id)
         if existing is not None:
             _require(existing == vertex, f"Conflicting duplicate vertex_id {vertex.vertex_id}")
@@ -213,6 +236,23 @@ class AtlasStore:
                 )
         _require(math.isfinite(edge.eff_mass_joint) and edge.eff_mass_joint >= 0.0, f"Invalid eff_mass_joint on {edge.edge_id}")
         _require(math.isfinite(edge.effect_size), f"Non-finite effect_size on {edge.edge_id}")
+        if edge.relation == "local_cooccurrence":
+            a, b = self.vertices[edge.src_vertex_id], self.vertices[edge.dst_vertex_id]
+            _require(a.chrom is not None and a.chrom == b.chrom and a.end_cm <= b.start_cm
+                     and all(self.blocks[bid].split_role == "catalog" for bid in edge.evidence_block_ids)
+                     and a.builder in ("short_ld", "rare_pair") and b.builder in ("short_ld", "rare_pair")
+                     and edge.split_role == "catalog" and edge.n_shared >= 8
+                     and set(edge.evidence_block_ids) == set(a.evidence_block_ids + b.evidence_block_ids)
+                     and not set(a.evidence_block_ids).intersection(b.evidence_block_ids),
+                     "Local co-observation requires disjoint, ordered catalog patterns")
+        if edge.builder == "rare_pair" and edge.relation == "overlaps":
+            a, b = self.vertices[edge.src_vertex_id], self.vertices[edge.dst_vertex_id]
+            _require(edge.split_role == "catalog" and a.builder == b.builder == "rare_pair" and a.chrom == b.chrom
+                     and len(edge.evidence_block_ids) == 1
+                     and set(edge.evidence_block_ids) == set(a.evidence_block_ids).intersection(b.evidence_block_ids)
+                     and edge.metrics.get("joint_carriage_tested") is False
+                     and edge.n_shared == edge.eff_mass_joint == edge.effect_size == 0,
+                     "Expected an exact shared marker without a carriage claim")
         existing = self.edges.get(edge.edge_id)
         if existing is not None:
             _require(existing == edge, f"Conflicting duplicate edge_id {edge.edge_id}")
@@ -221,7 +261,21 @@ class AtlasStore:
 
     def set_profile(self, profile_digest: str, arrays: dict[str, Any]) -> None:
         """Attach binary array payload keyed by SHA-256 digest (requires NumPy on save)."""
+        if profile_digest in self.profiles:
+            previous = self.profiles[profile_digest]
+            _require(previous.keys() == arrays.keys() and all(
+                a.shape == previous[k].shape and a.dtype == previous[k].dtype
+                and a.tobytes() == previous[k].tobytes() for k, a in arrays.items()
+            ), f"Conflicting payloads for profile {profile_digest}")
+            return
         self.profiles[profile_digest] = dict(arrays)
+
+    def check_profile_columns(self, vertex: PatternVertex, cols: Any) -> None:
+        """Match the stored grid to the original block before any numerical use."""
+        block, = (self.blocks[b] for b in vertex.evidence_block_ids)
+        _require(cols.shape == (block.n_markers,)
+                 and sha256(cols.astype("<i8").tobytes()).hexdigest() == block.marker_digest,
+                 f"Profile marker digest mismatch at {vertex.vertex_id}")
 
     # --- Read-only queries (stdlib only) ---
 
@@ -358,7 +412,47 @@ class AtlasStore:
             if inc.n_obs_markers == 0:
                 _require(not inc.supported and inc.llr == 0.0, f"Zero-marker invariant violated on {inc}")
 
+        components = defaultdict(set)
+        for edge in self.edges.values():
+            if edge.builder != "local_combination":
+                continue
+            _require(edge.split_role == "catalog", "Local discovery requires catalog evidence")
+            src, dst = self.vertices[edge.src_vertex_id], self.vertices[edge.dst_vertex_id]
+            compound = self.vertices.get(edge.metrics.get("combination"))
+            _require(compound is not None and compound.builder == "local_combination"
+                     and edge.evidence_block_ids == compound.evidence_block_ids
+                     and edge.n_shared == compound.n_fit_carriers, "Inconsistent compound support")
+            keys = compound.metadata["parts"]
+            if edge.relation == "contains":
+                _require(src == compound and dst.vertex_id in keys, "Invalid compound member")
+                components[edge.src_vertex_id].add(edge.dst_vertex_id)
+            elif edge.relation == "local_cooccurrence":
+                _require(keys == [src.vertex_id, dst.vertex_id], "Inconsistent co-occurrence")
+            elif edge.relation in ("left_branch", "right_branch"):
+                prefix = keys[1:] if edge.relation == "left_branch" else keys[:-1]
+                _require(dst == compound and src.metadata.get("parts") == prefix, "Invalid extension")
+            else:
+                raise StoreInvariantError("Unexpected local relationship")
         for vtx in self.vertices.values():
+            if vtx.builder == "rare_pair":
+                markers = vtx.metadata["markers"]
+                bids = vtx.evidence_block_ids
+                _require(len(markers) == len(bids) == 2 and markers[0]["bp"] != markers[1]["bp"]
+                         and markers[0]["cm"] == vtx.start_cm <= vtx.end_cm == markers[1]["cm"]
+                         and all(self.blocks[b].provenance.get("column") == m["col"]
+                                 and self.blocks[b].provenance.get("bp") == m["bp"]
+                                 and self.blocks[b].chrom == vtx.chrom and m["draw"] in (0, 1)
+                                 for b, m in zip(bids, markers)), "Invalid low-frequency pair")
+            if vtx.builder == "local_combination":
+                keys = vtx.metadata["parts"]
+                _require(components[vtx.vertex_id] == set(keys), "Missing or extraneous compound component")
+                parts = [self.vertices[key] for key in keys]
+                bids = tuple(b for p in parts for b in p.evidence_block_ids)
+                _require(len(bids) == len(set(bids)) and bids == vtx.evidence_block_ids and
+                         all(p.chrom == vtx.chrom and p.builder in ("short_ld", "rare_pair") for p in parts)
+                         and all(a.end_cm <= b.start_cm for a, b in zip(parts, parts[1:]))
+                         and parts[0].start_cm == vtx.start_cm and parts[-1].end_cm == vtx.end_cm,
+                         "Invalid or reused compound evidence")
             for bid in vtx.evidence_block_ids:
                 _require(bid in self.blocks, f"Dangling vertex block {bid}")
                 _require(self.blocks[bid].split_role != "evaluation", f"Evaluation block in vertex {vtx.vertex_id}")
@@ -392,7 +486,9 @@ class AtlasStore:
             "incidences_supported": inc_supported,
             "edges": len(self.edges),
             "cross_scale_edges": cross_scale_edges,
-            "profiles": len(self.profiles),
+            "profiles": len(self.profiles) or (
+                self._profile_source[1]["rows"] if self.projections and self._profile_source else 0),
+            **({"projection_cells": self.projections.rows} if self.projections else {}),
             "vertices_by_builder_kind": dict(sorted(by_builder_kind.items())),
             "people_by_role": dict(sorted(by_role.items())),
             "edges_by_relation": dict(sorted(by_edge_rel.items())),
@@ -402,6 +498,10 @@ class AtlasStore:
 
     def save(self, folder: Path, include_profiles: bool = True) -> dict[str, Any]:
         self.validate()
+        _require(self._incidences_loaded, "Cannot save a partial store without its incidences")
+        if "local_population" in self.metadata:
+            _require(include_profiles and self.projections is not None and
+                     (self.profiles or self._profile_source), "Cannot omit local population data")
         folder = Path(folder)
         folder.mkdir(parents=True, exist_ok=False)
 
@@ -458,6 +558,19 @@ class AtlasStore:
                 "sha256": sha256(pb).hexdigest(),
             })
 
+        elif include_profiles and self.projections and self._profile_source:
+            source, pin = self._profile_source
+            target = folder / "profiles.npz"
+            shutil.copyfile(source, target)
+            _require(sha256(target.read_bytes()).hexdigest() == pin["sha256"], "Changed parent profiles")
+            files.append(dict(pin))
+
+        if self.projections is not None:
+            target = folder / "projections.zip"
+            shutil.copyfile(self.projections.path, target)
+            files.append({"file": target.name, "rows": self.projections.rows,
+                          "bytes": target.stat().st_size, "sha256": sha256(target.read_bytes()).hexdigest()})
+
         manifest = {
             "name": self.name,
             "schema": SCHEMA_VERSION,
@@ -475,10 +588,18 @@ class AtlasStore:
         verify_digests: bool = True,
         load_profiles: bool = False,
         load_incidences: bool = True,
+        *,
+        repair_profile_manifest: str | None = None,
     ) -> "AtlasStore":
         """Load and validate a schema: 1 store directory. Stdlib-only when load_profiles=False."""
         folder = Path(folder)
-        manifest = json.loads((folder / "manifest.json").read_text(encoding="utf-8"))
+        raw_manifest = (folder / "manifest.json").read_bytes()
+        manifest = json.loads(raw_manifest)
+        if repair_profile_manifest is not None:
+            # Only the recovery builder and its audit need pre-repair arrays.
+            _require(verify_digests and load_profiles and "local_population" not in manifest["metadata"]
+                     and sha256(raw_manifest).hexdigest() == repair_profile_manifest,
+                     "Legacy profile repair requires a verified original manifest")
         _require(manifest.get("schema") == SCHEMA_VERSION, f"Expected schema {SCHEMA_VERSION}, got {manifest.get('schema')!r}")
         pins = {entry["file"]: entry for entry in manifest["files"]}
 
@@ -490,12 +611,26 @@ class AtlasStore:
                 _require(sha256(data).hexdigest() == pin["sha256"], f"SHA-256 mismatch for {filename}")
             return data
 
-        def iter_jsonl_gz(filename: str) -> list[dict[str, Any]]:
-            raw = gzip.decompress(read_verified(filename)).decode("utf-8")
-            items = [json.loads(line) for line in raw.splitlines() if line]
+        def iter_jsonl_gz(filename: str) -> Iterable[dict[str, Any]]:
+            count = 0
+            with gzip.GzipFile(fileobj=io.BytesIO(read_verified(filename))) as handle:
+                for line in handle:
+                    if line.strip():
+                        count += 1
+                        yield json.loads(line)
             if verify_digests:
-                _require(len(items) == int(pins[filename]["rows"]), f"Row count mismatch for {filename}")
-            return items
+                _require(count == int(pins[filename]["rows"]), f"Row count mismatch for {filename}")
+
+        def verify_binary(filename: str) -> None:
+            if verify_digests:
+                pin = pins[filename]
+                path = folder / filename
+                _require(path.stat().st_size == int(pin["bytes"]), f"Size mismatch for {filename}")
+                digest = sha256()
+                with path.open("rb") as f:
+                    for chunk in iter(lambda: f.read(2**20), b""):
+                        digest.update(chunk)
+                _require(digest.hexdigest() == pin["sha256"], f"SHA-256 mismatch for {filename}")
 
         store = cls(name=manifest["name"], metadata=manifest.get("metadata", {}))
         for raw_rec in iter_jsonl_gz("person_registry.jsonl.gz"):
@@ -509,6 +644,7 @@ class AtlasStore:
             store.add_block(EvidenceBlock.from_dict(rec))
         for rec in iter_jsonl_gz("pattern_vertices.jsonl.gz"):
             store.add_vertex(PatternVertex.from_dict(rec))
+        store._incidences_loaded = load_incidences
         if load_incidences:
             for rec in iter_jsonl_gz("person_pattern_incidences.jsonl.gz"):
                 store.add_incidence(PersonPatternIncidence.from_dict(rec))
@@ -518,16 +654,35 @@ class AtlasStore:
             store.add_edge(PatternEdge.from_dict(rec))
 
         if "profiles.npz" in pins:
-            read_verified("profiles.npz")
+            verify_binary("profiles.npz")
+            store._profile_source = (folder / "profiles.npz", pins["profiles.npz"])
             if load_profiles:
                 import numpy as np
 
-                with np.load(folder / "profiles.npz") as z:
+                with ZipFile(folder / "profiles.npz") as z:
                     grouped: dict[str, dict[str, Any]] = defaultdict(dict)
-                    for k in z.files:
-                        digest_key, sub = k.split("__", 1)
-                        grouped[digest_key][sub] = z[k]
+                    for k in z.namelist():
+                        digest_key, sub = k.removesuffix(".npy").split("__", 1)
+                        _require(sub not in grouped[digest_key], f"Duplicate profile member {k}")
+                        with z.open(k) as f:
+                            grouped[digest_key][sub] = np.lib.format.read_array(f, allow_pickle=False)
                     store.profiles = dict(grouped)
+                _require(len(store.profiles) == pins["profiles.npz"]["rows"], "Profile count mismatch")
+                for v in store.vertices.values():
+                    if v.builder not in ("short_ld", "ibd_clade"):
+                        continue
+                    arrays = store.profiles.get(v.profile_digest, {})
+                    _require("cols" in arrays, f"Missing profile at {v.vertex_id}")
+                    if repair_profile_manifest is None:
+                        store.check_profile_columns(v, arrays["cols"])
 
-        store.validate()
+        if "projections.zip" in pins:
+            verify_binary("projections.zip")
+            store.projections = Projections(folder / "projections.zip", store)
+            _require(store.projections.rows == pins["projections.zip"]["rows"], "Projection count mismatch")
+        if "local_population" in store.metadata:
+            _require(store.projections is not None and "profiles.npz" in pins, "Incomplete local population")
+        census = store.validate()
+        if verify_digests and load_incidences and "local_population" in store.metadata:
+            _require(census == manifest["census"], "Population census mismatch")
         return store

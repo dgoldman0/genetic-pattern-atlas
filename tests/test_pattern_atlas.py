@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from contextlib import redirect_stdout
+from dataclasses import replace
 from importlib.util import find_spec
 from io import StringIO
 import json
@@ -142,6 +143,27 @@ class TestStdlibCoreAndCLI(unittest.TestCase):
                 competing_set_id="cs", copy_resolution="unresolved_pseudohaploid",
                 profile_digest="a" * 64, n_fit_carriers=3, eff_mass_fit=3.0, ll_gain=1.0,
             ))
+
+    def test_local_discovery_rejects_shared_blocks_and_held_out_roles(self) -> None:
+        store, core, short = self._build_fixture_store()
+        first = store.vertices[short]
+        template = next(iter(store.edges.values()))
+        edge = replace(template, edge_id="local", builder="local_combination",
+                       src_vertex_id=short, dst_vertex_id=short, n_shared=10,
+                       split_role="catalog", relation="local_cooccurrence",
+                       evidence_block_ids=first.evidence_block_ids)
+        with self.assertRaisesRegex(StoreInvariantError, "disjoint"):
+            store.add_edge(edge)
+        block = self._blk("non_ibd_catalog", "catalog", 20, 10.5, 11.0)
+        store.add_block(block)
+        store.add_vertex(replace(first, vertex_id="next", start_cm=10.5, end_cm=11.0,
+                                 evidence_block_ids=(block.block_id,)))
+        with self.assertRaisesRegex(StoreInvariantError, "catalog"):
+            store.add_edge(replace(edge, dst_vertex_id="next", split_role="evaluation",
+                                   evidence_block_ids=(*first.evidence_block_ids, block.block_id)))
+        with self.assertRaisesRegex(StoreInvariantError, "catalog"):
+            store.add_vertex(replace(first, builder="rare_pair", kind="observed_pair",
+                                     evidence_block_ids=store.vertices[core].evidence_block_ids))
 
     def test_catalog_strictness_filters_and_inspect_blocks(self) -> None:
         st = AtlasStore(

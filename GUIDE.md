@@ -11,7 +11,7 @@ Genetic Pattern Atlas is **pattern-centric**; upstream [genetic-networks](https:
 
 ## 2. Verify a store before reading it
 
-Every `AtlasStore` directory carries a `manifest.json` pinning exact byte sizes, row counts, and SHA-256 digests for all five JSONL.gz record files and optional `profiles.npz`. Verification runs strictly on the Python 3.10+ standard library.
+Every `AtlasStore` directory carries a `manifest.json` pinning exact byte sizes, row counts, and SHA-256 digests for the five record files and any binary archives. Verification runs strictly on the Python 3.10+ standard library.
 
 ```sh
 pattern-atlas verify path/to/store
@@ -19,12 +19,12 @@ pattern-atlas verify path/to/store --json
 ```
 
 `verify` checks:
-- Exact byte size and SHA-256 digest of every listed file (including `profiles.npz` when present) and exact row counts across all five JSONL.gz tables. In `--json` mode, the `profiles` field reports arrays loaded in memory (`0` during metadata verification); read `manifest.json` for the saved profile count.
+- Exact byte size and SHA-256 digest of every listed file (including `profiles.npz` when present) and exact row counts across all five JSONL.gz tables. The local catalog also reports the stored profile count and scans all projection scores for consistent support. Older stores report zero loaded profiles during standard-library verification.
 - Global biological-person uniqueness (`person_id`) and nuclear-family split atomicity (`family_unit`).
 - Strict isolation between fit cohorts (`reference`, `catalog`, `fit`) and held-out cohorts (`discovery`, `evaluation`).
 - Abstention consistency (`n_obs_markers == 0` requires `supported: false` and `llr: 0.0`).
 
-Exit code `0` signals a valid store; any invariant violation prints the specific cause to stderr and exits with code `1`.
+Exit code `0` means the file and graph checks passed. Numerical loads also compare the marker grid of each fitted profile with its evidence block. Use the [corrected catalog](audits/POPULATION_INPUTS.md) for analyses that read short-template arrays.
 
 ## 3. Search patterns by genomic locus or builder
 
@@ -50,7 +50,7 @@ Query-time strictness flags narrow a broad descriptive catalog without rebuildin
 | Flag | Effect |
 |---|---|
 | `--core-tier {multi_ge3,pair_2}` | Selects Pass-1 multi-contributor clusters (`>= 3` people) or non-interfering Pass-2 measured two-person segments. |
-| `--max-review-tier <tier>` | Bounds the review mix of contributors behind each pattern (`none`, `pass`, `lineage_unknown`, `damage_unknown`, `provisional_pass`). |
+| `--max-review-tier <tier>` | Bounds the review mix of contributors behind each pattern (`none`, `pass`, `lineage_unknown`, `damage_unknown`, `provisional_pass`, `damage_recorded`). |
 | `--source-map <map_id>` | Restricts results to patterns backed by one GRCh37 source map. |
 | `--exclude-exploratory`, `--exclude-alt-map` | Omits exploratory `jewish-exploratory` patterns or physically projected alternate-map patterns. |
 | `--strict-standard` | Combines `multi_ge3`, `max_review_tier <= pass`, standard map only, and non-exploratory in one switch. |
@@ -66,7 +66,25 @@ Output columns:
 | `n_fit`, `eff_mass` | Fit-cohort contributor count and effective weight |
 | `competing_set` | Shared `cset_...` grouping mutually competing copies or templates at this locus |
 
-`find` and `inspect` verify file digests by default while skipping full incidence parsing so queries complete in roughly 1–2 seconds on a full 22-autosome store. Pass `--no-verify` only on already-verified local copies during rapid interactive exploration.
+`find` and `inspect` verify file digests by default while skipping full incidence parsing. Pass `--no-verify` only on already-verified local copies during rapid interactive exploration.
+
+### Query local patterns and their evidence
+
+Start with the type of pattern or a region. The following queries use the full catalog. All commands also work as `python3 -BS -m pattern_atlas.cli` in the source checkout.
+
+```sh
+STORE=work/archives/atlas-catalog-v3/store
+pattern-atlas find "$STORE" --builder rare_pair --chrom 12
+pattern-atlas find "$STORE" --builder local_combination --min-parts 3
+pattern-atlas inspect "$STORE" --vertex vtx_a1e3c82564d74155 --relation contains
+pattern-atlas observations "$STORE" --vertex vtx_a1e3c82564d74155 --role catalog --all --limit 0
+```
+
+On chromosome 12 between 88 and 89.5 centimorgans, this three-part combination has 24 matches among 415 catalog representatives who match the middle and have usable observations on both sides. The last command returns one JSON record per catalog representative. Count rows with `in_comparison` true to recover 415 and rows with `match` true to recover 24. The [population report](audits/POPULATION.md) explains the comparison and the limits of this result.
+
+By default `observations` returns up to 25 matching people. Use `--all` for nonmatches and abstentions too, `--limit 0` to read every qualifying row or `--person-id` to see one participant's evidence regardless of support. Template scores are mixture weights. An observed allele pair has a binary score. A missing score leaves the match unknown. Reference and long-core fitting rows can be inspected separately, and only `--role catalog` reproduces local discovery.
+
+Inspect a component directly to see its `local_cooccurrence` links. A combination points to all its parts, even if no pair received a direct link. Two allele pairs with an `overlaps` link share a marker. This link records evidence reuse only. Local patterns inherit the catalog's broad review tier, so `--strict-standard` will exclude them.
 
 ## 4. Inspect competing copies and cross-scale edges
 
@@ -92,7 +110,7 @@ The JSON payload contains five coordinated views:
 
 ## 5. Look up biological-person provenance
 
-Inspect which pattern vertices a biological individual (`master_id` from `genetic-networks`) contributed to or scored against:
+Use `person` to inspect which long-core vertices a biological individual (`master_id` from `genetic-networks`) contributed to or scored against:
 
 ```sh
 pattern-atlas person path/to/store --person-id M12345
@@ -116,6 +134,8 @@ When reading `build_report.json`, `eval_cores.tsv`, or the [autosomal evidence a
 - **Benchmark coverage vs. descriptive catalog scope:** The 5-role benchmark allocates half of eligible IBD contributors to `fit` (`2,152` long cores across 22 autosomes) to preserve held-out evaluation. Separate descriptive catalogs (`--mode catalog`, such as `atlas-catalog-v1` recorded in [OPERATIONS.md](OPERATIONS.md#verified-descriptive-catalog-atlas-catalog-v1)) fit patterns across all eligible contributors and physically projected alternate maps while stamping per-vertex strictness provenance for query-time filtering.
 
 ## 7. Build a multi-scale store
+
+The [full population procedure](OPERATIONS.md#local-pattern-catalog-atlas-catalog-v3) uses `builders.populate` with the original pinned parents. The `run_build` examples below fit short templates and long segments from scratch.
 
 Install the [pinned compute environment](OPERATIONS.md#numerical-environment). For a registered collection set `REGISTRY` to the Genetic Networks checkout and `COLLECTION` to the expected SHA-256 of its release's `checksums.tsv`. Use the registry's verified panel directory for either benchmark or catalog builds. The [autosomal replay instructions](OPERATIONS.md#reproduce-the-autosomal-benchmark) give the original collection pin.
 
@@ -155,12 +175,12 @@ python3 -B -m pattern_atlas.builders.run_build \
   --expected-collection "$COLLECTION" \
   --mode catalog --review-policy catalog \
   --chroms 1-22 \
-  --name atlas-catalog-v1 \
-  --out-dir work/atlas_catalog_v1
+  --name example-catalog \
+  --out-dir work/example_catalog
 ```
 
 In `--mode catalog`, the builder populates three fit-only roles (`reference`, `catalog`, `fit`) and leaves `discovery` and `evaluation` empty:
 
-- **Screen rosters and align maps:** Enforces Discovery's identity holds and duplicate collapses unconditionally, then admits the selected `--review-policy` (`strict`, `clean_pass`, `clean`, or `catalog` up through exact warning-free `PROVISIONAL_PASS`). Additional same-map measured links enter without duplicating regional selections, while alternate GRCh37 maps and checksum-verified `alternatives/jewish-exploratory.jsonl` project onto `grch37_1240k_std` markers via `MarkerAxis` physical base-pair bounds.
+- **Screen rosters and align maps:** Enforces Discovery's identity holds and duplicate collapses unconditionally, then admits the selected `--review-policy` (`strict`, `clean_pass`, `clean`, `catalog` up through exact warning-free `PROVISIONAL_PASS`, or `catalog_v2` with the documented treated-damage tier). Additional same-map measured links enter without duplicating regional selections, while alternate GRCh37 maps and checksum-verified `alternatives/jewish-exploratory.jsonl` project onto `grch37_1240k_std` markers via `MarkerAxis` physical base-pair bounds.
 - **Fit broad `short_ld` and two-pass `ibd_clade` tiers:** Fits 0.5 cM `short_ld` templates with linear-time SVD initialization across all non-IBD `catalog` representatives. Pass 1 builds multi-contributor cores (`multi_ge3`, `>= 3` contributors); Pass 2 adds non-interfering measured two-person segments (`pair_2`, restricted to `measured_link`, `selected_window`, `recurrent_window`, and `exploratory_8cm` supports; omit with `--exclude-pair-cores`).
 - **Control strictness upfront or at query time:** Pass `--review-policy`, `--exclude-unassessed`, `--exclude-alternate-maps`, `--exclude-jewish-exploratory`, or `--exclude-pair-cores` when stricter fitting is required, or narrow a built catalog at query time with `pattern-atlas find --strict-standard` and the provenance flags in Section 3.

@@ -4,7 +4,7 @@ This document covers compute execution discipline, deterministic build verificat
 
 ## Numerical environment
 
-The four read-only commands need only the core package. For new builds use [Discovery revision `cf2993e9baef8b4f8733fd94149068c3627b5eda`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda). It supplies Genetic Network Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
+The five read-only commands need only the core package. For new builds use [Discovery revision `cf2993e9baef8b4f8733fd94149068c3627b5eda`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda). It supplies Genetic Network Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
 
 Set `DISCOVERY` to a local copy of the Discovery repository containing that revision. From the atlas root, in a fresh Python environment, export the source to an empty working directory and install the three projects together.
 
@@ -40,8 +40,57 @@ Run multi-chromosome builds on a compute host with sufficient RAM and local NVMe
 Large row-level stores, `profiles.npz` arrays, and compressed study trial tables stay outside Git history. Git tracks code, schemas, documentation, manifests, input pins, and compact summary tables.
 
 - **Local validated cache:** Keep verified store bundles and study archives under gitignored `work/archives/<release-or-study-id>/` alongside durable off-repo archival storage.
-- **Self-verifying release bundles:** Every production store directory contains `manifest.json` pinning exact byte sizes, row counts, and SHA-256 digests for `person_registry.jsonl.gz`, `evidence_blocks.jsonl.gz`, `pattern_vertices.jsonl.gz`, `person_pattern_incidences.jsonl.gz`, `pattern_edges.jsonl.gz`, and optional `profiles.npz`.
+- **Self-verifying release bundles:** Every production store directory contains `manifest.json` pinning exact byte sizes, row counts, and SHA-256 digests for `person_registry.jsonl.gz`, `evidence_blocks.jsonl.gz`, `pattern_vertices.jsonl.gz`, `person_pattern_incidences.jsonl.gz`, `pattern_edges.jsonl.gz`, and any `profiles.npz` and `projections.zip` archives.
 - **Check before retiring working files:** Always run `pattern-atlas verify` (for stores) or the study's `audit.py` (for historical archives) on the archived copy before deleting temporary compute directories.
+
+### Local pattern catalog (`atlas-catalog-v3`)
+
+The current [local graph](audits/POPULATION.md) is in `work/archives/atlas-catalog-v3/`. The eight files in `store/` total 675,527,717 bytes. The complete release also includes `population.json`, `seal.json` and the separate three-file `benchmark/` directory. Its 13 files total 675,712,820 bytes. The durable copy has the same layout under `genetic-pattern-atlas/catalog-v3/primary/` in the compute archive. Restore the entire directory to a fresh location and verify against the [six outer pins](audits/population.json) and the seven file entries in the store manifest.
+
+The SHA-256 of `store/manifest.json` is `7cec8bea271176793488efa9dfb39d8e43d7aad95f869697644735a158b71b3c`. The catalog uses the Tàrrega-inclusive bundle and original `catalog_v2` review and family rules. The benchmark uses its own original bundle. Both require the exact parents, release and toolkit. The builder verifies the marker, panel, roster, merge and parent digests and reconstructs each roster and split. All workers operate on the same read-only inputs.
+
+**Historical input warning.** Older archives can have correct file checksums while identical rounded templates retrieve the wrong columns. Use the [recovery procedure](audits/POPULATION_INPUTS.md) built into `builders.populate` to read the pinned historical inputs. Standard numerical loading in package 0.2.0 checks marker digests and stops on disagreement. Fresh fits use complete profile keys. For byte replays of earlier catalogs, use their original code revisions, before these serialization changes. The last pre-population revision is `5232b65`.
+
+#### Reproduce the local graph and family check
+
+Use the [pinned compute packages](#numerical-environment) on a Linux compute host. The verified builds used Python 3.13.18 and NumPy 2.5.5. Set `REGISTRY` to the Genetic Networks checkout and `ARCHIVE` to a directory containing the original `atlas-catalog-v2/store` and `atlas-autosomes-v1/store`. Both remain read-only. Set `OUT` to a fresh output directory. The builder requires a new directory for each run.
+
+```sh
+set -eu
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+COLLECTION=5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b
+RELEASE="$REGISTRY/releases/$COLLECTION"
+PANEL=$(python3 -B "$REGISTRY/genotype_bundle.py" "$RELEASE" \
+  --bundle-id 8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33)
+BENCH_PANEL=$(python3 -B "$REGISTRY/genotype_bundle.py" "$RELEASE" \
+  --bundle-id c8691e68fa17d422c22fa9d8fb837d7513ba1277d013c2606e8c0263f2624d76)
+nice -n 15 python3 -B -W error -m pattern_atlas.builders.populate \
+  --mode catalog --release-dir "$RELEASE" --panel-dir "$PANEL" \
+  --parent "$ARCHIVE/atlas-catalog-v2/store" --out-dir "$OUT" --workers 4
+nice -n 15 python3 -B -W error -m pattern_atlas.builders.populate \
+  --mode benchmark --release-dir "$RELEASE" --panel-dir "$BENCH_PANEL" \
+  --parent "$ARCHIVE/atlas-autosomes-v1/store" --out-dir "$OUT/benchmark" --workers 3
+nice -n 15 python3 -BS -m pattern_atlas.cli verify "$OUT/store" --json
+nice -n 15 python3 -B -W error -m audits.population \
+  --parent "$ARCHIVE/atlas-catalog-v2/store" --catalog "$OUT" \
+  --benchmark "$OUT/benchmark" > "$OUT.audit.json"
+cmp audits/population.json "$OUT.audit.json"
+```
+
+Repeat in a second fresh directory with three catalog workers and two benchmark workers. Compare the complete output directories with `diff -qr`. The two catalog builds took 96 and 108 seconds of wall time with peak resident memory below 7 GiB per main process. Both comparison runs and a subsequent replay with the additional marker checks gave identical files. The audit reads the original catalog, compares its graph and profiles, recounts support from the compact observations and verifies the held-out nominations and outcomes. Per-chromosome coverage, counts of exclusions by reason, software versions, input pins and the full selection digests remain in the release.
+
+#### Optional check of earlier window selection
+
+For the [coordinate check](audits/window_coverage.json), use the same `PANEL`, `ARCHIVE` and `OUT`. Set `STUDIES` to the public `medieval_jewish_diaspora` directory in the Jewish Genetics repository. The command checks both region tables and reads only marker positions, window definitions and saved profile column indices. It counts overlaps using the first template in each window in file order.
+
+```sh
+python3 -B -W error -m audits.window_coverage \
+  --parent "$ARCHIVE/atlas-catalog-v2/store" --catalog "$OUT/store" \
+  --markers "$PANEL/markers.snp" \
+  --pockets "$STUDIES/10_afro_med_ancient_origins/outputs/exp1_pockets_founder_archaic.tsv" \
+  --windows "$STUDIES/11_east_eurasian_affinities/outputs/windows.tsv" > "$OUT.windows.json"
+cmp audits/window_coverage.json "$OUT.windows.json"
+```
 
 ### Verified autosomal store (`atlas-autosomes-v1`)
 
@@ -147,7 +196,7 @@ Choose the verification level matching what you need to establish. Run commands 
 |---|---|---|
 | `python3 -B verify.py` | All 16 historical study manifests, compact tables, archive indexes, and selected totals reconcile. | Python 3.10+, standard library only |
 | `python3 -B -W error -m unittest discover -s tests` | Core, CLI, standard-library isolation, default screening, numerical models and archive handling | Python 3.10+, Git, compute extra for all tests |
-| `pattern-atlas verify <store_dir>` | File digests, record table counts, split boundaries and graph invariants. Profile arrays remain unloaded. | Python 3.10+, standard library only |
+| `pattern-atlas verify <store_dir>` | File digests, record table counts, split boundaries, graph invariants and all local projection scores when present. Profile arrays remain unloaded. | Python 3.10+, standard library only |
 | `python3 -B verify.py --replay <study>` | Full numerical replay of one or all four published baseline studies (`benchmark`, `sparse_anchors`, `calibration`, `tracking`, `all`). | Python 3.10+, NumPy, archived bundle |
 | Study-specific `audit.py` / `results.py` | Full ledger replay for post-snapshot studies archived outside the `933d405` ZIP (table below). | Python 3.10+, NumPy, matching archive |
 

@@ -421,3 +421,40 @@ def load_catalog_release(
         "links": links,
         "reviews": tuple(r for r in REVIEW_ORDER if r in review_set),
     }
+
+
+def toolkit_versions() -> dict[str, str]:
+    """The pinned source version of Genetic Kinship predates its module version attribute."""
+    import adaptive_kinship
+    import genetic_kinship
+    import genetic_network
+    from importlib.metadata import version
+
+    source = Path(genetic_kinship.__file__).with_name("pyproject.toml")
+    if source.is_file():
+        match = re.search(r'^version\s*=\s*"([^"]+)"', source.read_text(), flags=re.MULTILINE)
+        if not match:
+            raise ValueError("Missing Genetic Kinship source version")
+        kinship = match[1]
+    else:
+        kinship = version("genetic-kinship")
+    return {"adaptive_kinship": adaptive_kinship.__version__,
+            "genetic_network": genetic_network.__version__, "genetic_kinship": kinship}
+
+
+def physical_regions(markers_path: Path) -> tuple[dict[int, int], dict[int, int]]:
+    """Identify distinct physical positions and sides of the two masked regions on the atlas grid."""
+    positions, regions = {}, {}
+    with markers_path.open(encoding="utf-8") as handle:
+        for col, line in enumerate(handle):
+            _, c, _, bp, a, b = line.split()
+            if not c.isdigit() or not 1 <= int(c) <= 22 or "".join(sorted((a, b))) not in ("AC", "AT", "CG", "GT"):
+                continue
+            pos = int(bp)
+            if int(c) in (6, 8):
+                lo, hi = (25_000_000, 35_000_000) if int(c) == 6 else (7_000_000, 13_000_000)
+                if lo <= pos <= hi:
+                    continue
+                regions[col] = int(pos > hi)
+            positions[col] = pos
+    return positions, regions

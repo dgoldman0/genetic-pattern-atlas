@@ -16,6 +16,8 @@ from .store import AtlasStore, StoreInvariantError
 def _cmd_verify(args: argparse.Namespace) -> int:
     store = AtlasStore.load(args.store, verify_digests=True, load_profiles=False)
     census = store.validate()
+    if store.projections:
+        census["projection_support"] = store.projections.audit()
     if args.json:
         print(json.dumps(census, indent=2, sort_keys=True))
     else:
@@ -25,6 +27,10 @@ def _cmd_verify(args: argparse.Namespace) -> int:
             f"{census['incidences']} incidences ({census['incidences_supported']} supported), "
             f"{census['edges']} edges ({census['cross_scale_edges']} cross-scale)."
         )
+        if store.projections:
+            counts = census["projection_support"]
+            print(f"Local observations include {counts['supported']} supported and "
+                  f"{counts['unassessed']} unassessed projections.")
     return 0
 
 
@@ -46,6 +52,8 @@ def _cmd_find(args: argparse.Namespace) -> int:
         exclude_alt_map=args.exclude_alt_map,
         strict_standard=args.strict_standard,
     )
+    if args.min_parts is not None:
+        hits = [v for v in hits if len(v.metadata.get("parts", ())) >= args.min_parts]
     if args.limit:
         hits = hits[: args.limit]
     print("vertex_id\tbuilder\tkind\tchrom\tstart_cm\tend_cm\tn_fit\teff_mass\tcompeting_set")
@@ -94,6 +102,29 @@ def _cmd_person(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_observations(args: argparse.Namespace) -> int:
+    store = AtlasStore.load(args.store, load_incidences=False)
+    if not store.projections:
+        raise StoreInvariantError("This store has no local projections")
+    if args.vertex not in store.vertices:
+        raise StoreInvariantError("Unknown vertex")
+    if args.person_id and args.person_id not in store.projections.roles:
+        raise StoreInvariantError("Unknown person")
+    emitted = 0
+    for row in store.projections.observations(args.vertex):
+        if args.role and row["split_role"] != args.role:
+            continue
+        if args.person_id and row["person_id"] != args.person_id:
+            continue
+        if not (args.all or args.person_id or row["match"]):
+            continue
+        print(json.dumps(row, sort_keys=True))
+        emitted += 1
+        if args.limit and emitted >= args.limit:
+            break
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pattern-atlas", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -110,6 +141,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_find.add_argument("--end-cm", type=float)
     p_find.add_argument("--builder")
     p_find.add_argument("--kind")
+    p_find.add_argument("--min-parts", type=int, help="Minimum number of ordered components")
     p_find.add_argument("--min-fit-carriers", type=int)
     p_find.add_argument("--core-tier", choices=("multi_ge3", "pair_2"))
     p_find.add_argument("--max-review-tier", choices=REVIEW_ORDER)
@@ -129,7 +161,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins.add_argument("--no-verify", action="store_true")
     p_ins.set_defaults(func=_cmd_inspect)
 
-    p_per = sub.add_parser("person", help="List pattern incidences for a biological person (master_id)")
+    p_per = sub.add_parser("person", help="List long-core incidences for a biological person (master_id)")
     p_per.add_argument("store", type=Path)
     p_per.add_argument("--person-id", required=True)
     p_per.add_argument("--include-unsupported", action="store_true")
@@ -137,6 +169,14 @@ def build_parser() -> argparse.ArgumentParser:
     p_per.add_argument("--no-verify", action="store_true")
     p_per.set_defaults(func=_cmd_person)
 
+    p_obs = sub.add_parser("observations", help="Read local support and missing data for a pattern")
+    p_obs.add_argument("store", type=Path)
+    p_obs.add_argument("--vertex", required=True)
+    p_obs.add_argument("--person-id", help="Include this person's result even when unsupported")
+    p_obs.add_argument("--role", choices=("catalog", "fit", "reference"))
+    p_obs.add_argument("--all", action="store_true", help="Include nonmatches and abstentions")
+    p_obs.add_argument("--limit", type=int, default=25, help="Maximum rows (0 for all)")
+    p_obs.set_defaults(func=_cmd_observations)
     return parser
 
 

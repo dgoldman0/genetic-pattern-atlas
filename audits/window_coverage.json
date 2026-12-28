@@ -1,0 +1,20 @@
+{
+  "afro_mediterranean": {
+    "corrected": 138,
+    "corrected_only": 7,
+    "original": 135,
+    "original_only": 4,
+    "regions": 20,
+    "same_window_different_grid": 2,
+    "wrong_original_grid": 6
+  },
+  "east_eurasian": {
+    "corrected": 303,
+    "corrected_only": 14,
+    "original": 319,
+    "original_only": 30,
+    "regions": 44,
+    "same_window_different_grid": 0,
+    "wrong_original_grid": 30
+  }
+}

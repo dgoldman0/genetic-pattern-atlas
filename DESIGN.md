@@ -51,6 +51,8 @@ Two architectural choices make cross-scale flanking links informative on sparse 
 
 The [local population design](audits/POPULATION_DESIGN.md) specifies how to search all 22 autosomes for direct relationships among short patterns. It keeps the existing catalog as a fixed input. The search compares candidate extensions among individuals who match the interior pattern. An ordered combination can therefore enter the graph even when its ends rarely occur together in the full population. The analysis also considers pairs of low-frequency alleles independently of the common templates. A joint observation can span both parental copies, so these records keep phase open.
 
+Each selected combination has its own vertex. It points to all its component patterns, including those without a direct pairwise link. Each person's evidence can be read from the underlying observations in the same row across the components. This permits a fresh count of complete matches, partial observations and missing evidence with no need to infer a longer pattern by following a path. The [input audit](audits/POPULATION_INPUTS.md) describes how the builder checks every template against its marker set. The [population report](audits/POPULATION.md) distinguishes catalog recurrence from the separate held-out test.
+
 ## Local patterns vs. cross-chromosome associations
 
 Across chromosomes, a compound local pattern (such as A–X–C vs. A–X–D) can in principle predict a distant pattern Y even when single flanks hide the signal, as explored in the [compound-structure](studies/structures/README.md) and [starting-point](studies/guidance/README.md) simulations. On historical ancient DNA in the [chromosomes 20–22 pilot](studies/atlas/README.md), genome-wide population structure accounted for almost four times more cross-chromosome predictability than raw short-pattern co-occurrence, and ancestry-adjusted permutation controls retained zero cross-chromosome survivors across 45 simple and 60 compound pairs.
@@ -62,15 +64,15 @@ Accordingly, the production autosomal atlas concentrates on **along-chromosome l
 
 ## Canonical `schema: 1` representation
 
-`pattern_atlas` persists five deterministic, content-addressed record tables plus an optional deterministic `profiles.npz` array archive (full specification in [FORMAT.md](FORMAT.md)):
+`pattern_atlas` persists five deterministic, content-addressed record tables with optional allele profiles in `profiles.npz` and local observations in `projections.zip` (full specification in [FORMAT.md](FORMAT.md)):
 
 | Record | Role in the graph |
 |---|---|
 | `PersonRecord` | Binds each biological individual (`master_id`) and atomic nuclear-family unit (`family_unit`) to one global `split_role` (`reference`, `catalog`, `fit`, `discovery`, `evaluation`) and records any `fit_views` that used their genotypes. |
 | `EvidenceBlock` | Immutable coordinate window (`build`, `map_id`, `chrom`, `start_cm`, `end_cm`), marker SHA-256 digest, pinned upstream release/panel identifiers, view name, and split role. |
-| `PatternVertex` | Versioned pattern node (`short_ld`, `ibd_clade`, or future builders) carrying fit provenance (`fit_view`, `evidence_block_ids`), boundary ranges, `competing_set_id`, `copy_resolution`, and `profile_digest`. |
+| `PatternVertex` | Versioned pattern node (`short_ld`, `ibd_clade`, `rare_pair` or `local_combination`) carrying fit provenance (`fit_view`, `evidence_block_ids`), boundary ranges, `competing_set_id`, `copy_resolution`, and `profile_digest`. |
 | `PersonPatternIncidence` | Weighted biological-person observation on a vertex and evidence block, carrying `llr`, `posterior_any`, optional 4-state copy posteriors, marker count, explicit `supported` flag, and `relation_class`. |
-| `PatternEdge` | Typed same-scale (`competing_copy`, `contains`, `left_branch`, `right_branch`) or cross-scale (`contains_scale`, `flank_short_ld_left`, `flank_short_ld_right`, `cross_scale_branch`, `cross_chrom_cooccurrence`) relationship with explicit `competing_alternatives`. |
+| `PatternEdge` | Typed same-scale (`competing_copy`, `contains`, `local_cooccurrence`, `overlaps`, `left_branch`, `right_branch`) or cross-scale (`contains_scale`, `flank_short_ld_left`, `flank_short_ld_right`, `cross_scale_branch`, `cross_chrom_cooccurrence`) relationship with explicit `competing_alternatives`. |
 
 ### Provenance, isolation, and evidence accounting
 
@@ -94,4 +96,4 @@ The store preserves every fitted pattern vertex while held-out evaluation report
 1. **Withheld allele prediction.** Leave-one-1cM-block-out Brier score comparing reference frequencies, single consensus, strongest individual donor (`max_pair_loo`), multi-copy mixture, and the discovery-calibrated interior `short_ld` blend—testing local allele reconstruction directly on held-out genotypes.
 2. **Regional nomination retrieval.** Same-network ranking AUC against LOCO `PC1..PC10`, single consensus, and strongest pairwise donor. Because regional evaluation labels come primarily from broad screening windows (`228/295` baseline candidates and `6/295` half-core measured overlaps across `53` individuals in `atlas-autosomes-v1`), these scores measure retrieval of screened regional nominations; pairwise person screening in Discovery remains the direct tool for person-to-person kinship ranking.
 3. **Cross-scale flanking rescue.** Wins, ties, losses, and stratified AUC changes across sparse and full cores when adding copy-matched gated flanking `short_ld` templates.
-4. **Byte-for-byte reproducibility.** Manifest verification via zero-dependency `pattern-atlas verify` and byte-identical comparison of all seven store files and evaluation tables across repeat builds.
+4. **Byte-for-byte reproducibility.** Manifest verification via zero-dependency `pattern-atlas verify` and byte-identical comparison of all store files and evaluation tables across repeat builds.

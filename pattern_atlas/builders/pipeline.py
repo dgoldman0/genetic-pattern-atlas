@@ -17,10 +17,7 @@ from ..models.haplotype import (
     score_multicopy_cluster,
 )
 from ..models.short_ld import (
-    MAX_REF_FREQ,
     MIN_OBS_WINDOW,
-    MIN_REF_COVER,
-    MIN_REF_FREQ,
     MIN_WINDOW_MARKERS,
     WINDOW_CM,
     evidence_probs,
@@ -29,6 +26,7 @@ from ..models.short_ld import (
     single_draws,
 )
 from ..store import AtlasStore
+from .bindings import profile_key, reference_grid, sequence_key
 
 MIN_CORE_CM = 6.0
 TARGET_CORE_CM = 10.0
@@ -424,13 +422,8 @@ def build_and_evaluate(
             hi = int(np.searchsorted(cm_arr, end, side="left"))
             w_cols = col_arr[lo:hi]
             if len(w_cols) >= MIN_WINDOW_MARKERS:
-                ref_calls = single_draws(unpack_dosage(packed, ref_rows, w_cols))
-                n_ref = (ref_calls >= 0).sum(axis=0)
-                cover = n_ref / max(1, len(ref_rows))
-                p_ref = ((ref_calls == 1).sum(axis=0) + 0.5) / (n_ref + 1.0)
-                elig = (cover >= MIN_REF_COVER) & (p_ref >= MIN_REF_FREQ) & (p_ref <= MAX_REF_FREQ)
-                if int(elig.sum()) >= MIN_WINDOW_MARKERS:
-                    e_cols, e_p = w_cols[elig], p_ref[elig]
+                e_cols, e_p = reference_grid(unpack_dosage(packed, ref_rows, w_cols), w_cols)
+                if len(e_cols) >= MIN_WINDOW_MARKERS:
                     model = fit_local_templates(
                         single_draws(unpack_dosage(packed, cat_rows, e_cols)),
                         e_p,
@@ -455,9 +448,11 @@ def build_and_evaluate(
                         w_vidx, w_vids = [], []
                         for t_i in range(model["k"]):
                             seq_i = model["seq"][t_i]
-                            pd = sha256(np.round(seq_i, 10).astype("<f8").tobytes()).hexdigest()
-                            store.set_profile(pd, {"cols": e_cols, "seq": seq_i, "p_ref": e_p})
-                            vid = content_id("vtx", ["non_ibd_catalog", "short_ld", c, start, end, t_i, pd])
+                            payload = {"cols": e_cols, "seq": seq_i, "p_ref": e_p}
+                            pd = profile_key(payload)
+                            store.set_profile(pd, payload)
+                            vid = content_id("vtx", ["non_ibd_catalog", "short_ld", c, start, end, t_i,
+                                                     sequence_key(seq_i)])
                             sld_meta: dict[str, Any] = {"template_rank": t_i, "k_in_window": model["k"]}
                             if is_catalog:
                                 sld_meta["max_review_tier"] = catalog_max_rev
@@ -596,9 +591,11 @@ def build_and_evaluate(
         core_col_to_idx = {int(col): i for i, col in enumerate(e_cols.tolist())}
 
         for copy_i, cp in enumerate(cluster.copies):
-            pd = sha256(np.round(cp.p2_h1, 10).astype("<f8").tobytes()).hexdigest()
-            store.set_profile(pd, {"cols": e_cols, "p2_h1": cp.p2_h1, "p2_h0": cp.p2_h0, "mu": mu})
-            cvid = content_id("vtx", ["ibd_clusters", "ibd_clade", c, s_cm, e_cm, core_idx, copy_i, pd])
+            payload = {"cols": e_cols, "p2_h1": cp.p2_h1, "p2_h0": cp.p2_h0, "mu": mu}
+            pd = profile_key(payload)
+            store.set_profile(pd, payload)
+            cvid = content_id("vtx", ["ibd_clusters", "ibd_clade", c, s_cm, e_cm, core_idx, copy_i,
+                                      sequence_key(cp.p2_h1)])
             v_meta = {
                 "core_index": core_idx,
                 "copy_index": copy_i,
