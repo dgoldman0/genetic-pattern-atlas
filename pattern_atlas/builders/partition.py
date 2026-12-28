@@ -7,7 +7,11 @@ from pathlib import Path
 from typing import Any, Iterable
 import unicodedata
 
-from ..adapters.discovery import load_screened_release
+from ..adapters.discovery import (
+    CATALOG_REVIEW_PRESETS,
+    load_catalog_release,
+    load_screened_release,
+)
 
 SEED_REP = "96001"
 SEED_NONIBD = "96002"
@@ -91,10 +95,10 @@ def build_partition(
             "row": int(row_idx),
             "genetic_id": gid,
             "master_id": str(roster[row_idx]["master_id"]),
-            "site": _normalize_site(rec["site"]),
+            "site": _normalize_site(str(rec.get("site") or f"network:{net}")),
             "net_idx": int(net_to_idx[net]),
-            "assay": _assay_code(rec["assay"]),
-            "millennium": int(float(rec["mean_ce"]) // 1000),
+            "assay": _assay_code(str(rec.get("assay") or "")),
+            "millennium": int(float(rec.get("mean_ce", 0.0)) // 1000),
             "full_comp": str(full_comp.get(gid, gid)),
             "close_unit": str(close_unit.get(gid, gid)),
         }
@@ -181,6 +185,181 @@ def build_partition(
         "ibd_discovery": ibd_counts["discovery"],
         "ibd_evaluation": ibd_counts["evaluation"],
         "intervals": len(intervals),
+        "n_chroms": len(target_chroms),
+    }
+    return plan, census
+
+
+def build_catalog_partition(
+    release_dir: Path,
+    roster_path: Path,
+    chroms: Iterable[int],
+    markers_path: Path | None = None,
+    expected_collection: str | None = None,
+    review_policy: str = "catalog",
+    include_unassessed: bool = True,
+    include_alternate_maps: bool = True,
+    include_jewish_exploratory: bool = True,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Partition screened individuals into 3 fit-only descriptive roles (reference, catalog, fit)."""
+    if review_policy not in CATALOG_REVIEW_PRESETS:
+        raise ValueError(f"Unknown review_policy {review_policy!r}; expected one of {sorted(CATALOG_REVIEW_PRESETS)}")
+    reviews = CATALOG_REVIEW_PRESETS[review_policy]
+    target_chroms = tuple(sorted(int(c) for c in chroms))
+    target_set = set(target_chroms)
+    rel = load_catalog_release(
+        release_dir=release_dir,
+        roster_path=roster_path,
+        markers_path=markers_path,
+        expected_collection=expected_collection,
+        reviews=reviews,
+        include_unassessed=include_unassessed,
+        include_alternate_maps=include_alternate_maps,
+        include_jewish_exploratory=include_jewish_exploratory,
+    )
+
+    panel = rel["panel"]
+    people = panel.people
+    roster = rel["roster"]
+    index = rel["index"]
+    review_by_gid = rel["review_by_gid"]
+
+    all_edges = list(rel["links"])
+    all_edges.extend((r["a"], r["b"]) for r in rel["relationships"])
+    full_comp = _connected_components(all_edges)
+
+    close_edges = [
+        (r["a"], r["b"])
+        for r in rel["relationships"]
+        if r["relationship"] in ("parent_child", "full_sibling")
+    ]
+    close_unit = _connected_components(close_edges)
+
+    nets = sorted({n for u in index for n in people[u]["source_networks"]})
+    net_to_idx = {n: i for i, n in enumerate(nets)}
+
+    person_meta: dict[str, dict[str, Any]] = {}
+    person_review: dict[int, str] = {}
+    for gid, row_idx in sorted(index.items(), key=lambda kv: kv[1]):
+        rec = people[gid]
+        net = min(rec["source_networks"])
+        r_cls = review_by_gid[gid]
+        person_review[int(row_idx)] = r_cls
+        person_meta[gid] = {
+            "row": int(row_idx),
+            "genetic_id": gid,
+            "master_id": str(roster[row_idx]["master_id"]),
+            "site": _normalize_site(str(rec.get("site") or f"network:{net}")),
+            "net_idx": int(net_to_idx[net]),
+            "assay": _assay_code(str(rec.get("assay") or "")),
+            "millennium": int(float(rec.get("mean_ce", 0.0)) // 1000),
+            "full_comp": str(full_comp.get(gid, gid)),
+            "close_unit": str(close_unit.get(gid, gid)),
+        }
+
+    paired_intervals: list[tuple[list[Any], dict[str, Any]]] = []
+    ibd_people: set[str] = set()
+    ibd_comps: set[str] = set()
+    layer_map_target: Counter[str] = Counter()
+    for rec in rel["catalog_intervals"]:
+        c = int(rec["chrom"])
+        if c not in target_set:
+            continue
+        a, b = rec["a"], rec["b"]
+        ra, rb = person_meta[a]["row"], person_meta[b]["row"]
+        iv_core = [min(ra, rb), max(ra, rb), c, round(float(rec["start_cm"]), 6), round(float(rec["end_cm"]), 6)]
+        iv_meta = {
+            "source_layer": rec["source_layer"],
+            "source_map": rec["source_map"],
+            "pair_status": rec["pair_status"],
+            "support": rec["support"],
+            "orig_start_bp": rec["orig_start_bp"],
+            "orig_end_bp": rec["orig_end_bp"],
+            "target_marker_digest": rec["target_marker_digest"],
+        }
+        paired_intervals.append((iv_core, iv_meta))
+        ibd_people.add(a)
+        ibd_people.add(b)
+        ibd_comps.add(person_meta[a]["full_comp"])
+        ibd_comps.add(person_meta[b]["full_comp"])
+        layer_map_target[f"{rec['source_layer']}:{rec['source_map']}"] += 1
+
+    paired_intervals.sort(key=lambda item: (item[0], item[1]["source_layer"], item[1]["source_map"], item[1]["support"]))
+    intervals = [item[0] for item in paired_intervals]
+    interval_meta = [item[1] for item in paired_intervals]
+
+    all_sites = sorted({m["site"] for m in person_meta.values()})
+    site_to_id = {s: i for i, s in enumerate(all_sites)}
+
+    comp_members: dict[str, list[str]] = defaultdict(list)
+    for gid in sorted(person_meta):
+        comp_members[person_meta[gid]["full_comp"]].append(gid)
+
+    assigned: dict[str, str] = {}
+    excluded_peers = 0
+
+    for comp_id, members in sorted(comp_members.items()):
+        if comp_id in ibd_comps:
+            for gid in members:
+                assigned[gid] = "fit"
+            continue
+        slot = int(_hkey(SEED_NONIBD, comp_id), 16) % 100
+        if slot < 20:
+            for gid in members:
+                assigned[gid] = "reference"
+        else:
+            rep = min(members, key=lambda u: _hkey(SEED_REP, u))
+            assigned[rep] = "catalog"
+            excluded_peers += len(members) - 1
+
+    roles: dict[str, list[list[Any]]] = {r: [] for r in ("reference", "catalog", "fit", "discovery", "evaluation")}
+    ibd_counts: Counter[str] = Counter()
+    for gid, role in sorted(assigned.items()):
+        m = person_meta[gid]
+        in_ibd = int(gid in ibd_people)
+        if in_ibd:
+            ibd_counts[role] += 1
+        roles[role].append([
+            m["row"], site_to_id[m["site"]], m["net_idx"], m["assay"],
+            m["millennium"], m["master_id"], m["genetic_id"], in_ibd, m["close_unit"],
+        ])
+
+    plan = {
+        "mode": "catalog",
+        "collection": rel["collection"],
+        "release": rel["release"],
+        "chroms": list(target_chroms),
+        "nets": nets,
+        "roles": roles,
+        "intervals": intervals,
+        "interval_meta": interval_meta,
+        "person_review": person_review,
+        "policy": {
+            "review_policy": review_policy,
+            "reviews": list(rel["reviews"]),
+            "include_unassessed": bool(include_unassessed),
+            "include_alternate_maps": bool(include_alternate_maps),
+            "include_jewish_exploratory": bool(include_jewish_exploratory),
+        },
+    }
+    census = {
+        "mode": "catalog",
+        "review_policy": review_policy,
+        "reviews": list(rel["reviews"]),
+        "eligible": len(person_meta),
+        "eligible_by_review": rel["review_counts"],
+        "assigned": len(assigned),
+        "catalog_excluded_peers": excluded_peers,
+        "reference": len(roles["reference"]),
+        "catalog": len(roles["catalog"]),
+        "fit": len(roles["fit"]),
+        "discovery": 0,
+        "evaluation": 0,
+        "ibd_fit": ibd_counts["fit"],
+        "intervals": len(intervals),
+        "intervals_by_layer_map": dict(sorted(layer_map_target.items())),
+        "dropped_empty_bp_projections": rel["dropped_empty_bp_projections"],
+        "skipped_duplicate_exploratory": rel["skipped_duplicate_exploratory"],
         "n_chroms": len(target_chroms),
     }
     return plan, census

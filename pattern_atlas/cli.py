@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 import sys
 
+from .format import REVIEW_ORDER
 from .store import AtlasStore, StoreInvariantError
 
 
@@ -37,6 +38,13 @@ def _cmd_find(args: argparse.Namespace) -> int:
         end_cm=args.end_cm,
         builder=args.builder,
         kind=args.kind,
+        min_fit_carriers=args.min_fit_carriers,
+        core_tier=args.core_tier,
+        max_review_tier=args.max_review_tier,
+        source_map=args.source_map,
+        exclude_exploratory=args.exclude_exploratory,
+        exclude_alt_map=args.exclude_alt_map,
+        strict_standard=args.strict_standard,
     )
     if args.limit:
         hits = hits[: args.limit]
@@ -61,6 +69,7 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
     edges = store.vertex_edges(args.vertex, relation=args.relation)
     payload = {
         "vertex": v.to_dict(),
+        "evidence_blocks": [store.blocks[bid].to_dict() for bid in v.evidence_block_ids if bid in store.blocks],
         "competing_vertices": [c.vertex_id for c in comp],
         "edges": [e.to_dict() for e in edges[: args.limit]],
         "total_edges": len(edges),
@@ -101,6 +110,13 @@ def build_parser() -> argparse.ArgumentParser:
     p_find.add_argument("--end-cm", type=float)
     p_find.add_argument("--builder")
     p_find.add_argument("--kind")
+    p_find.add_argument("--min-fit-carriers", type=int)
+    p_find.add_argument("--core-tier", choices=("multi_ge3", "pair_2"))
+    p_find.add_argument("--max-review-tier", choices=REVIEW_ORDER)
+    p_find.add_argument("--source-map")
+    p_find.add_argument("--exclude-exploratory", action="store_true")
+    p_find.add_argument("--exclude-alt-map", action="store_true")
+    p_find.add_argument("--strict-standard", action="store_true", help="Filter to >=3 contributors, max review pass, standard map, non-exploratory")
     p_find.add_argument("--limit", type=int, default=50)
     p_find.add_argument("--no-verify", action="store_true")
     p_find.set_defaults(func=_cmd_find)

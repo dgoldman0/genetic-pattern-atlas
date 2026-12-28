@@ -1,8 +1,12 @@
 """Read-only boundary between the pattern builders and the three Discovery packages."""
 from __future__ import annotations
 
+from collections import Counter, defaultdict
+from hashlib import sha256
+import json
+import math
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 import numpy as np
 from adaptive_kinship import baselines
@@ -10,7 +14,11 @@ from adaptive_kinship.packed import load_packed_panel, load_tv_map, unpack_dosag
 from adaptive_kinship.panels import digest as file_sha256, read as read_tsv
 from genetic_kinship.reconstruction import FrequencyModel, haplotype, prepare
 from genetic_kinship.reference import reference_counts
-from genetic_network.intervals import IntervalRelease
+from genetic_network.intervals import IntervalRelease, MarkerAxis, Measurement, review_class
+from genetic_network.model import Link, Span
+from genetic_network.reconsider import pair as canonical_pair
+
+from ..format import REVIEW_ORDER, REVIEW_RANK
 
 
 def estimate_reference_frequencies(
@@ -27,6 +35,21 @@ def estimate_reference_frequencies(
 
 
 MARKER_MAP = "grch37_1240k_std"
+
+CATALOG_REVIEW_PRESETS: dict[str, tuple[str, ...]] = {
+    "strict": ("none",),
+    "clean_pass": ("none", "pass"),
+    "clean": ("none", "pass", "lineage_unknown", "damage_unknown"),
+    "catalog": REVIEW_ORDER,
+}
+
+
+def classify_review(review: str) -> str:
+    """Classify a source review string, exposing exact zero-warning PROVISIONAL_PASS separately."""
+    cls = review_class(review)
+    if cls == "other" and review == "PROVISIONAL_PASS":
+        return "provisional_pass"
+    return cls
 
 
 def read_intervals(release_dir: Path, expected_collection: str | None) -> IntervalRelease:
@@ -62,4 +85,273 @@ def load_screened_release(
         "relationships": source.relationships,
         "regional_records": list(source.regional(index, map_id=MARKER_MAP)),
         "links": [(link.a, link.b) for link in source.panel.links],
+    }
+
+
+def load_marker_axes(
+    markers_path: Path,
+    map_id: str = MARKER_MAP,
+    build: str = "GRCh37",
+) -> dict[int, tuple[MarkerAxis, np.ndarray, np.ndarray]]:
+    """Build per-chromosome physical-bp MarkerAxis aligned with transversion panel exclusions."""
+    by_chrom: dict[int, list[tuple[int, float, int]]] = defaultdict(list)
+    with Path(markers_path).open(encoding="utf-8") as f:
+        for col, line in enumerate(f):
+            _, c, g, bp, a, b = line.split()
+            if not c.isdigit() or not 1 <= int(c) <= 22:
+                continue
+            chrom, pos = int(c), int(bp)
+            if (chrom == 6 and 25_000_000 <= pos <= 35_000_000 or
+                    chrom == 8 and 7_000_000 <= pos <= 13_000_000):
+                continue
+            if "".join(sorted((a, b))) not in ("AC", "AT", "CG", "GT"):
+                continue
+            cm = float(g) * 100.0
+            if not math.isfinite(cm) or pos < 1:
+                raise ValueError("Invalid marker coordinate")
+            by_chrom[chrom].append((pos, cm, col))
+    axes: dict[int, tuple[MarkerAxis, np.ndarray, np.ndarray]] = {}
+    for chrom, items in by_chrom.items():
+        items.sort()
+        axis = MarkerAxis(build, map_id, chrom, tuple(pos for pos, _, _ in items))
+        cm_arr = np.array([cm for _, cm, _ in items], dtype=np.float64)
+        col_arr = np.array([col for _, _, col in items], dtype=np.int64)
+        axes[chrom] = (axis, cm_arr, col_arr)
+    return axes
+
+
+def project_measurement_bp(
+    measurement: Measurement,
+    axes: dict[int, tuple[MarkerAxis, np.ndarray, np.ndarray]],
+) -> tuple[float, float, int, str] | None:
+    """Project an alternate-map Measurement onto target-map cM via inclusive GRCh37 bp bounds."""
+    chrom = int(measurement.link.span.chrom)
+    if chrom not in axes:
+        return None
+    axis, cm_arr, col_arr = axes[chrom]
+    sl = axis.within(measurement)
+    n_markers = sl.stop - sl.start
+    if n_markers < 2:
+        return None
+    sub_cm = cm_arr[sl]
+    s_cm = round(float(sub_cm.min()), 6)
+    e_cm = round(float(sub_cm.max()), 6)
+    if e_cm <= s_cm:
+        return None
+    digest = sha256(col_arr[sl].astype("<i8").tobytes()).hexdigest()
+    return s_cm, e_cm, int(n_markers), digest
+
+
+def _iter_jewish_exploratory(
+    source: IntervalRelease,
+    eligible_index: dict[str, int],
+    existing_keys: set[tuple[tuple[str, str], int, int, int]],
+) -> tuple[list[Measurement], int]:
+    """Read checksum-verified alternatives/jewish-exploratory.jsonl without duplicating measured links."""
+    raw = source.registry.read_file("alternatives/jewish-exploratory.jsonl")
+    lines = raw.splitlines()
+    if not lines:
+        return [], 0
+    header = json.loads(lines[0])
+    if header.get("kind") != "panel" or header.get("build") != source.panel.build:
+        raise ValueError("Unexpected jewish-exploratory panel header")
+
+    holds = source.registry.layer.holds
+    valid_people = source.registry.layer.people.intersection(eligible_index)
+    out: list[Measurement] = []
+    skipped_dup = 0
+    seen_local: set[tuple[tuple[str, str], int, int, int]] = set()
+    for line in lines[1:]:
+        if not line:
+            continue
+        row = json.loads(line)
+        if row.get("kind") != "link":
+            continue
+        a, b = str(row["a"]), str(row["b"])
+        if a not in valid_people or b not in valid_people:
+            continue
+        key_pair = canonical_pair(a, b)
+        if key_pair in holds:
+            continue
+        span = Span.parse(row["span"])
+        seg_key = (key_pair, int(span.chrom), int(span.start_bp), int(span.end_bp))
+        if seg_key in existing_keys or seg_key in seen_local:
+            skipped_dup += 1
+            continue
+        seen_local.add(seg_key)
+        link = Link(a=a, b=b, ref=f"jewish_exploratory:{row['ref']}", span=span)
+        out.append(Measurement(
+            link=link,
+            network="jewish_exploratory",
+            map_id="grch37_jewish_imputed",
+            build=source.panel.build,
+            status="exploratory",
+            tier=None,
+            has_regional_screen=False,
+        ))
+    return out, skipped_dup
+
+
+def load_catalog_release(
+    release_dir: Path,
+    roster_path: Path,
+    markers_path: Path | None = None,
+    expected_collection: str | None = None,
+    reviews: Iterable[str] = CATALOG_REVIEW_PRESETS["catalog"],
+    include_unassessed: bool = True,
+    include_alternate_maps: bool = True,
+    include_jewish_exploratory: bool = True,
+) -> dict[str, Any]:
+    """Load screened descriptive-catalog people and provenance-tagged multi-map intervals."""
+    review_set = frozenset(reviews)
+    unknown = review_set - set(REVIEW_ORDER)
+    if unknown:
+        raise ValueError(f"Unknown review classes: {sorted(unknown)}")
+    if not review_set:
+        raise ValueError("At least one review class must be enabled")
+
+    source = read_intervals(release_dir, expected_collection)
+    roster = read_tsv(roster_path)
+    native_reviews = tuple(r for r in REVIEW_ORDER if r != "provisional_pass" and r in review_set)
+    screen_reviews = native_reviews if native_reviews else ("none",)
+    index, selection = source.screen(roster, reviews=screen_reviews)
+    if not native_reviews:
+        index = {}
+    if "provisional_pass" in review_set:
+        for i in selection.indices:
+            row = roster[i]
+            gid = row["genetic_id"]
+            if row["role"] == "PRIMARY" and source.panel.people[gid]["review"] == "PROVISIONAL_PASS":
+                index[gid] = i
+
+    review_by_gid = {gid: classify_review(source.panel.people[gid]["review"]) for gid in index}
+    review_counts = Counter(review_by_gid.values())
+
+    axes = None
+    if include_alternate_maps or include_jewish_exploratory:
+        if markers_path is None:
+            raise ValueError("markers_path is required when alternate maps or jewish_exploratory are enabled")
+        axes = load_marker_axes(markers_path, map_id=MARKER_MAP, build=source.panel.build)
+
+    catalog_intervals: list[dict[str, Any]] = []
+    counts_by_layer_map: Counter[str] = Counter()
+    dropped_empty_bp = 0
+    skipped_dup_exploratory = 0
+    extra_links: list[tuple[str, str]] = []
+
+    # 1. Standard-map regional candidates
+    for rec in source.regional(index, map_id=MARKER_MAP):
+        a, b = rec["a"], rec["b"]
+        p_status = str(rec.get("pair_status", "unassessed"))
+        for iv in rec["intervals"]:
+            catalog_intervals.append({
+                "a": a,
+                "b": b,
+                "chrom": int(iv["chrom"]),
+                "start_cm": round(float(iv["start_cm"]), 6),
+                "end_cm": round(float(iv["end_cm"]), 6),
+                "source_layer": "regional_candidate",
+                "source_map": MARKER_MAP,
+                "pair_status": p_status,
+                "support": str(iv["support"]),
+                "orig_start_bp": None,
+                "orig_end_bp": None,
+                "target_marker_digest": None,
+            })
+            counts_by_layer_map[f"regional_candidate:{MARKER_MAP}"] += 1
+
+    # 2. Additional measured links (same-map + physical-bp projected alternate maps)
+    existing_jewish_keys: set[tuple[tuple[str, str], int, int, int]] = set()
+    for m in source.measured(index, additional_only=True):
+        if m.map_id == "grch37_jewish_imputed":
+            sp = m.link.span
+            existing_jewish_keys.add((canonical_pair(m.link.a, m.link.b), int(sp.chrom), int(sp.start_bp), int(sp.end_bp)))
+        if not include_unassessed and m.status != "retained":
+            continue
+        if m.map_id == MARKER_MAP:
+            sp = m.span_on(MARKER_MAP)
+            catalog_intervals.append({
+                "a": m.link.a,
+                "b": m.link.b,
+                "chrom": int(sp.chrom),
+                "start_cm": round(float(sp.start_cm), 6),
+                "end_cm": round(float(sp.end_cm), 6),
+                "source_layer": "measured_same_map",
+                "source_map": MARKER_MAP,
+                "pair_status": m.status,
+                "support": "measured_link",
+                "orig_start_bp": int(sp.start_bp),
+                "orig_end_bp": int(sp.end_bp),
+                "target_marker_digest": None,
+            })
+            counts_by_layer_map[f"measured_same_map:{MARKER_MAP}"] += 1
+        elif include_alternate_maps:
+            assert axes is not None
+            proj = project_measurement_bp(m, axes)
+            if proj is None:
+                dropped_empty_bp += 1
+                continue
+            s_cm, e_cm, _, t_dig = proj
+            sp = m.link.span
+            catalog_intervals.append({
+                "a": m.link.a,
+                "b": m.link.b,
+                "chrom": int(sp.chrom),
+                "start_cm": s_cm,
+                "end_cm": e_cm,
+                "source_layer": "measured_alt_map_bp",
+                "source_map": m.map_id,
+                "pair_status": m.status,
+                "support": "measured_link",
+                "orig_start_bp": int(sp.start_bp),
+                "orig_end_bp": int(sp.end_bp),
+                "target_marker_digest": t_dig,
+            })
+            counts_by_layer_map[f"measured_alt_map_bp:{m.map_id}"] += 1
+
+    # 3. Optional checksum-verified 8 cM exploratory Jewish network
+    if include_jewish_exploratory:
+        assert axes is not None
+        exp_meas, skipped_dup_exploratory = _iter_jewish_exploratory(source, index, existing_jewish_keys)
+        for m in exp_meas:
+            proj = project_measurement_bp(m, axes)
+            if proj is None:
+                dropped_empty_bp += 1
+                continue
+            s_cm, e_cm, _, t_dig = proj
+            sp = m.link.span
+            extra_links.append((m.link.a, m.link.b))
+            catalog_intervals.append({
+                "a": m.link.a,
+                "b": m.link.b,
+                "chrom": int(sp.chrom),
+                "start_cm": s_cm,
+                "end_cm": e_cm,
+                "source_layer": "jewish_exploratory_bp",
+                "source_map": m.map_id,
+                "pair_status": "exploratory",
+                "support": "exploratory_8cm",
+                "orig_start_bp": int(sp.start_bp),
+                "orig_end_bp": int(sp.end_bp),
+                "target_marker_digest": t_dig,
+            })
+            counts_by_layer_map[f"jewish_exploratory_bp:{m.map_id}"] += 1
+
+    links = [(link.a, link.b) for link in source.panel.links]
+    links.extend(extra_links)
+    return {
+        "collection": source.registry.collection,
+        "release": source.registry.release,
+        "panel": source.panel,
+        "roster": roster,
+        "index": index,
+        "review_by_gid": review_by_gid,
+        "review_counts": dict(sorted(review_counts.items())),
+        "relationships": source.relationships,
+        "catalog_intervals": catalog_intervals,
+        "counts_by_layer_map": dict(sorted(counts_by_layer_map.items())),
+        "dropped_empty_bp_projections": dropped_empty_bp,
+        "skipped_duplicate_exploratory": skipped_dup_exploratory,
+        "links": links,
+        "reviews": tuple(r for r in REVIEW_ORDER if r in review_set),
     }

@@ -78,7 +78,12 @@ def _kmeans_init(emb: np.ndarray, k: int) -> np.ndarray:
     return labels
 
 
-def fit_local_templates(data: np.ndarray, p: np.ndarray) -> dict[str, Any] | None:
+def fit_local_templates(
+    data: np.ndarray,
+    p: np.ndarray,
+    *,
+    init_method: str = "gram",
+) -> dict[str, Any] | None:
     """Fit K in {1..4} multi-marker local haplotypes + background via integrated-evidence EM."""
     n_obs = (data >= 0).sum(axis=1)
     valid = n_obs >= MIN_OBS_WINDOW
@@ -93,14 +98,33 @@ def fit_local_templates(data: np.ndarray, p: np.ndarray) -> dict[str, Any] | Non
 
     v_idx = np.flatnonzero(valid)
     g_std = (ones[v_idx] - (zeros[v_idx] + ones[v_idx]) * bg[None, :]) / np.sqrt(bg * (1.0 - bg))[None, :]
-    kernel = g_std @ g_std.T
-    np.fill_diagonal(kernel, 0.0)
-    degree = kernel.sum(axis=1)
-    centered = kernel - kernel.mean(axis=1, keepdims=True)
-    centered -= centered.mean(axis=0, keepdims=True)
-    _, eigvecs = np.linalg.eigh(centered)
-    top_d = min(4, eigvecs.shape[1])
-    emb = eigvecs[:, -top_d:][:, ::-1]
+    if init_method == "gram":
+        kernel = g_std @ g_std.T
+        np.fill_diagonal(kernel, 0.0)
+        degree = kernel.sum(axis=1)
+        centered = kernel - kernel.mean(axis=1, keepdims=True)
+        centered -= centered.mean(axis=0, keepdims=True)
+        _, eigvecs = np.linalg.eigh(centered)
+        top_d = min(4, eigvecs.shape[1])
+        emb = eigvecs[:, -top_d:][:, ::-1]
+    elif init_method == "svd":
+        # Linear-time O(N M^2) embedding for large non-IBD catalogs (M << N).
+        col_sums = g_std.sum(axis=0)
+        diag = (g_std ** 2).sum(axis=1)
+        degree = g_std @ col_sums - diag
+        x = g_std - g_std.mean(axis=0, keepdims=True)
+        xtx = x.T @ x
+        _, eigvecs_m = np.linalg.eigh(xtx)
+        top_d = min(4, eigvecs_m.shape[1])
+        v_top = eigvecs_m[:, -top_d:][:, ::-1]
+        emb = x @ v_top
+        for j in range(top_d):
+            col = emb[:, j]
+            pivot = int(np.argmax(np.abs(col)))
+            if col[pivot] < 0.0:
+                emb[:, j] = -col
+    else:
+        raise ValueError(f"Unknown init_method {init_method!r}; expected 'gram' or 'svd'")
 
     best_obj = MIN_BIC_GAIN
     best_model: dict[str, Any] | None = None

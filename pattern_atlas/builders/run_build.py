@@ -13,10 +13,10 @@ from typing import Any
 
 import numpy as np
 
-from ..adapters.discovery import load_packed_panel
+from ..adapters.discovery import CATALOG_REVIEW_PRESETS, load_packed_panel
 from ..models.baselines import fit_loco_pca_suite, project_pca_ridge
 from ..store import AtlasStore
-from .partition import build_partition
+from .partition import build_catalog_partition, build_partition
 from .pipeline import build_and_evaluate
 
 
@@ -47,43 +47,80 @@ def run_build(
     expected_collection: str | None = None,
     include_evaluation: bool = False,
     n_pcs: int = 10,
+    mode: str = "benchmark",
+    review_policy: str = "catalog",
+    include_unassessed: bool = True,
+    include_alternate_maps: bool = True,
+    include_jewish_exploratory: bool = True,
+    include_pair_cores: bool = True,
 ) -> dict[str, Any]:
+    if mode not in ("benchmark", "catalog"):
+        raise ValueError(f"Unknown build mode {mode!r}; expected 'benchmark' or 'catalog'")
+    if mode == "catalog" and include_evaluation:
+        raise ValueError("Descriptive catalog mode cannot run held-out evaluation; use --mode benchmark")
+
     t0 = time.perf_counter()
-    plan, part_census = build_partition(
-        release_dir=release_dir,
-        roster_path=panel_dir / "panel.tsv",
-        chroms=chroms,
-        expected_collection=expected_collection,
-    )
+    if mode == "catalog":
+        plan, part_census = build_catalog_partition(
+            release_dir=release_dir,
+            roster_path=panel_dir / "panel.tsv",
+            chroms=chroms,
+            markers_path=panel_dir / "markers.snp",
+            expected_collection=expected_collection,
+            review_policy=review_policy,
+            include_unassessed=include_unassessed,
+            include_alternate_maps=include_alternate_maps,
+            include_jewish_exploratory=include_jewish_exploratory,
+        )
+    else:
+        plan, part_census = build_partition(
+            release_dir=release_dir,
+            roster_path=panel_dir / "panel.tsv",
+            chroms=chroms,
+            expected_collection=expected_collection,
+        )
     t_part = time.perf_counter()
 
     packed, _, tv_map = load_packed_panel(panel_dir)
     t_panel = time.perf_counter()
 
-    ref_rows = np.array([e[0] for e in plan["roles"]["reference"]], dtype=np.int64)
-    loco_models = fit_loco_pca_suite(packed, tv_map, ref_rows, target_chroms=chroms, n_components=n_pcs)
-
-    active_roles = ("fit", "discovery", "evaluation") if include_evaluation else ("fit", "discovery")
     pca_by_chrom: dict[int, dict[str, dict[str, np.ndarray]]] = {}
-    for c in chroms:
-        model_c = loco_models[c]
-        pca_by_chrom[c] = {}
-        for role in active_roles:
-            rows_r = np.array([e[0] for e in plan["roles"][role]], dtype=np.int64)
-            pcs, cov = project_pca_ridge(packed, rows_r, model_c)
-            pca_by_chrom[c][role] = {"pcs": pcs, "coverage": cov}
+    if mode == "benchmark":
+        ref_rows = np.array([e[0] for e in plan["roles"]["reference"]], dtype=np.int64)
+        loco_models = fit_loco_pca_suite(packed, tv_map, ref_rows, target_chroms=chroms, n_components=n_pcs)
+        active_roles = ("fit", "discovery", "evaluation") if include_evaluation else ("fit", "discovery")
+        for c in chroms:
+            model_c = loco_models[c]
+            pca_by_chrom[c] = {}
+            for role in active_roles:
+                rows_r = np.array([e[0] for e in plan["roles"][role]], dtype=np.int64)
+                pcs, cov = project_pca_ridge(packed, rows_r, model_c)
+                pca_by_chrom[c][role] = {"pcs": pcs, "coverage": cov}
     t_pca = time.perf_counter()
 
-    store = AtlasStore(
-        name=name,
-        metadata={
+    if mode == "catalog":
+        store_meta: dict[str, Any] = {
+            "mode": "catalog",
+            "chroms": chroms,
+            "source_release": plan["release"],
+            "source_collection": plan["collection"],
+            "review_policy": review_policy,
+            "reviews": list(plan["policy"]["reviews"]),
+            "include_unassessed": bool(include_unassessed),
+            "include_alternate_maps": bool(include_alternate_maps),
+            "include_jewish_exploratory": bool(include_jewish_exploratory),
+            "include_pair_cores": bool(include_pair_cores),
+        }
+    else:
+        store_meta = {
             "chroms": chroms,
             "source_release": plan["release"],
             "source_collection": plan["collection"],
             "n_pcs": n_pcs,
             "include_evaluation": include_evaluation,
-        },
-    )
+        }
+
+    store = AtlasStore(name=name, metadata=store_meta)
     summary = build_and_evaluate(
         store=store,
         packed=packed,
@@ -91,6 +128,7 @@ def run_build(
         plan=plan,
         pca_by_chrom=pca_by_chrom,
         include_evaluation=include_evaluation,
+        include_pair_cores=include_pair_cores if mode == "catalog" else False,
     )
     t_build = time.perf_counter()
 
@@ -166,6 +204,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--chroms", default="20-22", help="Autosome spec, e.g. '20-22' or '1-22'")
     parser.add_argument("--name", default="genetic-pattern-atlas")
     parser.add_argument("--expected-collection", default=None)
+    parser.add_argument("--mode", choices=("benchmark", "catalog"), default="benchmark")
+    parser.add_argument("--review-policy", choices=tuple(CATALOG_REVIEW_PRESETS), default="catalog")
+    parser.add_argument("--exclude-unassessed", action="store_true")
+    parser.add_argument("--exclude-alternate-maps", action="store_true")
+    parser.add_argument("--exclude-jewish-exploratory", action="store_true")
+    parser.add_argument("--exclude-pair-cores", action="store_true")
     parser.add_argument("--include-evaluation", action="store_true")
     parser.add_argument("--n-pcs", type=int, default=10)
     args = parser.parse_args(argv)
@@ -180,6 +224,12 @@ def main(argv: list[str] | None = None) -> int:
         expected_collection=args.expected_collection,
         include_evaluation=args.include_evaluation,
         n_pcs=args.n_pcs,
+        mode=args.mode,
+        review_policy=args.review_policy,
+        include_unassessed=not args.exclude_unassessed,
+        include_alternate_maps=not args.exclude_alternate_maps,
+        include_jewish_exploratory=not args.exclude_jewish_exploratory,
+        include_pair_cores=not args.exclude_pair_cores,
     )
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

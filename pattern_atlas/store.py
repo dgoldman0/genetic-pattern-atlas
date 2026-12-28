@@ -18,6 +18,8 @@ from zipfile import ZIP_DEFLATED, ZipFile, ZipInfo
 
 from .format import (
     FIT_ONLY_ROLES,
+    REVIEW_ORDER,
+    REVIEW_RANK,
     SCHEMA_VERSION,
     VALID_COPY_RESOLUTIONS,
     VALID_EDGE_RELATIONS,
@@ -266,7 +268,34 @@ class AtlasStore:
         end_cm: float | None = None,
         builder: str | None = None,
         kind: str | None = None,
+        min_fit_carriers: int | None = None,
+        core_tier: str | None = None,
+        max_review_tier: str | None = None,
+        source_map: str | None = None,
+        exclude_exploratory: bool = False,
+        exclude_alt_map: bool = False,
+        strict_standard: bool = False,
     ) -> list[PatternVertex]:
+        exclude_pair_cores = False
+        if strict_standard:
+            exclude_pair_cores = True
+            if max_review_tier is None or REVIEW_RANK[max_review_tier] > REVIEW_RANK["pass"]:
+                max_review_tier = "pass"
+            exclude_exploratory = True
+            exclude_alt_map = True
+
+        if max_review_tier is not None and max_review_tier not in REVIEW_RANK:
+            raise ValueError(f"Unknown max_review_tier {max_review_tier!r}; expected one of {REVIEW_ORDER}")
+        if core_tier is not None and core_tier not in ("multi_ge3", "pair_2"):
+            raise ValueError(f"Unknown core_tier {core_tier!r}; expected 'multi_ge3' or 'pair_2'")
+
+        store_mode = self.metadata.get("mode", "benchmark")
+        store_reviews = self.metadata.get("reviews")
+        if store_reviews:
+            store_max_rev = max(store_reviews, key=lambda r: REVIEW_RANK.get(r, 99))
+        else:
+            store_max_rev = "none" if store_mode == "benchmark" else None
+
         out = []
         for v in self.vertices.values():
             if chrom is not None and chrom not in v.chroms:
@@ -279,6 +308,31 @@ class AtlasStore:
                 continue
             if end_cm is not None and v.start_cm is not None and v.start_cm > end_cm:
                 continue
+            if min_fit_carriers is not None and v.n_fit_carriers < min_fit_carriers:
+                continue
+            v_tier = v.metadata.get("core_tier")
+            if v_tier is None and v.builder == "ibd_clade" and store_mode == "benchmark":
+                v_tier = "multi_ge3"
+            if exclude_pair_cores and v_tier == "pair_2":
+                continue
+            if core_tier is not None and v_tier != core_tier:
+                continue
+            if max_review_tier is not None:
+                v_rev = v.metadata.get("max_review_tier")
+                if v_rev is None:
+                    v_rev = "none" if store_mode == "benchmark" else store_max_rev
+                if v_rev is None or REVIEW_RANK.get(v_rev, 99) > REVIEW_RANK[max_review_tier]:
+                    continue
+            if exclude_exploratory and v.metadata.get("has_exploratory", False):
+                continue
+            if exclude_alt_map and v.metadata.get("has_alt_map", False):
+                continue
+            if source_map is not None:
+                v_maps = v.metadata.get("source_maps")
+                if v_maps is None:
+                    v_maps = [self.blocks[bid].map_id for bid in v.evidence_block_ids if bid in self.blocks]
+                if source_map not in v_maps:
+                    continue
             out.append(v)
         out.sort(key=lambda v: (v.chrom or 0, v.start_cm or 0.0, v.builder, v.vertex_id))
         return out

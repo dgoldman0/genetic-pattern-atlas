@@ -143,6 +143,93 @@ class TestStdlibCoreAndCLI(unittest.TestCase):
                 profile_digest="a" * 64, n_fit_carriers=3, eff_mass_fit=3.0, ll_gain=1.0,
             ))
 
+    def test_catalog_strictness_filters_and_inspect_blocks(self) -> None:
+        st = AtlasStore(
+            name="catalog-fixture",
+            metadata={"mode": "catalog", "reviews": ["none", "pass", "provisional_pass"]},
+        )
+        st.register_person("M1", "fit", family_unit="U1", fit_view="ibd_clusters")
+        b_std = self._blk("ibd_clusters", "fit", 20, 0.0, 10.0)
+        b_alt = self._blk("ibd_clusters", "fit", 20, 12.0, 22.0)
+        st.add_block(b_std)
+        st.add_block(b_alt)
+
+        v_strict_copy = PatternVertex(
+            vertex_id="vtx_strict_copy", version=1, builder="ibd_clade", kind="core_segment",
+            fit_view="ibd_clusters", chrom=20, chroms=(20,), start_cm=0.0, end_cm=10.0,
+            left_boundary_ci=None, right_boundary_ci=None, evidence_block_ids=(b_std.block_id,),
+            competing_set_id="cs1", copy_resolution="multi_copy_mixture",
+            profile_digest="1" * 64, n_fit_carriers=2, eff_mass_fit=2.0, ll_gain=5.0,
+            metadata={
+                "core_tier": "multi_ge3", "max_review_tier": "pass",
+                "source_maps": ["grch37_1240k_std"], "has_alt_map": False, "has_exploratory": False,
+            },
+        )
+        v_prov = PatternVertex(
+            vertex_id="vtx_prov", version=1, builder="ibd_clade", kind="core_segment",
+            fit_view="ibd_clusters", chrom=20, chroms=(20,), start_cm=12.0, end_cm=22.0,
+            left_boundary_ci=None, right_boundary_ci=None, evidence_block_ids=(b_alt.block_id,),
+            competing_set_id="cs2", copy_resolution="unresolved_pseudohaploid",
+            profile_digest="2" * 64, n_fit_carriers=4, eff_mass_fit=4.0, ll_gain=3.0,
+            metadata={
+                "core_tier": "multi_ge3", "max_review_tier": "provisional_pass",
+                "source_maps": ["grch37_pacific_offset"], "has_alt_map": True, "has_exploratory": False,
+            },
+        )
+        v_pair = PatternVertex(
+            vertex_id="vtx_pair", version=1, builder="ibd_clade", kind="core_segment",
+            fit_view="ibd_clusters", chrom=20, chroms=(20,), start_cm=25.0, end_cm=33.0,
+            left_boundary_ci=None, right_boundary_ci=None, evidence_block_ids=(b_std.block_id,),
+            competing_set_id="cs3", copy_resolution="unresolved_pseudohaploid",
+            profile_digest="3" * 64, n_fit_carriers=2, eff_mass_fit=2.0, ll_gain=1.0,
+            metadata={
+                "core_tier": "pair_2", "max_review_tier": "none",
+                "source_maps": ["grch37_1240k_std"], "has_alt_map": False, "has_exploratory": False,
+            },
+        )
+        v_exp = PatternVertex(
+            vertex_id="vtx_exp", version=1, builder="ibd_clade", kind="core_segment",
+            fit_view="ibd_clusters", chrom=20, chroms=(20,), start_cm=40.0, end_cm=48.0,
+            left_boundary_ci=None, right_boundary_ci=None, evidence_block_ids=(b_alt.block_id,),
+            competing_set_id="cs4", copy_resolution="unresolved_pseudohaploid",
+            profile_digest="4" * 64, n_fit_carriers=3, eff_mass_fit=3.0, ll_gain=2.0,
+            metadata={
+                "core_tier": "multi_ge3", "max_review_tier": "none",
+                "source_maps": ["grch37_jewish_imputed"], "has_alt_map": True, "has_exploratory": True,
+            },
+        )
+        for v in (v_strict_copy, v_prov, v_pair, v_exp):
+            st.add_vertex(v)
+
+        # strict_standard keeps 2-carrier copy inside multi_ge3 while excluding pair_2, provisional, alt-map, exploratory
+        self.assertEqual([v.vertex_id for v in st.find_vertices(strict_standard=True)], ["vtx_strict_copy"])
+        self.assertEqual([v.vertex_id for v in st.find_vertices(core_tier="pair_2")], ["vtx_pair"])
+        self.assertEqual([v.vertex_id for v in st.find_vertices(max_review_tier="none")], ["vtx_pair", "vtx_exp"])
+        self.assertEqual([v.vertex_id for v in st.find_vertices(source_map="grch37_pacific_offset")], ["vtx_prov"])
+        self.assertEqual(
+            [v.vertex_id for v in st.find_vertices(exclude_exploratory=True)],
+            ["vtx_strict_copy", "vtx_prov", "vtx_pair"],
+        )
+
+        with TemporaryDirectory() as tmp:
+            p = Path(tmp) / "store"
+            st.save(p, include_profiles=False)
+            buf = StringIO()
+            with redirect_stdout(buf):
+                rc = cli_main(["find", str(p), "--strict-standard"])
+            self.assertEqual(rc, 0)
+            lines = buf.getvalue().strip().splitlines()
+            self.assertEqual(len(lines), 2)
+            self.assertIn("vtx_strict_copy", lines[1])
+
+            buf_ins = StringIO()
+            with redirect_stdout(buf_ins):
+                rc = cli_main(["inspect", str(p), "--vertex", "vtx_strict_copy"])
+            self.assertEqual(rc, 0)
+            payload = json.loads(buf_ins.getvalue())
+            self.assertEqual(len(payload["evidence_blocks"]), 1)
+            self.assertEqual(payload["evidence_blocks"][0]["block_id"], b_std.block_id)
+
 
 @unittest.skipUnless(all(find_spec(name) for name in (
     "numpy", "genetic_network", "genetic_kinship", "adaptive_kinship"
@@ -265,6 +352,102 @@ class TestMultiCopyAndModels(unittest.TestCase):
             np.testing.assert_array_equal(suite[c].cols, direct.cols)
             np.testing.assert_allclose(suite[c].V, direct.V, atol=1e-10)
             np.testing.assert_allclose(suite[c].singular_values, direct.singular_values, atol=1e-10)
+
+    def test_classify_review_and_bp_projection_and_pair_non_interference(self) -> None:
+        from genetic_network.intervals import Measurement
+        from genetic_network.model import Link, Span
+        from pattern_atlas.adapters.discovery import classify_review, load_marker_axes, project_measurement_bp
+        from pattern_atlas.builders.pipeline import discover_fit_cores, discover_pair_cores
+        from pattern_atlas.builders.run_build import run_build
+        from pattern_atlas.models.short_ld import fit_local_templates
+        import numpy as np
+
+        # Review classifier: admits exact PROVISIONAL_PASS while keeping warnings and holds out
+        self.assertEqual(classify_review("none"), "none")
+        self.assertEqual(classify_review("Pass"), "pass")
+        self.assertEqual(classify_review("MERGE_PASS"), "pass")
+        self.assertEqual(classify_review("mt_unknown,X_unknown"), "lineage_unknown")
+        self.assertEqual(classify_review("mt_unknown,damage_unknown"), "damage_unknown")
+        self.assertEqual(classify_review("PROVISIONAL_PASS"), "provisional_pass")
+        self.assertEqual(classify_review("PROVISIONAL_PASS, archive warning"), "other")
+        self.assertEqual(classify_review("archive warning"), "other")
+        self.assertEqual(classify_review("identity hold on pairwise check"), "other")
+
+        # MarkerAxis physical-bp projection never translates offset cM and rejects wrong builds
+        with TemporaryDirectory() as tmp:
+            snp = Path(tmp) / "markers.snp"
+            lines = [
+                "rs1 20 0.010 1000000 A C",
+                "rs2 20 0.025 2000000 A T",
+                "rs3 20 0.050 3000000 C G",
+                "rs4 20 0.090 4000000 G T",
+                "rs5 20 0.110 5000000 A G",  # transition excluded
+            ]
+            snp.write_text("\n".join(lines) + "\n", encoding="utf-8")
+            axes = load_marker_axes(snp)
+            m_ok = Measurement(
+                Link(a="A", b="B", span=Span(20, 1_500_000, 4_500_000, -50.0, -40.0), ref="r1"),
+                "pacific", "grch37_pacific_offset", "GRCh37", "unassessed", None, False,
+            )
+            proj = project_measurement_bp(m_ok, axes)
+            self.assertIsNotNone(proj)
+            assert proj is not None
+            self.assertAlmostEqual(proj[0], 2.5, places=6)
+            self.assertAlmostEqual(proj[1], 9.0, places=6)
+            self.assertEqual(proj[2], 3)
+
+            m_empty = Measurement(
+                Link(a="A", b="B", span=Span(20, 4_500_000, 5_500_000, 0.0, 5.0), ref="r2"),
+                "pacific", "grch37_pacific_offset", "GRCh37", "unassessed", None, False,
+            )
+            self.assertIsNone(project_measurement_bp(m_empty, axes))
+
+            m_bad_build = Measurement(
+                Link(a="A", b="B", span=Span(20, 1_500_000, 4_500_000, 0.0, 5.0), ref="r3"),
+                "pacific", "grch37_pacific_offset", "GRCh38", "unassessed", None, False,
+            )
+            with self.assertRaises(ValueError):
+                project_measurement_bp(m_bad_build, axes)
+
+        # Pass-2 pair cores never duplicate Pass-1 multi-person cores and capture uncovered pairs
+        ivs = [
+            [0, 1, 20, 0.0, 10.0],
+            [1, 2, 20, 0.0, 10.0],
+            [0, 2, 20, 0.0, 10.0],
+            [3, 4, 20, 20.0, 28.0],
+        ]
+        multi = discover_fit_cores(ivs, {0, 1, 2, 3, 4}, (20,))
+        self.assertEqual(len(multi), 1)
+        self.assertEqual(multi[0]["fit_rows"], [0, 1, 2])
+        pairs = discover_pair_cores(ivs, {0, 1, 2, 3, 4}, (20,), multi)
+        self.assertEqual(len(pairs), 1)
+        self.assertEqual(pairs[0]["fit_rows"], [3, 4])
+        self.assertEqual(pairs[0]["core_tier"], "pair_2")
+
+        # SVD short_ld initialization recovers planted templates cleanly and deterministically
+        rng = np.random.default_rng(1234)
+        m_sld = 20
+        p = rng.uniform(0.2, 0.8, size=m_sld)
+        t0 = (rng.random(m_sld) < 0.5).astype(np.float64)
+        t1 = 1.0 - t0
+        rows_a = (rng.random((60, m_sld)) < (0.1 + 0.8 * t0[None, :])).astype(np.int8)
+        rows_b = (rng.random((60, m_sld)) < (0.1 + 0.8 * t1[None, :])).astype(np.int8)
+        data = np.vstack([rows_a, rows_b])
+        m_gram = fit_local_templates(data, p, init_method="gram")
+        m_svd1 = fit_local_templates(data, p, init_method="svd")
+        m_svd2 = fit_local_templates(data, p, init_method="svd")
+        self.assertIsNotNone(m_gram)
+        self.assertIsNotNone(m_svd1)
+        assert m_svd1 is not None and m_svd2 is not None
+        self.assertGreaterEqual(m_svd1["k"], 2)
+        np.testing.assert_array_equal(m_svd1["seq"], m_svd2["seq"])
+
+        # Catalog mode rejects held-out evaluation mechanically
+        with self.assertRaisesRegex(ValueError, "catalog mode"):
+            run_build(
+                release_dir=Path("unused"), panel_dir=Path("unused"), out_dir=Path("unused"),
+                chroms=[20], name="bad", mode="catalog", include_evaluation=True,
+            )
 
 
 if __name__ == "__main__":

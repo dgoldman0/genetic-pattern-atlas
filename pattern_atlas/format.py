@@ -21,6 +21,15 @@ SCHEMA_VERSION = 1
 VALID_SPLIT_ROLES = frozenset({"reference", "catalog", "fit", "discovery", "evaluation"})
 FIT_ONLY_ROLES = frozenset({"reference", "catalog", "fit"})
 
+REVIEW_ORDER: tuple[str, ...] = (
+    "none",
+    "pass",
+    "lineage_unknown",
+    "damage_unknown",
+    "provisional_pass",
+)
+REVIEW_RANK: dict[str, int] = {r: i for i, r in enumerate(REVIEW_ORDER)}
+
 VALID_VERTEX_KINDS = frozenset({
     "core_segment",
     "branch_extension",

@@ -1,7 +1,7 @@
 """Production multi-scale builder pipeline (C-copy IBD cores + per-copy gated flanking short-LD)."""
 from __future__ import annotations
 
-from collections import defaultdict
+from collections import Counter, defaultdict
 from hashlib import sha256
 import math
 from typing import Any
@@ -9,7 +9,7 @@ from typing import Any
 import numpy as np
 
 from ..adapters.discovery import estimate_reference_frequencies, unpack_dosage
-from ..format import EvidenceBlock, PatternEdge, PatternVertex, PersonPatternIncidence, content_id
+from ..format import REVIEW_RANK, EvidenceBlock, PatternEdge, PatternVertex, PersonPatternIncidence, content_id
 from ..models.baselines import auc_score, fit_logistic_ridge
 from ..models.haplotype import (
     fit_multicopy_cluster,
@@ -167,6 +167,157 @@ def discover_fit_cores(
     return kept
 
 
+def discover_pair_cores(
+    intervals: list[list[Any]],
+    fit_row_set: set[int],
+    chroms: tuple[int, ...],
+    multi_cores: list[dict[str, Any]],
+) -> list[dict[str, Any]]:
+    """Non-interfering Pass 2: discover 2-person >= 6 cM segments uncovered by Pass-1 >= 3-person cores."""
+    multi_by_chrom: dict[int, list[tuple[float, float, frozenset[int]]]] = defaultdict(list)
+    for mc in multi_cores:
+        multi_by_chrom[int(mc["chrom"])].append(
+            (float(mc["start_cm"]), float(mc["end_cm"]), frozenset(int(u) for u in mc["fit_rows"]))
+        )
+
+    chrom_set = set(chroms)
+    pair_bins: dict[tuple[int, int, int], set[int]] = defaultdict(set)
+    for ra, rb, c, s, e in intervals:
+        if c not in chrom_set or ra not in fit_row_set or rb not in fit_row_set or ra == rb:
+            continue
+        u, v = (ra, rb) if ra < rb else (rb, ra)
+        b0 = int(math.floor(s / 2.0)) * 2
+        b1 = int(math.floor(e / 2.0)) * 2
+        for b in range(b0, b1, 2):
+            pair_bins[(c, u, v)].add(b)
+
+    candidates: list[dict[str, Any]] = []
+    k_bins = int(TARGET_CORE_CM // 2)
+    for (c, u, v), bset in sorted(pair_bins.items()):
+        bins = sorted(bset)
+        runs: list[list[int]] = []
+        for b in bins:
+            if not runs or b != runs[-1][-1] + 2:
+                runs.append([b])
+            else:
+                runs[-1].append(b)
+        for run in runs:
+            span = 2.0 * len(run)
+            if span < MIN_CORE_CM:
+                continue
+            if span <= MAX_CORE_CM:
+                sub = run
+            else:
+                lo = (len(run) - k_bins) // 2
+                sub = run[lo : lo + k_bins]
+            s_cm, e_cm = float(sub[0]), float(sub[-1] + 2)
+            # Never duplicate or interfere with Pass-1 multi-contributor cores covering this pair
+            covered_by_multi = False
+            for ms, me, mset in multi_by_chrom[c]:
+                if u in mset and v in mset:
+                    ov = max(0.0, min(e_cm, me) - max(s_cm, ms))
+                    if ov >= 0.5 * (e_cm - s_cm):
+                        covered_by_multi = True
+                        break
+            if not covered_by_multi:
+                candidates.append({
+                    "chrom": c,
+                    "start_cm": s_cm,
+                    "end_cm": e_cm,
+                    "fit_rows": [u, v],
+                    "core_tier": "pair_2",
+                })
+
+    candidates.sort(key=lambda x: (-(x["end_cm"] - x["start_cm"]), x["chrom"], x["start_cm"], x["fit_rows"]))
+    kept: list[dict[str, Any]] = []
+    for cand in candidates:
+        pair_key = tuple(cand["fit_rows"])
+        dup = False
+        for prev in kept:
+            if prev["chrom"] != cand["chrom"] or tuple(prev["fit_rows"]) != pair_key:
+                continue
+            ov_cm = max(0.0, min(cand["end_cm"], prev["end_cm"]) - max(cand["start_cm"], prev["start_cm"]))
+            min_len = min(cand["end_cm"] - cand["start_cm"], prev["end_cm"] - prev["start_cm"])
+            if (ov_cm / max(min_len, 1e-6)) >= 0.50:
+                dup = True
+                break
+        if not dup:
+            kept.append(cand)
+    kept.sort(key=lambda x: (x["chrom"], x["start_cm"], x["end_cm"], x["fit_rows"]))
+    return kept
+
+
+def _catalog_core_provenance(
+    chrom: int,
+    start_cm: float,
+    end_cm: float,
+    core_tier: str,
+    fit_rows_cand: list[int],
+    use_fit_rows: np.ndarray,
+    iv_meta_by_chrom: dict[int, list[tuple[int, int, float, float, dict[str, Any]]]],
+    person_review: dict[int, str],
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Summarize contributor review strictness and interval/map provenance for a catalog core."""
+    rev_counts = Counter(person_review.get(int(r), "none") for r in use_fit_rows.tolist())
+    max_rev = max(rev_counts, key=lambda k: REVIEW_RANK.get(k, 99)) if rev_counts else "none"
+    strict_clean_only = all(k in ("none", "pass") for k in rev_counts)
+
+    cand_set = {int(r) for r in fit_rows_cand}
+    span_len = max(end_cm - start_cm, 1e-6)
+    matched: list[dict[str, Any]] = []
+    partial: list[dict[str, Any]] = []
+    for ra, rb, ivs, ive, meta in iv_meta_by_chrom.get(chrom, ()):
+        if ra not in cand_set or rb not in cand_set:
+            continue
+        ov = max(0.0, min(ive, end_cm) - max(ivs, start_cm))
+        if ov >= 0.5 * span_len:
+            matched.append(meta)
+        elif ov > 0.0:
+            partial.append(meta)
+    chosen = matched if matched else partial
+
+    source_maps = sorted({str(m["source_map"]) for m in chosen}) or ["grch37_1240k_std"]
+    source_layers = sorted({str(m["source_layer"]) for m in chosen}) or ["regional_candidate"]
+    pair_statuses = sorted({str(m["pair_status"]) for m in chosen})
+    supports = sorted({str(m["support"]) for m in chosen})
+    bp_starts = [int(m["orig_start_bp"]) for m in chosen if m.get("orig_start_bp") is not None]
+    bp_ends = [int(m["orig_end_bp"]) for m in chosen if m.get("orig_end_bp") is not None]
+    target_digests = sorted({str(m["target_marker_digest"]) for m in chosen if m.get("target_marker_digest")})
+
+    has_alt_map = any(mp != "grch37_1240k_std" for mp in source_maps)
+    has_exploratory = "jewish_exploratory_bp" in source_layers
+    has_unassessed = "unassessed" in pair_statuses
+
+    vertex_meta = {
+        "core_tier": core_tier,
+        "review_counts": dict(sorted(rev_counts.items())),
+        "max_review_tier": max_rev,
+        "strict_clean_only": strict_clean_only,
+        "has_provisional": "provisional_pass" in rev_counts,
+        "has_unknown_annotation": any(k in ("lineage_unknown", "damage_unknown") for k in rev_counts),
+        "source_maps": source_maps,
+        "source_layers": source_layers,
+        "pair_statuses": pair_statuses,
+        "has_alt_map": has_alt_map,
+        "has_exploratory": has_exploratory,
+        "has_unassessed": has_unassessed,
+    }
+    block_prov: dict[str, Any] = {
+        "window_type": "ibd_core",
+        "core_tier": core_tier,
+        "max_review_tier": max_rev,
+        "review_counts": dict(sorted(rev_counts.items())),
+        "source_maps": source_maps,
+        "source_layers": source_layers,
+        "supports": supports,
+    }
+    if bp_starts and bp_ends:
+        block_prov["orig_bp_span"] = [min(bp_starts), max(bp_ends)]
+    if target_digests:
+        block_prov["bp_projected_marker_digests"] = target_digests[:16]
+    return vertex_meta, block_prov
+
+
 def _extract_core_markers(
     packed: np.ndarray,
     tv_map: dict[int, tuple[np.ndarray, np.ndarray]],
@@ -198,12 +349,17 @@ def build_and_evaluate(
     plan: dict[str, Any],
     pca_by_chrom: dict[int, dict[str, dict[str, np.ndarray]]],
     include_evaluation: bool = False,
+    include_pair_cores: bool = False,
 ) -> dict[str, Any]:
     """Populate a schema: 1 AtlasStore with short-LD + C-copy IBD + per-copy cross-scale edges."""
+    is_catalog = plan.get("mode") == "catalog"
     chroms = tuple(int(c) for c in plan["chroms"])
     source_release = plan["release"]
     source_panel = "merged_45panel"
     roles_raw = plan["roles"]
+    person_review: dict[int, str] = {int(k): str(v) for k, v in plan.get("person_review", {}).items()}
+    catalog_reviews = plan.get("policy", {}).get("reviews", ["none"])
+    catalog_max_rev = max(catalog_reviews, key=lambda r: REVIEW_RANK.get(r, 99)) if catalog_reviews else "none"
 
     role_data: dict[str, dict[str, Any]] = {}
     row_to_meta: dict[int, dict[str, Any]] = {}
@@ -233,9 +389,13 @@ def build_and_evaluate(
     disc_rows = role_data["discovery"]["rows"]
     eval_rows = role_data["evaluation"]["rows"]
     fit_row_set = set(fit_rows_all.tolist())
-    active_roles = ("reference", "fit", "discovery", "evaluation") if include_evaluation else ("reference", "fit", "discovery")
+    if is_catalog:
+        active_roles: tuple[str, ...] = ("reference", "fit")
+    else:
+        active_roles = ("reference", "fit", "discovery", "evaluation") if include_evaluation else ("reference", "fit", "discovery")
 
     # 1. Fit frozen 0.5 cM short-LD haplotype library strictly on non-IBD catalog
+    sld_init_method = "svd" if is_catalog else "gram"
     sld_windows: list[dict[str, Any]] = []
     sld_vertices: list[dict[str, Any]] = []
     sld_resp: dict[str, list[np.ndarray]] = {r: [] for r in active_roles}
@@ -257,16 +417,23 @@ def build_and_evaluate(
                 elig = (cover >= MIN_REF_COVER) & (p_ref >= MIN_REF_FREQ) & (p_ref <= MAX_REF_FREQ)
                 if int(elig.sum()) >= MIN_WINDOW_MARKERS:
                     e_cols, e_p = w_cols[elig], p_ref[elig]
-                    model = fit_local_templates(single_draws(unpack_dosage(packed, cat_rows, e_cols)), e_p)
+                    model = fit_local_templates(
+                        single_draws(unpack_dosage(packed, cat_rows, e_cols)),
+                        e_p,
+                        init_method=sld_init_method,
+                    )
                     if model is not None:
                         md = sha256(e_cols.astype("<i8").tobytes()).hexdigest()
                         cat_blk = content_id("blk", ["non_ibd_catalog", "short_ld", "catalog", c, start, end, md])
+                        cat_prov: dict[str, Any] = {"k_templates": model["k"]}
+                        if is_catalog:
+                            cat_prov["max_review_tier"] = catalog_max_rev
                         store.add_block(EvidenceBlock(
                             block_id=cat_blk, build="GRCh37", map_id="grch37_1240k_std",
                             chrom=c, start_cm=start, end_cm=end, n_markers=int(len(e_cols)),
                             marker_digest=md, source_release=source_release, source_panel=source_panel,
                             view_name="non_ibd_catalog", split_role="catalog",
-                            provenance={"k_templates": model["k"]},
+                            provenance=cat_prov,
                         ))
                         cset_id = content_id("cset", ["non_ibd_catalog", "short_ld", c, start, end, md])
                         bg_m, lo_m, hi_m = evidence_probs(e_p)
@@ -277,6 +444,10 @@ def build_and_evaluate(
                             pd = sha256(np.round(seq_i, 10).astype("<f8").tobytes()).hexdigest()
                             store.set_profile(pd, {"cols": e_cols, "seq": seq_i, "p_ref": e_p})
                             vid = content_id("vtx", ["non_ibd_catalog", "short_ld", c, start, end, t_i, pd])
+                            sld_meta: dict[str, Any] = {"template_rank": t_i, "k_in_window": model["k"]}
+                            if is_catalog:
+                                sld_meta["max_review_tier"] = catalog_max_rev
+                                sld_meta["source_maps"] = ["grch37_1240k_std"]
                             store.add_vertex(PatternVertex(
                                 vertex_id=vid, version=1, builder="short_ld", kind="local_haplotype",
                                 fit_view="non_ibd_catalog", chrom=c, chroms=(c,),
@@ -286,7 +457,7 @@ def build_and_evaluate(
                                 profile_digest=pd, n_fit_carriers=int(round(float(model["mass"][t_i]))),
                                 eff_mass_fit=round(float(model["mass"][t_i]), 6),
                                 ll_gain=round(float(model["obj"]), 6),
-                                metadata={"template_rank": t_i, "k_in_window": model["k"]},
+                                metadata=sld_meta,
                             ))
                             w_vidx.append(len(sld_vertices))
                             w_vids.append(vid)
@@ -324,16 +495,34 @@ def build_and_evaluate(
 
     # 2. Discover multi-cM IBD cores on fit, fit C-copy models (up to 24 contributors), attach per-copy flanks
     all_iv_by_chrom: dict[int, list[tuple[int, int, float, float]]] = defaultdict(list)
-    for ra, rb, c, s, e in plan["intervals"]:
+    iv_meta_by_chrom: dict[int, list[tuple[int, int, float, float, dict[str, Any]]]] = defaultdict(list)
+    interval_meta_list = plan.get("interval_meta")
+    for iv_i, (ra, rb, c, s, e) in enumerate(plan["intervals"]):
         all_iv_by_chrom[c].append((ra, rb, s, e))
+        if interval_meta_list is not None:
+            iv_meta_by_chrom[c].append((ra, rb, s, e, interval_meta_list[iv_i]))
 
-    raw_cores = discover_fit_cores(plan["intervals"], fit_row_set, chroms)
+    raw_multi = discover_fit_cores(plan["intervals"], fit_row_set, chroms)
+    if is_catalog:
+        for mc in raw_multi:
+            mc["core_tier"] = "multi_ge3"
+        raw_pairs = discover_pair_cores(plan["intervals"], fit_row_set, chroms, raw_multi) if include_pair_cores else []
+        raw_cores = raw_multi + raw_pairs
+    else:
+        raw_cores = raw_multi
+
     cores: list[dict[str, Any]] = []
     copy_hist: dict[int, int] = defaultdict(int)
+    cat_tier_counts: Counter[str] = Counter()
+    cat_max_rev_counts: Counter[str] = Counter()
+    cat_map_counts: Counter[str] = Counter()
+    cat_layer_counts: Counter[str] = Counter()
+    cat_strict_standard = 0
 
     for core_idx, cand in enumerate(raw_cores):
         c = int(cand["chrom"])
         s_cm, e_cm = float(cand["start_cm"]), float(cand["end_cm"])
+        core_tier = str(cand.get("core_tier", "multi_ge3"))
         e_cols, e_block, mu, var, is_rare, n_blocks = _extract_core_markers(packed, tv_map, ref_rows, c, s_cm, e_cm)
         if len(e_cols) < MIN_CORE_MARKERS:
             continue
@@ -344,7 +533,8 @@ def build_and_evaluate(
         use_idx = order[:MAX_FIT_CONTRIB]
         use_fit_rows = all_fit_rows[use_idx]
         c_dos = raw_fit[use_idx]
-        if int((cov_fit[use_idx] >= MIN_OBS_CORE).sum()) < MIN_CORE_FIT:
+        min_req = 2 if (is_catalog and core_tier == "pair_2") else MIN_CORE_FIT
+        if int((cov_fit[use_idx] >= MIN_OBS_CORE).sum()) < min_req:
             continue
 
         cluster = fit_multicopy_cluster(c_dos, e_block, n_blocks, mu, var, is_rare)
@@ -352,12 +542,30 @@ def build_and_evaluate(
         copy_hist[n_copies] += 1
 
         md = sha256(e_cols.astype("<i8").tobytes()).hexdigest()
-        fit_blk_id = content_id("blk", ["ibd_clusters", "ibd_clade", "fit", c, s_cm, e_cm, md])
+        if is_catalog:
+            v_extra_meta, blk_prov = _catalog_core_provenance(
+                c, s_cm, e_cm, core_tier, cand["fit_rows"], use_fit_rows, iv_meta_by_chrom, person_review
+            )
+            fit_blk_id = content_id("blk", ["ibd_clusters", "ibd_clade", "fit", c, s_cm, e_cm, md, core_idx])
+            cat_tier_counts[core_tier] += 1
+            cat_max_rev_counts[v_extra_meta["max_review_tier"]] += 1
+            for mp in v_extra_meta["source_maps"]:
+                cat_map_counts[mp] += 1
+            for ly in v_extra_meta["source_layers"]:
+                cat_layer_counts[ly] += 1
+            if (core_tier == "multi_ge3" and v_extra_meta["strict_clean_only"]
+                    and not v_extra_meta["has_alt_map"] and not v_extra_meta["has_exploratory"]):
+                cat_strict_standard += 1
+        else:
+            v_extra_meta = {}
+            blk_prov = {"window_type": "ibd_core"}
+            fit_blk_id = content_id("blk", ["ibd_clusters", "ibd_clade", "fit", c, s_cm, e_cm, md])
+
         store.add_block(EvidenceBlock(
             block_id=fit_blk_id, build="GRCh37", map_id="grch37_1240k_std",
             chrom=c, start_cm=s_cm, end_cm=e_cm, n_markers=int(len(e_cols)),
             marker_digest=md, source_release=source_release, source_panel=source_panel,
-            view_name="ibd_clusters", split_role="fit", provenance={"window_type": "ibd_core"},
+            view_name="ibd_clusters", split_role="fit", provenance=blk_prov,
         ))
 
         cset_id = content_id("cset", ["ibd_clusters", "ibd_clade", c, s_cm, e_cm, core_idx])
@@ -371,6 +579,14 @@ def build_and_evaluate(
             pd = sha256(np.round(cp.p2_h1, 10).astype("<f8").tobytes()).hexdigest()
             store.set_profile(pd, {"cols": e_cols, "p2_h1": cp.p2_h1, "p2_h0": cp.p2_h0, "mu": mu})
             cvid = content_id("vtx", ["ibd_clusters", "ibd_clade", c, s_cm, e_cm, core_idx, copy_i, pd])
+            v_meta = {
+                "core_index": core_idx,
+                "copy_index": copy_i,
+                "n_copies": n_copies,
+                "loco_gain": round(cluster.loco_gain, 6),
+            }
+            if is_catalog:
+                v_meta.update(v_extra_meta)
             store.add_vertex(PatternVertex(
                 vertex_id=cvid, version=1, builder="ibd_clade", kind="core_segment",
                 fit_view="ibd_clusters", chrom=c, chroms=(c,), start_cm=s_cm, end_cm=e_cm,
@@ -379,7 +595,7 @@ def build_and_evaluate(
                 copy_resolution="multi_copy_mixture" if n_copies > 1 else "unresolved_pseudohaploid",
                 profile_digest=pd, n_fit_carriers=int(len(cp.member_indices)),
                 eff_mass_fit=round(cp.eff_mass, 6), ll_gain=round(cp.ll_gain, 6),
-                metadata={"core_index": core_idx, "copy_index": copy_i, "n_copies": n_copies, "loco_gain": round(cluster.loco_gain, 6)},
+                metadata=v_meta,
             ))
             copy_vids.append(cvid)
 
@@ -532,6 +748,20 @@ def build_and_evaluate(
             "fit_sites": {row_to_meta[int(r)]["site"] for r in cand["fit_rows"]},
             "fit_nets": {row_to_meta[int(r)]["net"] for r in cand["fit_rows"]},
         })
+
+    if is_catalog:
+        return {
+            "mode": "catalog",
+            "n_sld_windows": len(sld_windows),
+            "n_sld_vertices": n_sld,
+            "n_cores": len(cores),
+            "cores_by_tier": dict(sorted(cat_tier_counts.items())),
+            "cores_by_max_review_tier": dict(sorted(cat_max_rev_counts.items())),
+            "cores_by_source_map": dict(sorted(cat_map_counts.items())),
+            "cores_by_source_layer": dict(sorted(cat_layer_counts.items())),
+            "n_cores_strict_standard": int(cat_strict_standard),
+            "copy_hist": dict(sorted(copy_hist.items())),
+        }
 
     def _compute_gated_flank(core_obj: dict[str, Any], sc_obj: dict[str, np.ndarray], role_name: str) -> np.ndarray:
         best_cp = np.argmax(sc_obj["copy_sums"], axis=1)
