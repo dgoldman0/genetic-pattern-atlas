@@ -10,6 +10,8 @@ The [public historical networks](https://github.com/dgoldman0/genetic-networks) 
 
 ## What the evidence supports
 
+**What can a starting pattern reveal?** In [fresh simulated searches](guidance/README.md), supplying two locations raised full recovery of a proposed kind of relationship from 29 to 184 of 256 cases with historical gaps in coverage. Most of the gain came from calibrating the cutoff for the narrower search. All 202 reports identified the right grouping, but 18 missed the requirement for recognizing which observations carried the patterns. Starting with only one location, the atlas also followed a relationship to a second partner on a third chromosome. Both steps succeeded in 126 of 128 trials with both copies visible and 21 with historical gaps.
+
 **Can the atlas discover a relationship between patterns?** In a [blinded simulation](structures/README.md), we reversed which combinations of extensions predicted a distant pattern while keeping every pair count among the planted patterns fixed. The search found the locations, patterns and correct direction in 249 of 256 searches with both chromosome copies visible. It recovered 212 with one allele per marker and 64 with historical gaps in coverage. With those gaps, 9 of 73 reports were wrong. The search knew the form of the relationship. The single-allele results establish co-occurrence in the simulation and leave the physical copy unresolved.
 
 **Which matches belong together across chromosomes?** In [simulated searches](multilocus/README.md), four matches could involve one group or split evenly between two. Keeping the matches grouped gave 74.2% credit for distinguishing those arrangements, compared with 51.4% for a single total. Ties and unsupported comparisons received half credit. Using the strongest individual comparison at each stretch and keeping the groups gave 73.8%. When the search had to nominate both groups, it did so in only 6 of 512 evenly split cases. A high rank for a person can leave the second connection uncertain.
@@ -28,6 +30,7 @@ The [public historical networks](https://github.com/dgoldman0/genetic-networks) 
 
 | Question | What to read |
 |---|---|
+| What does the atlas discover from one starting interval, a sequence or a proposed relationship? | [Starting patterns and alternative groupings](guidance/README.md) |
 | Can two extensions together reveal an association that each hides alone? | [Discovery of compound patterns](structures/README.md) |
 | Can separate patterns distinguish two family connections at the same site? | [Cross-chromosome comparisons](multilocus/README.md) |
 | Can a child be found through either of a missing parent's copies? | [Two-copy carrier search](copies/README.md) |

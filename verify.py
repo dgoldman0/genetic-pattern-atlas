@@ -22,6 +22,7 @@ COPIES = "b6011305e1b959d11ff4d0dbd5d06699676ba6735311322680053f377ff53aef"
 EXTENT = "819277172d6ec7a663e0a1b9c188ec0cd3afc5de0656019827667123c487dbff"
 MULTILOCUS = "b724d17e81419f672cbcc91ae2770dc6ccde4a99eb64d236f21824d69c7f9cf0"
 STRUCTURES = "dd864e8305d247942b7e36b0b755dbcab28c265908d8061463d3e2accaed7162"
+GUIDANCE = "ffc14dee510187265991cb7602e1c19a96832b88ef865f60df4a3ef3e43a3f57"
 # The calibration binds the pilot manifest itself. Never reseal a historical run
 # when changing a reader guide or moving the trial records out of the checkout.
 MANIFESTS = {
@@ -88,7 +89,7 @@ def compact(local, archived):
     for study, pin in (("reconstruction", RECONSTRUCTION), ("expansion", EXPANSION),
                        ("carriers", CARRIERS), ("flanks", FLANKS),
                        ("copies", COPIES), ("extent", EXTENT), ("multilocus", MULTILOCUS),
-                       ("structures", STRUCTURES)):
+                       ("structures", STRUCTURES), ("guidance", GUIDANCE)):
         folder = ROOT / study
         check((folder / "checksums.sha256").read_bytes(), pin, f"{study} manifest")
         subprocess.run([sys.executable, "-B", str(folder / "audit.py")], check=True)

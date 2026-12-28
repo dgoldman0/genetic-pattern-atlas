@@ -43,6 +43,12 @@ In a graph of patterns, each local sequence is a vertex. An ordered combination 
 
 The [first discovery test](structures/README.md) searches for this form of association without supplying the patterns, their locations or their carriers. It compares the combinations before choosing which relationships to test in a second sample. This ordering matters because screening one extension at a time can discard the relationship before the combinations are ever compared.
 
+### How much of a relationship is supplied?
+
+A researcher may know an interval, a sequence within it or a proposed grouping of several patterns. Keep those clues attached to the query. Record which parts the atlas had to infer and whether the search could replace a proposed partner or grouping. Calibrate using the same starting information and selection process on controls. If the original observations suggested the clue, repeat that step too.
+
+The [starting point experiment](guidance/README.md) illustrates why the distinction matters. A difference between two group averages replicated even though one exceptional combination accounted for the entire difference. Comparing alternative groupings revealed the exception. Starting from a single distant interval also let the search find a branch and ask which other patterns recur with it. When two searches use the same underlying observations, their agreement measures consistency. Independent confirmation requires separate evidence.
+
 ## How people connect patterns
 
 The [original network](https://github.com/dgoldman0/genetic-networks) connects people through supported comparisons on particular intervals. In the atlas, the evidence linking people to patterns forms a bipartite graph. If we knew both copies throughout an interval, we could also draw each person as an edge joining their two patterns. The first example would then give either a star around X or a triangle between X, Y and Z.

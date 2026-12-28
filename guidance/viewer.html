@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Starting patterns · Genetic Pattern Atlas</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;color:#152c36;background:#f2f3ed;font:15px/1.45 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:30px 36px}
+small,.label,th{font-size:11px;letter-spacing:1.3px;text-transform:uppercase;font-weight:700;color:#486065}
+h1,h2,h3,p{margin:0}
+h1{font:normal clamp(31px,4.5vw,52px)/1.08 Georgia,serif;letter-spacing:-1.4px;margin:10px 0}
+h2{font:normal 28px/1.2 Georgia,serif}
+h3{font-size:17px}
+p{max-width:76ch}
+#filters{display:flex;flex-wrap:wrap;gap:13px;margin:22px 0}
+label{display:flex;flex-direction:column;gap:5px;flex:1 1 190px}
+label:nth-child(2){flex-grow:2}
+select,button{font:inherit;color:inherit;cursor:pointer}
+select{background:#fff;border:1px solid #c3cfcd;border-radius:6px;padding:10px 8px;min-width:0;width:100%}
+.panel{border-radius:12px;background:white;padding:21px;box-shadow:0 1px 5px #19363413}
+#grid{display:grid;grid-template-columns:360px 1fr;gap:18px;align-items:start}
+#head,.arm{display:grid;grid-template-columns:1fr 43px 62px;align-items:center;text-align:right;font-variant-numeric:tabular-nums}
+#head{margin:0 8px 8px}
+#head>:first-child,.arm span:first-child{text-align:left}
+.arm{background:none;border:0;width:100%;border-top:1px solid #ebeeeb;padding:8px;font-size:14px}
+.arm:hover{background:#e7f1ef}
+.arm[aria-pressed=true]{color:white;background:#145c5b;border-radius:5px;font-weight:600}
+.note{font-size:13px;color:#486065;margin-top:12px}
+#info{margin:9px 0 18px;font-size:14px}
+#badge{display:inline-block;padding:5px 10px;background:#e8efef;color:#395059;border-radius:5px;font-weight:600;margin-bottom:9px;font-size:13px}
+#badge.good{background:#d4f0e2;color:#125142}
+#badge.bad{background:#fbe7ce;color:#89420b}
+.prop{border-top:1px solid #d6dfdd;padding:15px 0 9px}
+.route{font:normal 20px/1.25 Georgia,serif;margin:4px 0 10px}
+.four{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
+.cell{padding:11px 13px;background:#f1f3f0;border-radius:5px}
+.cell.hi{background:#d2eae5;color:#124c46;box-shadow:inset 3px 0 #198077}
+.cell b{font-size:12px;display:block;margin-bottom:4px}
+.rate{font-weight:600;font-size:clamp(15px,1.8vw,22px);font-variant-numeric:tabular-nums}
+#caption{background:#f5f1e7;border-left:3px solid #bc924d;padding:12px 14px;font-size:14px;margin-top:14px}
+footer{margin:18px 0}
+#foot{font-size:13px;line-height:1.6;max-width:115ch;color:#476169}
+@media(max-width:840px){main{padding:16px}#grid{grid-template-columns:1fr}.panel{padding:14px}#detail{grid-row:1}.cell{padding:9px}#filters{gap:7px;margin:14px 0}label{flex-basis:140px}label:nth-child(2){flex-basis:100%;order:3}}
+</style>
+<main>
+<div class="label">Genetic Pattern Atlas &nbsp; / &nbsp; Simulated searches</div>
+<h1>What does a starting pattern reveal?</h1>
+<p>Change the clue and compare what the search found in two samples of 48 simulated genomes. The real chromosomes supplied the DNA sequences. The relationships were planted.</p>
+<div id="filters">
+<label><span class="label">Evidence</span><select id="mode"><option value="phased">Both copies visible</option><option value="sparse">Historical gaps</option></select></label>
+<label><span class="label">Hidden relationship</span><select id="world">
+<option value="exception">One exceptional combination</option>
+<option value="extra">Another partner on a third chromosome</option>
+<option value="positive">First diagonal, no extra partner</option>
+<option value="negative">Reversed diagonal</option>
+<option value="axis">One flank matters</option>
+<option value="balanced">Control · Equal rates</option>
+<option value="random">Control · Shuffled partner</option>
+<option value="sham">Control · Shuffled third pattern</option>
+</select></label>
+<label><span class="label">Trial</span><select id="rep"></select></label>
+</div>
+<div id="grid">
+<aside class="panel">
+<div id="head" class="label"><span>Starting information</span><span>Full</span><span>Wrong</span></div>
+<div id="arms"></div>
+<p class="note">Select a row to inspect a trial. Counts cover all 128 trials of this kind. Each search can report one relationship or abstain. Full recovery requires the positions, grouping, sequences and occurrences to pass.</p>
+<p class="note">X is the core flanked by two alternatives on each side. Y is the distant partner. The third-chromosome search seeks another partner of X.</p>
+</aside>
+<section class="panel" id="detail" aria-live="polite">
+<div id="badge"></div>
+<h2 id="name"></h2>
+<p id="info"></p>
+<p class="note">Discovery → replication. Green marks the combinations predicted to have higher rates.</p>
+<div id="cards"></div>
+<div id="caption"></div>
+</section>
+</div>
+<footer><p id="foot">Each cell gives the distant pattern’s occurrence rate. A and B label the left alternatives, C and D the right, in the order used by this search. Labels may swap between fits. Positions are interval starts in centimorgans (cM). Sparse data support co-occurrence and leave the physical chromosome copy unresolved.</p></footer>
+</main>
+<script>
+const data=/*SIMULATIONS*/null
+const get=id=>document.getElementById(id)
+const labels={
+  fixed_blind:['Diagonal only','Choose between two diagonals over all eligible positions.'],
+  fixed_sites:['Diagonal at X and Y','Both locations are supplied. Only two diagonals can compete.'],
+  blind:['No clues','Infer the positions and which combinations predict a higher rate.'],
+  x:['X location','Find Y from the interval containing the core.'],
+  y:['Y location','Find the core and its extensions from the distant interval.'],
+  sites:['Both locations','Fit local sequences at the proposed locations and compare all 14 possible groupings.'],
+  x_sequence:['X sequence','Project the supplied core sequence onto both samples. Find its extensions and a distant partner.'],
+  y_sequence:['Y sequence','Project the supplied distant sequence and search for the local combinations.'],
+  branch:['Five local sequences','Use the supplied core and four extensions. Find the distant partner and grouping.'],
+  pieces:['All six sequences','Keep the six sequences fixed. Let all 14 directional groupings compete.'],
+  claim:['Fixed proposal','Supply all six sequences. Test only whether A–X–C and B–X–D have a higher average than the other two combinations.'],
+  decoy:['Wrong partner required','Restrict the search to X and an unrelated recurring pattern.'],
+  revise:['Wrong partner optional','Reserve one place for the suggested partner. Allow other partners to compete.'],
+  extend_x:['Extend from X','Start at X and seek another partner outside the first partner’s chromosome.'],
+  extend_branch:['Extend from five sequences','Use the five known sequences at X. Find the additional partner and grouping.'],
+  follow_y:['Follow Y to X and onward','Start with the Y location alone. Follow the first discovery candidate to its core. Search from that branch for another partner. Both steps must pass.']
+}
+const fmt=x=>x.toFixed(3)
+const pct=x=>x===null?'—':x+'%'
+let chosen='claim'
+function card(title,r,cut){
+  if(!r)return '<div class="prop"><div class="label">'+title+'</div>No supported proposal.</div>'
+  let [c,x,d,y]=r.at
+  let cells=['A–X–C','A–X–D','B–X–C','B–X–D'].map((label,j)=>{
+    const hi=r.group & (8>>j)
+    return '<div class="cell '+(hi?'hi':'')+'"><b>'+label+(hi?' · Higher':'')+'</b><span class="rate">'+pct(r.first[j])+' → '+pct(r.second[j])+'</span></div>'
+  }).join('')
+  let msg=r.ok?'Score '+fmt(r.value)+' · must exceed '+fmt(cut):'Insufficient replication support'
+  return '<div class="prop"><div class="label">'+title+'</div><div class="route">Chr '+c+' at '+x+' cM &nbsp;↔&nbsp; Chr '+d+' at '+y+' cM</div><div class="four">'+cells+'</div><p class="note">'+msg+' · Discovery rank '+r.rank+'</p></div>'
+}
+function render(){
+  let w=get('world').value,m=get('mode').value,i=Number(get('rep').value)
+  let group=data.cases[m][w]
+  if(!group[chosen])chosen=group.follow_y?'follow_y':'pieces'
+  let list=get('arms')
+  list.replaceChildren()
+  for(let key in group){
+    let v=group[key],btn=document.createElement('button')
+    btn.className='arm'
+    btn.setAttribute('aria-pressed',key===chosen)
+    btn.innerHTML='<span>'+labels[key][0]+'</span><span>'+v.hits+'</span><span>'+v.errors+'</span>'
+    btn.onclick=()=>{chosen=key;render();get('arms').querySelector('[aria-pressed=true]').focus({preventScroll:true})}
+    list.appendChild(btn)
+  }
+  let arm=group[chosen],r=arm.cases[i]
+  get('badge').className=r.hit?'good':r.call?'bad':''
+  get('badge').textContent=data.reps[i]+' · '+r.status
+  get('name').textContent=labels[chosen][0]
+  get('info').textContent=labels[chosen][1]
+  let lead=chosen==='follow_y'?card('First step · Starting from Y',r.lead,r.leadcut):''
+  get('cards').innerHTML=lead+card((lead?'Second step · ':'')+'Highest score from '+r.kept+' of '+r.possible+' eligible',r.proposal,arm.cut)
+  let note='The grouping uses the discovery sample. The second sample tests the same prediction. Scores and cutoffs are rounded for display.'
+  if(chosen==='follow_y')note='Both steps use the same core observations. The second search excludes the entire starting chromosome. Its result counts only if the first step clears its cutoff.'
+  if(r.status==='Membership error')note='The locations and grouping were right. At least one sequence fell short of the required 0.70 membership score in the second sample.'
+  if(w==='exception'&&i===0&&m==='phased'&&['claim','pieces'].includes(chosen))note='Compare “Fixed proposal” and “All six sequences”. The diagonal averages are 70% and 40%. Looking at all four cells shows that only B–X–C differs.'
+  get('caption').textContent=note
+}
+data.reps.forEach((name,i)=>get('rep').add(new Option(name,i)))
+get('mode').onchange=render
+get('rep').onchange=render
+get('world').onchange=()=>{let w=get('world').value;chosen=['extra','sham'].includes(w)?'follow_y':w==='exception'?'claim':'sites';render()}
+render()
+</script>
+</html>
