@@ -244,6 +244,57 @@ class RecognitionModelTests(unittest.TestCase):
         lm_w0 = float(rec.two_copy_log_marginal(x_coh[0], m0, m0)[0])
         self.assertAlmostEqual(lm_part, lm_w0, places=8)
 
+    def test_chain_target_posterior_matches_bruteforce_and_handles_missing(self):
+        np = self.np
+        rec = self.rec
+        # 3-part chain with S=2 states per part; verify exact inclusion-exclusion vs brute-force 8x8 paths
+        p = np.array([0.2, 0.5, 0.8])
+        h = np.array([[0.9, 0.1, 0.9]])
+        parts = tuple(rec.TwoCopyModel(theta=np.vstack([p, h]), pi=np.array([0.8, 0.2])) for _ in range(3))
+        t_mat = np.array([[0.85, 0.15], [0.20, 0.80]])
+        chain = rec.ChainModel(part_models=parts, transitions=(t_mat, t_mat), gaps_cm=(0.5, 0.5))
+        obs = [
+            np.array([[1, 0, 1], [-1, -1, -1], [0, 1, 0]], dtype=np.int8),
+            np.array([[-1, -1, -1], [-1, -1, -1], [0, 1, 0]], dtype=np.int8),
+            np.array([[1, 0, 1], [-1, -1, -1], [0, 1, 0]], dtype=np.int8),
+        ]
+        target = (1, 1, 1)
+        got = rec.chain_target_posterior(obs, chain, target)
+        self.assertTrue(np.isnan(got[1]))
+        # Brute force enumeration of all 8 single-copy paths x 8 single-copy paths for row 0 and row 2
+        from itertools import product
+        all_paths = list(product([0, 1], repeat=3))
+        prior_p = []
+        for path in all_paths:
+            pr = parts[0].pi[path[0]] * t_mat[path[0], path[1]] * t_mat[path[1], path[2]]
+            prior_p.append(pr)
+        em = [rec.two_copy_emission_ll(o, m.mu(), m.mu()) for o, m in zip(obs, parts)]
+        for row in (0, 2):
+            tot = 0.0
+            hit = 0.0
+            for i1, p1 in enumerate(all_paths):
+                for i2, p2 in enumerate(all_paths):
+                    ll = em[0][row, p1[0], p2[0]] + em[1][row, p1[1], p2[1]] + em[2][row, p1[2], p2[2]]
+                    w = prior_p[i1] * prior_p[i2] * float(np.exp(ll))
+                    tot += w
+                    if p1 == target or p2 == target:
+                        hit += w
+            self.assertAlmostEqual(float(got[row]), hit / tot, places=10)
+        # Missing middle window in row 0 still strongly supports (1, 1, 1) via coupled flanks
+        self.assertGreater(float(got[0]), 0.7)
+        self.assertLess(float(got[2]), 0.1)
+
+    def test_two_copy_carrier_posterior_masks_unobserved(self):
+        np = self.np
+        rec = self.rec
+        mod = rec.TwoCopyModel(theta=np.array([[0.01, 0.01], [0.95, 0.95]]), pi=np.array([0.95, 0.05]))
+        obs = np.array([[-1, -1], [1, 1], [1, 0], [0, 0]], dtype=np.int8)
+        post = rec.two_copy_carrier_posterior(obs, mod)
+        self.assertTrue(np.isnan(post[0, 0]))
+        self.assertGreater(float(post[1, 0]), 0.95)
+        self.assertGreater(float(post[2, 0]), 0.5)
+        self.assertLess(float(post[3, 0]), 0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

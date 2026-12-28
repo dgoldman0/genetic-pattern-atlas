@@ -773,6 +773,81 @@ def chain_log_marginal(
     return lm
 
 
+def chain_target_posterior(
+    part_obs: list[np.ndarray],
+    chain: ChainModel,
+    target_states: tuple[int, ...] | list[int],
+    *,
+    mode: str = "pseudohaploid",
+) -> np.ndarray:
+    """Exact posterior probability that at least one chromosome copy follows `target_states`.
+
+    Uses exact inclusion-exclusion over symmetric copies:
+    P(E1 or E2 | x) = (2 * P(x, copy1 = target) - P(x, copy1 = target, copy2 = target)) / P(x).
+    Individuals with zero observed markers across all parts receive NaN.
+    """
+    length = len(part_obs)
+    if len(target_states) != length or len(chain.part_models) != length:
+        raise ValueError("target_states length must match chain length")
+    n = part_obs[0].shape[0]
+    if mode == "pseudohaploid":
+        any_obs = np.logical_or.reduce([(obs >= 0).any(axis=1) for obs in part_obs])
+    else:
+        any_obs = np.logical_or.reduce([((obs >= 0) & (obs <= 2)).any(axis=1) for obs in part_obs])
+
+    # Prior probability of a single chromosome traversing `target_states`
+    log_p_path = math.log(max(float(chain.part_models[0].pi[target_states[0]]), 1e-300))
+    for t in range(length - 1):
+        log_p_path += math.log(max(float(chain.transitions[t][target_states[t], target_states[t + 1]]), 1e-300))
+
+    lm_all = chain_log_marginal(part_obs, chain, chain, mode=mode)
+
+    # Fix copy 1 to the single deterministic path `target_states`; copy 2 runs full `chain`
+    fixed_parts = tuple(
+        TwoCopyModel(
+            theta=m.theta[s:s + 1],
+            pi=np.array([1.0], dtype=np.float64),
+            error=m.error,
+        )
+        for m, s in zip(chain.part_models, target_states, strict=True)
+    )
+    fixed_chain = ChainModel(
+        part_models=fixed_parts,
+        transitions=tuple(np.ones((1, 1), dtype=np.float64) for _ in range(length - 1)),
+        gaps_cm=chain.gaps_cm,
+    )
+    log_p_e1 = log_p_path + chain_log_marginal(part_obs, fixed_chain, chain, mode=mode)
+    log_p_e12 = 2.0 * log_p_path + chain_log_marginal(part_obs, fixed_chain, fixed_chain, mode=mode)
+
+    p_carry = np.clip(2.0 * np.exp(log_p_e1 - lm_all) - np.exp(log_p_e12 - lm_all), 0.0, 1.0)
+    out = np.full(n, np.nan, dtype=np.float64)
+    out[any_obs] = p_carry[any_obs]
+    return out
+
+
+def two_copy_carrier_posterior(
+    obs: np.ndarray,
+    model: TwoCopyModel,
+    *,
+    mode: str = "pseudohaploid",
+) -> np.ndarray:
+    """Posterior probability P(at least one copy in state k | obs) for k = 1..S-1, shape (N, S-1).
+
+    Individuals with zero observed markers receive NaN.
+    """
+    gamma, _ = two_copy_posterior(obs, model, model, mode=mode)
+    s = model.n_states
+    if mode == "pseudohaploid":
+        has_obs = (obs >= 0).any(axis=1)
+    else:
+        has_obs = ((obs >= 0) & (obs <= 2)).any(axis=1)
+    out = np.full((obs.shape[0], s - 1), np.nan, dtype=np.float64)
+    for k in range(1, s):
+        pk = gamma[:, k, :].sum(axis=1) + gamma[:, :, k].sum(axis=1) - gamma[:, k, k]
+        out[has_obs, k - 1] = np.clip(pk[has_obs], 0.0, 1.0)
+    return out
+
+
 def leave_one_marker_out_predictions(
     draws: np.ndarray,
     model: TwoCopyModel,
