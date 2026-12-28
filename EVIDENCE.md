@@ -5,6 +5,7 @@ Choose a check according to the question you want to answer. Run the commands fr
 | Check | What it establishes | Requirements |
 |---|---|---|
 | `python3 -B verify.py` | The compact records match their study digests, the archive indexes agree and selected counts reconcile. | Python 3.10 or later, standard library only |
+| `python3 -B structures/results.py work/archives/structures-5c949d1` | Search cutoffs, joint discovery, single-flank comparisons and decisions reproduce from the hidden relationships and controls. | Python, NumPy and the [pattern discovery archive](structures/REPRODUCE.md) |
 | `python3 -B multilocus/results.py work/archives/multilocus-4af2570` | Local calibration, competing family assignments, removal checks and decisions reproduce from the cross-chromosome searches. | Python, NumPy and the [multi-locus archive](multilocus/REPRODUCE.md) |
 | `python3 -B copies/summary.py work/archives/copies-4301542` | Ranks, paired changes, outside nominations and decisions reproduce from the two-copy searches. | Python, NumPy and the [two-copy archive](copies/REPRODUCE.md) |
 | `python3 -B extent/results.py work/archives/extent-c31c3eb` | Left and right extension calls, prediction errors, intervals and decisions reproduce from both trial tables. | Python, NumPy and the [neighboring-span archive](extent/REPRODUCE.md) |

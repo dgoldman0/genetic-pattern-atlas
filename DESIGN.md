@@ -35,9 +35,17 @@ The [pairing experiment](flanks/README.md#when-can-a-confident-pairing-be-mislea
 
 The [Västerhus family comparison](https://github.com/dgoldman0/adna-cross-site-kinship/blob/5fd37651af0f31e6a72d08db3818f42a8eefda2a/13_parental_transmission/vasterhus_chr14/README.md) illustrates the value of asking about adjoining stretches. The father's genotype helped distinguish the maternal alleles inherited by two siblings. A man buried at Staraya Ladoga agreed with the allele they shared in one stretch and more often with the daughter's allele where the siblings differed. This retrospective comparison used imputed family genotypes and direct observations in the man. It left the precise boundary open.
 
+## When a combination becomes a pattern
+
+Consider the four longer patterns A–X–C, A–X–D, B–X–C and B–X–D across many observations. A pattern Y on a different chromosome might recur with A–X–C and B–X–D much more often than with the other two. If the four longer patterns occur equally often, pooling by either flank can hide this relationship completely. The choice of which extensions go together carries information about Y.
+
+In a graph of patterns, each local sequence is a vertex. An ordered combination can become a vertex in its own right. Keep its links to the component sequences and the underlying observations so a researcher can ask which parts of a relationship recur. A proposed association with Y records its strength across all four alternatives, the evidence available for each, and its performance in another sample. Co-occurrence across chromosomes and continuity along one physical chromosome are separate claims.
+
+The [first discovery test](structures/README.md) searches for this form of association without supplying the patterns, their locations or their carriers. It compares the combinations before choosing which relationships to test in a second sample. This ordering matters because screening one extension at a time can discard the relationship before the combinations are ever compared.
+
 ## How people connect patterns
 
-The [original network](https://github.com/dgoldman0/genetic-networks) connects people through supported comparisons on particular intervals. In the atlas, people and patterns form the two sides of a bipartite graph. If we knew both copies throughout an interval, we could also draw each person as an edge joining their two patterns. The first example would then give either a star around X or a triangle between X, Y and Z.
+The [original network](https://github.com/dgoldman0/genetic-networks) connects people through supported comparisons on particular intervals. In the atlas, the evidence linking people to patterns forms a bipartite graph. If we knew both copies throughout an interval, we could also draw each person as an edge joining their two patterns. The first example would then give either a star around X or a triangle between X, Y and Z.
 
 The proposed representation keeps four kinds of records. Their common coordinate system includes the genome build, genetic map, chromosome, marker alleles and interval convention.
 

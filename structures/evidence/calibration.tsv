@@ -1,0 +1,7 @@
+mode	method	n	cut	exceed
+phased	joint	96	0.5000000000	1
+phased	pair	96	0.3500000000	1
+sampled	joint	96	0.4522809867	2
+sampled	pair	96	0.3334183551	2
+sparse	joint	96	0.4072777563	2
+sparse	pair	96	0.2836101275	2

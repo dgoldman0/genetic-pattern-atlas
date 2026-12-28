@@ -4,9 +4,13 @@ A short stretch of DNA can occur within several longer ones. People who share th
 
 Genetic Pattern Atlas is a research prototype for reconstructing these patterns from incomplete observations. The [proposed graph](DESIGN.md) connects people to possible inherited patterns and records how shorter patterns fit into longer ones. It keeps competing explanations when the same local matches allow different arrangements. Across chromosomes we can also ask whether several matches point to the same family or to different families.
 
+We can also start with the patterns themselves. Suppose a short stretch has two common extensions on each side. Does a particular combination of left and right predict a separate stretch on another chromosome, even when neither side predicts it alone?
+
 The [public historical networks](https://github.com/dgoldman0/genetic-networks) supply reviewed identities and reported comparisons. The [Genetic Network Discovery toolkit](https://github.com/dgoldman0/genetic-network-discovery) helps find overlaps and compare the marker observations. The atlas uses those records to make predictions that can be checked in other people.
 
 ## What the evidence supports
+
+**Can the atlas discover a relationship between patterns?** In a [blinded simulation](structures/README.md), we reversed which combinations of extensions predicted a distant pattern while keeping every pair count among the planted patterns fixed. The search found the locations, patterns and correct direction in 249 of 256 searches with both chromosome copies visible. It recovered 212 with one allele per marker and 64 with historical gaps in coverage. With those gaps, 9 of 73 reports were wrong. The search knew the form of the relationship. The single-allele results establish co-occurrence in the simulation and leave the physical copy unresolved.
 
 **Which matches belong together across chromosomes?** In [simulated searches](multilocus/README.md), four matches could involve one group or split evenly between two. Keeping the matches grouped gave 74.2% credit for distinguishing those arrangements, compared with 51.4% for a single total. Ties and unsupported comparisons received half credit. Using the strongest individual comparison at each stretch and keeping the groups gave 73.8%. When the search had to nominate both groups, it did so in only 6 of 512 evenly split cases. A high rank for a person can leave the second connection uncertain.
 
@@ -24,6 +28,7 @@ The [public historical networks](https://github.com/dgoldman0/genetic-networks) 
 
 | Question | What to read |
 |---|---|
+| Can two extensions together reveal an association that each hides alone? | [Discovery of compound patterns](structures/README.md) |
 | Can separate patterns distinguish two family connections at the same site? | [Cross-chromosome comparisons](multilocus/README.md) |
 | Can a child be found through either of a missing parent's copies? | [Two-copy carrier search](copies/README.md) |
 | Does sharing continue to the left or right of a central match? | [Neighboring stretches and copy assignments](extent/README.md) |
