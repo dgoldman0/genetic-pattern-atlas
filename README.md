@@ -4,7 +4,7 @@ Genetic Pattern Atlas is a research prototype for reconstructing short stretches
 
 The [project design](DESIGN.md) shows how three people can match one another at the same location even when no single pattern is common to all three.
 
-**Can a reconstructed pattern predict missing DNA?** In the [historical family pilot](reconstruction/README.md), we predicted children's recorded alleles at markers where a parent had no observation. Estimating how two contributors shared the parent's copies reduced prediction error by less than 1% compared with using one contributor or pooling their predictions. Too few families had enough usable markers to resolve the comparison.
+**Can a reconstructed pattern predict missing DNA?** In the [historical family pilot](reconstruction/README.md), too few families met the common-marker coverage floor (`49/83` children) to resolve the comparison. In the [45-panel rare-marker expansion](expansion/README.md), restoring canonical multi-panel membership (`Discovery 0.8.4`), integrating rarer variable markers (`minor_profiles ≥ 2`, `Genetic Kinship 0.2.4`) and admitting parent-centered V-triples resolved sample size (`72` supported children in strict triangles; `87` across ten cohorts in nested V-triples). Joint reconstruction beat cohort frequencies (`+3.23%` to `+3.77%`), simple allele averaging (`+1.31%`) and a single contributor (`+0.73%` on nested V-triples, `+1.35%` on free V-triples), but added only `+0.29%` to `+0.33%` over equal pooling of two separate single-contributor models (intervals crossing zero; `+0.03%` in `17` previously uninspected children).
 
 **The strongest evidence supports ranking people for review when the stretch of DNA is known.** In 5,306 historical searches, the recorded partner appeared in the first ten results 55.6% of the time using markers alone and 67.9% when the ranking also used links on other chromosomes. Shared contacts accounted for the gain.
 
@@ -16,7 +16,8 @@ These [historical tests](tracking/README.md#can-the-toolkit-retrieve-an-existing
 
 | Question | What to read |
 |---|---|
-| Can two people help fill gaps in a parent's DNA record? | [Reconstruction in historical families](reconstruction/README.md) |
+| Does expanding panels, V-triples and rarer markers make joint reconstruction beat pooling? | [45-panel rare-marker expansion](expansion/README.md) |
+| Can two people help fill gaps in a parent's DNA record? | [Reconstruction in historical families (pilot)](reconstruction/README.md) |
 | How can a sibling help predict what a parent passed on? | [Observed and imputed family transmissions](calibration/README.md#what-the-family-data-checked) |
 | When does following the same people across groups and chromosomes help? | [Tracking, reconstruction and blind searches](tracking/README.md) |
 | Could a partial match look like a complete segment? | [Carrier searches across 22 autosomes](calibration/README.md) |
