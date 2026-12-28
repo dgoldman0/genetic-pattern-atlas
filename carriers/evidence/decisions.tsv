@@ -1,0 +1,12 @@
+track	regime	gate	status	targets	components	outside_targets	mrr_delta	mrr_low	rec5_delta	rec5_low	half_fp_reduction	half_red_low	outside_mrr_delta	same_site_fp
+clique_carriers	complementary	gate1_vs_max_pair	pass	150	21	59	0.217758	0.149411	0.353333	0.264933	0.046667	-0.044118	0.169719	0.007299
+clique_carriers	complementary	gate2_vs_pooling	pass	150	21	59	0.005988	-0.026208	0.053333	0.023805	0.026667	-0.012658	-0.016318	0.007299
+clique_carriers	mixed_copy	gate1_vs_max_pair	pass	150	21	59	0.035736	-0.003591	0.140000	0.084248	0.086667	-0.031250	0.060443	0.014599
+clique_carriers	mixed_copy	gate2_vs_pooling	pass	150	21	59	0.031179	-0.011110	0.133333	0.042544	0.046667	-0.025647	0.050994	0.014599
+clique_carriers	observed	gate1_vs_max_pair	pass	150	21	59	0.090092	0.030556	0.280000	0.130426	0.073333	-0.029002	0.091072	0.021898
+clique_carriers	observed	gate2_vs_pooling	pass	150	21	59	0.003621	-0.023919	0.033333	-0.052249	0.093333	0.017853	-0.007743	0.021898
+clique_carriers	sparse	gate1_vs_max_pair	pass	150	21	59	0.248751	0.196853	0.060000	0.021275	-0.006667	-0.033333	0.207419	0.014599
+clique_carriers	sparse	gate2_vs_pooling	pass	150	21	59	0.034274	0.014743	0.000000	-0.015002	0.000000	0.000000	0.028151	0.014599
+parent_withheld	observed	gate1_vs_max_pair	fail	143	23	42	-0.068386	-0.123450	-0.027972	-0.148153	0.041958	0.000000	-0.103392	0.007143
+parent_withheld	observed	gate2_vs_pooling	fail	143	23	42	-0.016748	-0.063345	-0.006993	-0.085106	0.020979	0.000000	-0.011613	0.007143
+controls	all_regimes	synthetic_controls	pass	150	21	59	0.013657	.	0.053333	.	0.060000	.	.	0.006667

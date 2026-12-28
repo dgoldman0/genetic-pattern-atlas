@@ -16,6 +16,7 @@ BUNDLE = ROOT / "work/archives/atlas-evidence-933d405.zip"
 RECONSTRUCTION = "228b0997f18f358e3265c7c03d8132959c92dfbaef2c02ebdb16aa10dc4587a5"
 IDENTITY_AUDIT = "9c2a8fa7711caaed9357e6684ca0ed85a81b4eed1da5634fbe1032bb72abb5d5"
 EXPANSION = "2bdd31b1642d9ccbdcf5e71f0f6ff4cfa18b2fbf834a4c29e5641a238e6404d9"
+CARRIERS = "28f671e9f50831fcb9fc732f6fd04d82d4300dbdebc8033152c6abda4d10855e"
 # The calibration binds the pilot manifest itself. Never reseal a historical run
 # when changing a reader guide or moving the trial records out of the checkout.
 MANIFESTS = {
@@ -85,6 +86,9 @@ def compact(local, archived):
     expansion = ROOT / "expansion"
     check((expansion / "checksums.sha256").read_bytes(), EXPANSION, "expansion manifest")
     subprocess.run([sys.executable, "-B", str(expansion / "audit.py")], check=True)
+    carriers = ROOT / "carriers"
+    check((carriers / "checksums.sha256").read_bytes(), CARRIERS, "carriers manifest")
+    subprocess.run([sys.executable, "-B", str(carriers / "audit.py")], check=True)
 
 
 def from_history(dest, archived):
