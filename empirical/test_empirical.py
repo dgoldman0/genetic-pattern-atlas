@@ -83,6 +83,8 @@ class Empirical(unittest.TestCase):
         nulls = [dict(control=c,joint=0 if c=='technical' else 90,nonadditive=0)
                  for c in ('technical','local') for _ in range(199)]
         for a in decisions(dict(results=r,nulls=nulls)):
+            self.assertEqual(a['technical_probability'],'0.005')
+            self.assertEqual(a['local_probability'],'1.000')
             self.assertTrue(a['broad'])
             self.assertFalse(a['local'] or a['higher'])
 

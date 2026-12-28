@@ -1,0 +1,11 @@
+statistic	actual	control	n	median	at_least	at_most
+partners	7	technical	199	21	199	0
+partners	7	local	199	7	159	105
+most	9	technical	199	2	0	199
+most	9	local	199	7	42	190
+paired	11	technical	199	11	199	199
+paired	11	local	199	11	199	199
+same	11	technical	199	1	0	199
+same	11	local	199	10	77	199
+shared_pairs	4	technical	199	0	0	199
+shared_pairs	4	local	199	4	116	128

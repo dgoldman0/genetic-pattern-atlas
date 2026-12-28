@@ -1,0 +1,3 @@
+control	permutations	discovery_moved_median	replication_moved_median	supported_median	selected_median	tested_median	joint_median	joint_critical	nonadditive_median	nonadditive_critical
+technical	199	2778.000000	2798.000000	46216.000000	22.000000	22.000000	1.832822	2.696406276	1.702284	2.511384556
+local	199	931.000000	932.000000	46216.000000	22.000000	22.000000	12.454442	12.859469817	5.631025	6.155185072

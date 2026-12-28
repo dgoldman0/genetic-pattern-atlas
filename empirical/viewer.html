@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Historical pattern connections · Genetic Pattern Atlas</title>
+<style>
+*{box-sizing:border-box}
+:root{color-scheme:light;--ink:#17343a;--muted:#486267;--lit:#096a61;--line:#cfddda;--warm:#8a431d}
+body{margin:0 auto;padding:32px 4% 26px;max-width:1300px;color:var(--ink);background:#f4f5ef;font:16px/1.43 system-ui,sans-serif}
+h1,h2,h3,p{margin:0}
+h1,h2{font-family:Georgia,serif;font-weight:normal;letter-spacing:-.035em}
+h1{font-size:clamp(30px,4vw,46px);line-height:1.16;margin:8px 0}
+h2{font-size:26px}
+h3{font-size:17px}
+strong{font-weight:650}
+.kicker,.section{font-size:12px;font-weight:700;letter-spacing:.095em;text-transform:uppercase;color:var(--lit)}
+.intro{max-width:920px}
+.warning{margin:16px 0;padding:11px 15px;border-left:4px solid #ae592a;background:#ffefdc;color:#6d3715;font-size:15px}
+.layout{display:grid;grid-template-columns: .96fr 1.04fr;gap:18px}
+article{padding:20px;border-radius:15px;background:#fff;border:1px solid var(--line);min-width:0}
+.description,footer,summary,.key{color:var(--muted);font-size:14px}
+.description{margin:4px 0 13px}
+.cols{display:flex;justify-content:space-between;padding-bottom:4px}
+#graph{position:relative;display:flex;justify-content:space-between;height:467px}
+.stack{width:36%;display:flex;flex-direction:column;justify-content:space-between}
+svg{position:absolute;width:100%;height:100%;pointer-events:none}
+path{fill:none;stroke:#b4c8c4;stroke-width:1.5}
+path.live{stroke:var(--lit);stroke-width:3}
+button{border:1px solid #c1d4d1;border-radius:7px;background:#f9fbfb;color:var(--ink);padding:7px 4px;font:600 14px system-ui;cursor:pointer}
+button:hover,button:focus-visible{outline:2px solid #d8873b;outline-offset:1px}
+button.active{background:var(--lit);color:white;border-color:var(--lit)}
+button.linked{background:#d7efe7;border-color:var(--lit)}
+button span{font-weight:400;font-size:.87em}
+#targets button{padding:9px 2px}
+#targets small{display:block;font-size:11px;font-weight:normal}
+.key{margin-top:13px}
+.key b{color:var(--lit)}
+.pair{border-top:1px solid var(--line);padding:12px 0 9px}
+.pair:last-child{padding-bottom:0}
+.mats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.mat{display:grid;grid-template-columns:1fr 1fr;gap:4px;text-align:center;font-variant-numeric:tabular-nums}
+.mat .caption{grid-column:1/-1;font-size:13px;margin:7px 0 2px}
+.cell{position:relative;background:#f0f4f3;border-radius:5px;line-height:1.25;padding:6px 2px}
+.cell b{font-size:18px;display:block}
+.cell small{display:block;font-size:12px}
+.cell.high{color:white;background:var(--lit)}
+.codes{font-size:11px;letter-spacing:.04em;display:block}
+.prob{font-size:13px;margin-top:7px;color:var(--warm)}
+details{font-size:13px;margin-top:5px;overflow-wrap:anywhere}
+summary{cursor:pointer;font-size:13px}
+footer{padding-top:15px;max-width:1000px}
+@media(max-width:970px){.layout{grid-template-columns:1fr}body{max-width:710px;padding:18px 3%}article{padding:16px}}
+@media(max-width:480px){h2{font-size:22px;text-wrap:balance}.stack{width:38%}button{font-size:12px}.section{font-size:11px}article{padding:12px}.mats{gap:6px}.cell b{font-size:16px}.cell small{font-size:11px}#graph{height:430px}}
+</style>
+<header>
+<p class="kicker">Genetic Pattern Atlas &nbsp; / &nbsp; Historical DNA</p>
+<h1>Which patterns recur together?</h1>
+<p class="intro">Each branch groups four combinations of two markers around a fixed middle allele. The search chose two partners on other chromosomes for each branch, then tested the predictions at 1,025 separate sites.</p>
+<p class="warning"><strong>All 22 groupings repeated. None passed the local control.</strong> Shuffling observations within closely matched groups often produced equally strong connections. The links show co-occurrence and leave its cause open.</p>
+</header>
+<main class="layout">
+<article>
+<h2>11 branches, 7 partners</h2>
+<p class="description">Select either end of a link. Each label gives the chromosome and the start of a six-centimorgan interval on the genetic map.</p>
+<div class="cols section"><span>Branch</span><span>Partner</span></div>
+<div id="graph">
+<svg id="wires" aria-hidden="true"></svg>
+<div class="stack" id="branches"></div><div class="stack" id="targets"></div>
+</div>
+<p class="key"><b>Green lines</b> trace all the links for your selection. A link joins two marker patterns. Several links can use the same DNA observations.</p>
+</article>
+<article aria-live="polite" aria-atomic="true">
+<h2 id="name"></h2>
+<p id="explain" class="description"></p>
+<div id="pairs"></div>
+</article>
+</main>
+<footer>
+<p>The percentages count the partner pattern among observations with all five calls and the specified middle allele. Each cell shows the flanking marker codes in left-to-right order. Codes 0 and 2 are the two observed allele states. These data do not establish which chromosome copy carried the alleles together.</p>
+<p style="margin-top:8px">Both controls repeated the search 199 times. The technical control matched assay and coverage. The local control also matched recorded site, source network and millennium. Each adjusted probability compares the link with the strongest result across an entire control search. The cutoff was 0.05.</p>
+</footer>
+<script>
+const data=/*DATA*/null
+const $=id=>document.getElementById(id)
+const id=(c,s)=>c+'-'+s
+const patterns=new Map(data.patterns.map(p=>[id(p.chrom,p.start),p]))
+const edges=data.edges.map(e=>({...e,a:id(e.x,e.start),b:id(e.y,e.pos)}))
+const nodes=new Map()
+const links=k=>edges.filter(e=>e.a===k||e.b===k)
+let current='19-64'
+for(const [k,p] of patterns){
+  const branch=p.role==='branch'
+  const b=document.createElement('button')
+  const n=links(k).length
+  b.innerHTML='Chr '+p.chrom+' <span>· '+p.start+' cM</span>'+(branch?'':'<small>'+n+(n===1?' branch':' branches')+'</small>')
+  b.addEventListener('click',()=>show(k))
+  $(branch?'branches':'targets').append(b)
+  nodes.set(k,b)
+}
+function draw(){
+  const bounds=$('graph').getBoundingClientRect()
+  $('wires').replaceChildren()
+  for(const e of [...edges].sort((a,b)=>Number(links(current).includes(a))-Number(links(current).includes(b)))){
+    const a=nodes.get(e.a).getBoundingClientRect(), b=nodes.get(e.b).getBoundingClientRect()
+    const x=a.right-bounds.left, w=b.left-bounds.left, mid=(x+w)/2
+    const y=a.top+a.height/2-bounds.top, z=b.top+b.height/2-bounds.top
+    const path=document.createElementNS('http://www.w3.org/2000/svg','path')
+    path.setAttribute('d','M '+x+' '+y+' C '+mid+' '+y+' '+mid+' '+z+' '+w+' '+z)
+    if(current===e.a||current===e.b) path.classList.add('live')
+    $('wires').append(path)
+  }
+}
+function matrix(title,hits,total,group){
+  const n=total.split(',').map(Number)
+  return '<div class="mat"><div class="caption">'+title+'</div>'+hits.split(',').map((v,i)=>{
+    const high=group & (8>>i)
+    const rate=(100*Number(v)/n[i]).toFixed(1)
+    return '<div class="cell'+(high?' high':'')+'"><span class="codes">'+['00','02','20','22'][i]+(high?' ↑':'')+'</span><b>'+rate+'%</b><small>'+Number(v)+' / '+n[i]+'</small></div>'
+  }).join('')+'</div>'
+}
+function markers(e){
+  const a=patterns.get(e.a), b=patterns.get(e.b), major=b.major.split(',').map(Number)
+  return '<details><summary>Marker positions and allele codes</summary><p>Branch · '+a.markers.split(',').join(' · ')+'. Middle code '+a.major.split(',')[1]+'.</p><p>Partner · '+b.markers.split(',').join(' · ')+'. Codes '+(2-major[0])+' and '+major[1]+'. Positions are in base pairs on GRCh37. Alleles follow map order.</p></details>'
+}
+function show(k){
+  current=k
+  const selected=links(k), p=patterns.get(k), branch=p.role==='branch'
+  for(const [key,b] of nodes){
+    b.className=key===k?'active':selected.some(e=>key===e.a||key===e.b)?'linked':''
+    b.setAttribute('aria-pressed',String(key===k))
+  }
+  $('name').textContent=(branch?'Branch':'Partner')+' on chromosome '+p.chrom+' · '+p.start+' cM'
+  $('explain').textContent='Green cells (↑) mark the combinations predicted to have a higher partner frequency. At the held-out sites the same cells scored highest among the 14 possible groupings.'
+  $('pairs').innerHTML=selected.map(e=>{
+    const q=patterns.get(branch?e.b:e.a)
+    return '<section class="pair"><h3>'+(branch?'Partner':'Branch')+' on chromosome '+q.chrom+' · '+q.start+' cM</h3><div class="mats">'+matrix('Discovery',e.discovery,e.mass,e.group)+matrix('Held-out sites',e.observed,e.total,e.group)+'</div><p class="prob">Adjusted probabilities · Technical '+e.technical_probability+' &nbsp; / &nbsp; Local '+e.local_probability+'</p>'+markers(e)+'</section>'
+  }).join('')
+  draw()
+}
+show(current)
+new ResizeObserver(draw).observe($('graph'))
+</script>
+</html>

@@ -49,6 +49,10 @@ A researcher may know an interval, a sequence within it or a proposed grouping o
 
 The [starting point experiment](guidance/README.md) illustrates why the distinction matters. A difference between two group averages replicated even though one exceptional combination accounted for the entire difference. Comparing alternative groupings revealed the exception. Starting from a single distant interval also let the search find a branch and ask which other patterns recur with it. When two searches use the same underlying observations, their agreement measures consistency. Independent confirmation requires separate evidence.
 
+### When several branches share partners
+
+Two branches can predict the same pair of distant patterns. The [historical search](empirical/README.md) found three such branches. Their links can also arise when all five patterns are more frequent in the same populations. To study that arrangement, keep the grouping and counts for each link, the evidence shared across links and the list of partners each branch could have selected. Repeat the entire selection under controls that preserve local population composition. A test of a newly recognized arrangement needs fresh observations beyond those used to notice it or evaluate its individual links.
+
 ## How people connect patterns
 
 The [original network](https://github.com/dgoldman0/genetic-networks) connects people through supported comparisons on particular intervals. In the atlas, the evidence linking people to patterns forms a bipartite graph. If we knew both copies throughout an interval, we could also draw each person as an edge joining their two patterns. The first example would then give either a star around X or a triangle between X, Y and Z.

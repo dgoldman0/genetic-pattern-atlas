@@ -42,7 +42,7 @@ def decisions(data):
                                  'fit','test','baseline','single','additive')}
         row.update(form=form(r['group']),positive=int(positive),repeat=int(repeat))
         for c in CONTROLS:
-            row[c] = f"{probability(c,'joint'):.3f}"
+            row[c+'_probability'] = f"{probability(c,'joint'):.3f}"
             row[c+'_interaction'] = f"{probability(c,'nonadditive'):.3f}"
         row.update(broad=int(broad),local=int(local),exact=int(exact),higher=int(higher))
         out.append(row)

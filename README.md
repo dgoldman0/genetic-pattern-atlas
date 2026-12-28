@@ -10,6 +10,8 @@ The [public historical networks](https://github.com/dgoldman0/genetic-networks) 
 
 ## What the evidence supports
 
+**Which patterns recur together in historical DNA?** In the [historical search](empirical/README.md), the atlas chose 22 links between marker combinations on different chromosomes. At 1,025 sites excluded from discovery, all 22 predicted which combinations would have higher partner frequencies. Three branches even selected the same two distant partners. Shuffling observations within local groups frequently produced similarly strong links and shared partners. No prediction passed the local control. The longer inferred sequences had too few observations to test.
+
 **What can a starting pattern reveal?** In [fresh simulated searches](guidance/README.md), supplying two locations raised full recovery of a proposed kind of relationship from 29 to 184 of 256 cases with historical gaps in coverage. Most of the gain came from calibrating the cutoff for the narrower search. All 202 reports identified the right grouping, but 18 missed the requirement for recognizing which observations carried the patterns. Starting with only one location, the atlas also followed a relationship to a second partner on a third chromosome. Both steps succeeded in 126 of 128 trials with both copies visible and 21 with historical gaps.
 
 **Can the atlas discover a relationship between patterns?** In a [blinded simulation](structures/README.md), we reversed which combinations of extensions predicted a distant pattern while keeping every pair count among the planted patterns fixed. The search found the locations, patterns and correct direction in 249 of 256 searches with both chromosome copies visible. It recovered 212 with one allele per marker and 64 with historical gaps in coverage. With those gaps, 9 of 73 reports were wrong. The search knew the form of the relationship. The single-allele results establish co-occurrence in the simulation and leave the physical copy unresolved.
@@ -30,6 +32,7 @@ The [public historical networks](https://github.com/dgoldman0/genetic-networks) 
 
 | Question | What to read |
 |---|---|
+| Which combinations predict patterns at other historical sites? | [Historical pattern search](empirical/README.md) and [interactive graph](empirical/REPRODUCE.md#explore-the-graph) |
 | What does the atlas discover from one starting interval, a sequence or a proposed relationship? | [Starting patterns and alternative groupings](guidance/README.md) |
 | Can two extensions together reveal an association that each hides alone? | [Discovery of compound patterns](structures/README.md) |
 | Can separate patterns distinguish two family connections at the same site? | [Cross-chromosome comparisons](multilocus/README.md) |
