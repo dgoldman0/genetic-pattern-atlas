@@ -6,6 +6,7 @@ from hashlib import sha256
 import json
 import math
 from pathlib import Path
+import re
 from typing import Any, Iterable
 
 import numpy as np
@@ -40,15 +41,59 @@ CATALOG_REVIEW_PRESETS: dict[str, tuple[str, ...]] = {
     "strict": ("none",),
     "clean_pass": ("none", "pass"),
     "clean": ("none", "pass", "lineage_unknown", "damage_unknown"),
-    "catalog": REVIEW_ORDER,
+    "catalog": ("none", "pass", "lineage_unknown", "damage_unknown", "provisional_pass"),
+    "catalog_v2": REVIEW_ORDER,
 }
 
+BENIGN_UDG_WARNING_REVIEWS: frozenset[str] = frozenset({
+    "warning",
+    "archive warning",
+    "Pass, archive warning",
+    "mt_unknown,warning",
+})
 
-def classify_review(review: str) -> str:
-    """Classify a source review string, exposing exact zero-warning PROVISIONAL_PASS separately."""
+_UDG_DAMAGE_FLAG_RE = re.compile(r"^damage\.(ds\.half|ss\.USER)=(0?\.\d+)$")
+
+
+def is_benign_udg_damage_flags(flags: Iterable[str], *, min_rate: float = 0.01) -> bool:
+    """Return True iff flags are non-empty and every flag is a passing UDG terminal-damage note."""
+    seen = False
+    for raw in flags:
+        m = _UDG_DAMAGE_FLAG_RE.match(str(raw).strip())
+        if m is None or float(m.group(2)) < min_rate:
+            return False
+        seen = True
+    return seen
+
+
+def _udg_recorded_damage_ids(source: IntervalRelease) -> frozenset[str]:
+    """Identify people whose checksummed lineage flags record only benign UDG terminal damage."""
+    raw = source.registry.read_file("context/merged/lineages.jsonl")
+    flags_by_person: dict[str, set[str]] = defaultdict(set)
+    for line in raw.splitlines():
+        if not line:
+            continue
+        row = json.loads(line)
+        if row.get("kind") != "observation":
+            continue
+        pid = str(row["person"])
+        for fl in row.get("flags", ()):
+            flags_by_person[pid].add(str(fl))
+    return frozenset(
+        pid
+        for pid, fls in flags_by_person.items()
+        if is_benign_udg_damage_flags(fls)
+    )
+
+
+def classify_review(review: str, *, udg_damage_only: bool = False) -> str:
+    """Classify a source review string, exposing PROVISIONAL_PASS and verified UDG damage notes."""
     cls = review_class(review)
-    if cls == "other" and review == "PROVISIONAL_PASS":
-        return "provisional_pass"
+    if cls == "other":
+        if review == "PROVISIONAL_PASS":
+            return "provisional_pass"
+        if udg_damage_only and review in BENIGN_UDG_WARNING_REVIEWS:
+            return "damage_recorded"
     return cls
 
 
@@ -212,7 +257,9 @@ def load_catalog_release(
 
     source = read_intervals(release_dir, expected_collection)
     roster = read_tsv(roster_path)
-    native_reviews = tuple(r for r in REVIEW_ORDER if r != "provisional_pass" and r in review_set)
+    native_reviews = tuple(
+        r for r in REVIEW_ORDER if r not in ("provisional_pass", "damage_recorded") and r in review_set
+    )
     screen_reviews = native_reviews if native_reviews else ("none",)
     index, selection = source.screen(roster, reviews=screen_reviews)
     if not native_reviews:
@@ -223,8 +270,27 @@ def load_catalog_release(
             gid = row["genetic_id"]
             if row["role"] == "PRIMARY" and source.panel.people[gid]["review"] == "PROVISIONAL_PASS":
                 index[gid] = i
+    udg_damage_ids: frozenset[str] = frozenset()
+    if "damage_recorded" in review_set:
+        udg_damage_ids = _udg_recorded_damage_ids(source)
+        for i in selection.indices:
+            row = roster[i]
+            gid = row["genetic_id"]
+            if (
+                row["role"] == "PRIMARY"
+                and gid not in index
+                and source.panel.people[gid]["review"] in BENIGN_UDG_WARNING_REVIEWS
+                and gid in udg_damage_ids
+            ):
+                index[gid] = i
 
-    review_by_gid = {gid: classify_review(source.panel.people[gid]["review"]) for gid in index}
+    review_by_gid = {
+        gid: classify_review(
+            source.panel.people[gid]["review"],
+            udg_damage_only=(gid in udg_damage_ids),
+        )
+        for gid in index
+    }
     review_counts = Counter(review_by_gid.values())
 
     axes = None

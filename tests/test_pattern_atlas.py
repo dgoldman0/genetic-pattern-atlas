@@ -362,7 +362,10 @@ class TestMultiCopyAndModels(unittest.TestCase):
         from pattern_atlas.models.short_ld import fit_local_templates
         import numpy as np
 
-        # Review classifier: admits exact PROVISIONAL_PASS while keeping warnings and holds out
+        # Review classifier: admits exact PROVISIONAL_PASS and verified UDG terminal-damage notes
+        # while keeping contamination warnings, untreated minus libraries, and holds out
+        from pattern_atlas.adapters.discovery import is_benign_udg_damage_flags
+
         self.assertEqual(classify_review("none"), "none")
         self.assertEqual(classify_review("Pass"), "pass")
         self.assertEqual(classify_review("MERGE_PASS"), "pass")
@@ -372,6 +375,20 @@ class TestMultiCopyAndModels(unittest.TestCase):
         self.assertEqual(classify_review("PROVISIONAL_PASS, archive warning"), "other")
         self.assertEqual(classify_review("archive warning"), "other")
         self.assertEqual(classify_review("identity hold on pairwise check"), "other")
+        self.assertEqual(classify_review("warning", udg_damage_only=True), "damage_recorded")
+        self.assertEqual(classify_review("archive warning", udg_damage_only=True), "damage_recorded")
+        self.assertEqual(classify_review("Pass, archive warning", udg_damage_only=True), "damage_recorded")
+        self.assertEqual(classify_review("mt_unknown,warning", udg_damage_only=True), "damage_recorded")
+        self.assertEqual(classify_review("identity hold on pairwise check", udg_damage_only=True), "other")
+        self.assertEqual(classify_review("Questionable, archive warning", udg_damage_only=True), "other")
+        self.assertTrue(is_benign_udg_damage_flags(["damage.ds.half=0.029"]))
+        self.assertTrue(is_benign_udg_damage_flags(["damage.ss.USER=0.045"]))
+        self.assertFalse(is_benign_udg_damage_flags([]))
+        self.assertFalse(is_benign_udg_damage_flags(["damage.ds.half=0.008"]))
+        self.assertFalse(is_benign_udg_damage_flags(["damage.ds.minus=0.054"]))
+        self.assertFalse(is_benign_udg_damage_flags(["damage.ds.minus=0.073, possible wrong bam"]))
+        self.assertFalse(is_benign_udg_damage_flags(["mtcontam=[0.954,0.978]"]))
+        self.assertFalse(is_benign_udg_damage_flags(["damage.ds.half=0.025", "mtcontam=[0.954,0.978]"]))
 
         # MarkerAxis physical-bp projection never translates offset cM and rejects wrong builds
         with TemporaryDirectory() as tmp:

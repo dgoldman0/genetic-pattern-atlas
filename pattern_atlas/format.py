@@ -27,6 +27,7 @@ REVIEW_ORDER: tuple[str, ...] = (
     "lineage_unknown",
     "damage_unknown",
     "provisional_pass",
+    "damage_recorded",
 )
 REVIEW_RANK: dict[str, int] = {r: i for i, r in enumerate(REVIEW_ORDER)}
 

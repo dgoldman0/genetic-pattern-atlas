@@ -53,6 +53,7 @@ def run_build(
     include_alternate_maps: bool = True,
     include_jewish_exploratory: bool = True,
     include_pair_cores: bool = True,
+    source_panel: str = "merged_45panel",
 ) -> dict[str, Any]:
     if mode not in ("benchmark", "catalog"):
         raise ValueError(f"Unknown build mode {mode!r}; expected 'benchmark' or 'catalog'")
@@ -79,6 +80,8 @@ def run_build(
             chroms=chroms,
             expected_collection=expected_collection,
         )
+    if source_panel != "merged_45panel":
+        plan["source_panel"] = source_panel
     t_part = time.perf_counter()
 
     packed, _, tv_map = load_packed_panel(panel_dir)
@@ -213,6 +216,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--exclude-pair-cores", action="store_true")
     parser.add_argument("--include-evaluation", action="store_true")
     parser.add_argument("--n-pcs", type=int, default=10)
+    parser.add_argument("--source-panel", default="merged_45panel", help="Source genotype bundle label recorded on blocks")
     args = parser.parse_args(argv)
 
     chroms = parse_chroms(args.chroms)
@@ -231,6 +235,7 @@ def main(argv: list[str] | None = None) -> int:
         include_alternate_maps=not args.exclude_alternate_maps,
         include_jewish_exploratory=not args.exclude_jewish_exploratory,
         include_pair_cores=not args.exclude_pair_cores,
+        source_panel=args.source_panel,
     )
     print(json.dumps(report, indent=2, sort_keys=True))
     return 0

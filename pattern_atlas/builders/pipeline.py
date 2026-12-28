@@ -314,6 +314,8 @@ def _catalog_core_provenance(
         "has_exploratory": has_exploratory,
         "has_unassessed": has_unassessed,
     }
+    if "damage_recorded" in rev_counts:
+        vertex_meta["has_damage_recorded"] = True
     block_prov: dict[str, Any] = {
         "window_type": "ibd_core",
         "core_tier": core_tier,
@@ -367,7 +369,7 @@ def build_and_evaluate(
     is_catalog = plan.get("mode") == "catalog"
     chroms = tuple(int(c) for c in plan["chroms"])
     source_release = plan["release"]
-    source_panel = "merged_45panel"
+    source_panel = str(plan.get("source_panel") or "merged_45panel")
     roles_raw = plan["roles"]
     person_review: dict[int, str] = {int(k): str(v) for k, v in plan.get("person_review", {}).items()}
     catalog_reviews = plan.get("policy", {}).get("reviews", ["none"])

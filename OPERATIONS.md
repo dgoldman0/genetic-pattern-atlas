@@ -73,6 +73,29 @@ pattern-atlas verify "$OUT/store"
 diff -qr work/archives/atlas-catalog-v1/store "$OUT/store"
 ```
 
+### Verified descriptive catalog (`atlas-catalog-v2`)
+
+The expanded 22-autosome descriptive catalog (`--mode catalog --review-policy catalog_v2 --chroms 1-22 --source-panel merged_45panel_tarrega`) builds against `genetic-networks` collection `5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b` using the complete `14,478`-row Tàrrega-inclusive bundle (`--bundle-id 8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33`, covering `14,475 / 14,475` canonical profiles) and the `catalog_v2` review policy, which adds the `damage_recorded` tier exclusively for primary profiles whose checksummed `context/merged/lineages.jsonl` flags record only passing UDG terminal damage (`damage.ds.half` / `damage.ss.USER >= 0.01`, excluding contamination warnings, untreated `minus` damage warnings, and identity holds). It is cached outside Git at `work/archives/atlas-catalog-v2/` (`288,908,380` bytes across the 7 store files) and matched a concurrent repeat build byte for byte.
+
+- **Store census:** `24,005` evidence blocks, `28,567` pattern vertices, `44,955` person incidences (`44,938` supported across `13,173` eligible / `2,810` fit individuals), `257,621` edges (`255,082` cross-scale), and `27,515` allele profiles.
+- **Pattern breakdown:** `14,766` `ibd_clade:core_segment` vertices span `13,025` cores (`6,717` `multi_ge3`, `6,308` measured `pair_2`, `1,142` multi-copy, `506` with `max_review_tier=damage_recorded`, and `4,818` matching `--strict-standard`); `13,801` `short_ld:local_haplotype` vertices span `3,660` windows fit on `8,273` non-IBD genomes.
+- **Map and Jewish coverage:** `10,111` `grch37_1240k_std`, `2,323` `grch37_pacific_offset`, `293` `grch37_armenia_offset`, `277` `grch37_jewish_imputed` (`130` from `jewish-exploratory`, `51` `multi_ge3` cores, all `7` registered Tàrrega and `7` UDG-repaired Erfurt profiles admitted while contamination-flagged `I14852.AG.TW` remains excluded), and `21` `grch37_mediterranean_legacy` cores, with `0` dropped physical-`bp` projections.
+- **Manifest pin (`store/manifest.json`):** `2,072` bytes, SHA-256 `5763ba50159e509afbb05b06bdb8907b73e14f7e8d13509e118ccf2d7992292c`.
+- **Profiles archive (`store/profiles.npz`):** `262,788,195` bytes, SHA-256 `75dab57d078edeb3b83a273a0e59df33fad9ccc03d1701d816b8cd2eeb461784`.
+- **Build report (`build_report.json`):** `3,262` bytes, SHA-256 `baae9c5486817ad22a54c0dda569706d76faf84e2e66ada1812025fd877ac4cf`. Two concurrent single-threaded builds finished in `12m 03s` and `12m 05s` with `6.49 GiB` peak memory each and produced byte-identical store files.
+
+```sh
+PANEL=$(python3 -B "$REGISTRY/genotype_bundle.py" "$RELEASE" \
+  --bundle-id 8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33)
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+nice -n 15 python3 -B -W error -m pattern_atlas.builders.run_build \
+  --release-dir "$RELEASE" --expected-collection "$COLLECTION" --panel-dir "$PANEL" \
+  --mode catalog --review-policy catalog_v2 --chroms 1-22 \
+  --source-panel merged_45panel_tarrega --name atlas-catalog-v2 --out-dir "$OUT"
+pattern-atlas verify "$OUT/store"
+diff -qr work/archives/atlas-catalog-v2/store "$OUT/store"
+```
+
 ### Reproduce the autosomal benchmark
 
 Set `REGISTRY` to the Genetic Networks checkout and `OUT` to a fresh directory. Genetic Networks maintains the [four-file genotype bundle](https://github.com/dgoldman0/genetic-networks/blob/main/GENOTYPES.md) separately from the portable registry. Its verifier selects the bundle by collection digest and checks the release and bundle files against their pins. To check an external copy, add `--bundle DIR` to the verifier command.
