@@ -682,7 +682,6 @@ def _simulate_s1_replicate(
 
     # Epoch-by-epoch generation
     epochs_by_ladder: dict[str, list[EpochData]] = {lad: [] for lad in ladders}
-    step_shift = 2 if (subtype == "H1b_loc" and breadth_l >= 6) else 1
 
     for t in range(N_HORIZONS):
         disc_rows = _draw_horizon_indices(st.ind_pools[(split_half, t, "disc")], n_disc_sched[t], rng)
@@ -730,7 +729,13 @@ def _simulate_s1_replicate(
                     groups.append((car, {slot_of[k % n_cand]: 1 for k in range(breadth_l)}, "early_decay"))
             elif subtype == "H1b_loc":
                 # Unanchored Ship-of-Theseus sliding window across chromosomes (0% endpoint overlap at H4!)
-                start_l = t * step_shift
+                if breadth_l <= 4:
+                    start_l = t
+                elif breadth_l <= 8:
+                    start_l = 2 * t
+                else:
+                    # Guarantees exact 0/L endpoint overlap at t=N_HORIZONS-1 inside n_cand >= 2*L
+                    start_l = int(round(t * breadth_l / (N_HORIZONS - 1)))
                 act_logical = [(start_l + k) % n_cand for k in range(breadth_l)]
                 car = rng.random(n) < rho
                 groups.append((car, {slot_of[x]: 1 for x in act_logical}, "early_decay"))
@@ -742,7 +747,7 @@ def _simulate_s1_replicate(
                     ci = slot_of[k]
                     s_max = cand_specs[ci].model.n_states
                     # Flip from state 1 to state 2 across epochs 1..4 so t=0 is all 1, t=4 is all 2
-                    threshold_t = int(round((k + 1) * 4.0 / breadth_l))
+                    threshold_t = max(1, int(round((k + 1) * 4.0 / breadth_l)))
                     st_val = 2 if (t >= threshold_t and s_max >= 3) else 1
                     st_map[ci] = st_val
                 groups.append((car, st_map, "early_decay"))

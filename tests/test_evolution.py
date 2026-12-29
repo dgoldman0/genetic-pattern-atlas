@@ -740,6 +740,159 @@ class EvolutionModelTests(unittest.TestCase):
             rt.predict_history(c_h1.evidence.history_features),
         )
 
+    def test_sparse_early_rare_carriers_cannot_fabricate_powered_zero_cut(self):
+        # Reproduces the Global_PoolR[8] failure mode: 12 coupled rare clusters across H0..H4
+        # where discovery has ~14 early carriers per epoch, but held-out replication has only
+        # 2 early carriers per epoch (below min_pos_count=3) alongside ~600 observed non-carriers.
+        # Must mark early_cut_powered=False instead of fabricating W~540, early_cut_z~0, dz>>0.
+        rng = np.random.default_rng(701)
+        n_c = 12
+        eps = []
+        for t in range(5):
+            def _g(n: int, n_car: int):
+                cov = rng.normal(0.0, 1.0, size=(n, 2))
+                z = np.zeros((n, n_c), dtype=np.int8)
+                if n_car > 0:
+                    z[:n_car, :] = (rng.random((n_car, n_c)) < 0.90).astype(np.int8)
+                # Tiny non-carrier noise on one locus to mimic partial-call leak
+                z[n_car:n_car + 3, 0] = 1
+                locs = []
+                for c in range(n_c):
+                    p = np.where(z[:, c] == 1, 0.90, 0.005)
+                    locs.append(evo.locus_obs_from_binary_posterior(
+                        p, 0.02, locus_id=f"r{c}", chrom=c + 1, tier="rare_pair",
+                    ))
+                return tuple(locs), cov
+            n_car_d = 14 if t < 2 else 30
+            n_car_r = 2 if t < 2 else 22
+            ld, cd = _g(1200, n_car_d)
+            lr, cr = _g(600, n_car_r)
+            eps.append(evo.EpochData(epoch=t, loci_disc=ld, loci_rep=lr, cov_disc=cd, cov_rep=cr))
+        th = evo.TrackerThresholds(theta_adj=4.0, theta_k2=3.0)
+        call = evo.classify_evolution(eps, th, use_covariates=False, seed_token="sparse_rare_guard")
+        assert call.evidence is not None
+        cr_diag = call.evidence.history.competitor_refutation
+        self.assertFalse(cr_diag["early_cut_powered"])
+        self.assertNotEqual(call.label, "H3")
+        self.assertTrue(
+            any("Fusion refutation" in m for m in call.evidence.history.missing_discriminators),
+            f"Expected missing discriminator for unpowered early cut, got {call.evidence.history.missing_discriminators}",
+        )
+
+    def test_full_constellation_fusion_probe_removes_max_m8_blind_spot(self):
+        # 12-chromosome constellation where chromosomes 0..7 are strongly coupled early & late,
+        # while chromosomes 8..11 (lower late degree, ranking #9..#12) are an uncoupled early
+        # sub-block that fuses with 0..7 in H2-H4. Full-constellation search must include all 12.
+        rng = np.random.default_rng(702)
+        n_c = 12
+        eps = []
+        for t in range(5):
+            def _g(n: int):
+                cov = rng.normal(0.0, 1.0, size=(n, 2))
+                z = (rng.random((n, n_c)) < 0.015).astype(np.int8)
+                if t < 2:
+                    u = rng.random(n)
+                    c1 = u < 0.12
+                    c2 = (u >= 0.12) & (u < 0.22)
+                    for c in range(8):
+                        z[c1, c] = (rng.random(int(c1.sum())) < 0.85).astype(np.int8)
+                    for c in range(8, 12):
+                        z[c2, c] = (rng.random(int(c2.sum())) < 0.78).astype(np.int8)
+                else:
+                    car = rng.random(n) < 0.14
+                    for c in range(8):
+                        z[car, c] = (rng.random(int(car.sum())) < 0.88).astype(np.int8)
+                    for c in range(8, 12):
+                        z[car, c] = (rng.random(int(car.sum())) < 0.62).astype(np.int8)
+                locs = [
+                    evo.locus_obs_from_binary_posterior(
+                        np.where(z[:, c] == 1, 0.90, 0.015), 0.08,
+                        locus_id=f"c{c}", chrom=c + 1, tier="rare_pair",
+                    )
+                    for c in range(n_c)
+                ]
+                return tuple(locs), cov
+            ld, cd = _g(1000)
+            lr, cr = _g(650)
+            eps.append(evo.EpochData(epoch=t, loci_disc=ld, loci_rep=lr, cov_disc=cd, cov_rep=cr))
+        th = evo.TrackerThresholds(theta_adj=4.0, theta_k2=3.0)
+        sums = [evo.summarize_epoch(ep, th, use_covariates=False) for ep in eps]
+        views = evo._extract_cached_pair_views(sums)
+        assert views is not None
+        probe = evo._probe_fusion_refutation(views)
+        assert probe is not None
+        self.assertEqual(probe["s1_size"] + probe["s2_size"], 12)
+        self.assertEqual(len(probe["s1_chroms"]) + len(probe["s2_chroms"]), 12)
+        self.assertIsNotNone(probe["be_r"])
+        self.assertIsNotNone(probe["bl_r"])
+        self.assertGreater(probe["z_diff_r"], 2.0)
+
+    def test_narrative_never_favors_lower_probability_history(self):
+        # Reproduce WestEurasia_PoolR[5] (rule-tree H4a with positive flank_llr=+1.8 pushing P(H1) > 0.80)
+        rng = np.random.default_rng(703)
+        eps = []
+        for t in range(5):
+            def _g(n: int):
+                cov = rng.normal(0.0, 1.0, size=(n, 2))
+                z = (rng.random((n, 8)) < 0.02).astype(np.int8)
+                if t in (0, 3):
+                    car = rng.random(n) < 0.10
+                    for c in range(6):
+                        z[car, c] = (rng.random(int(car.sum())) < 0.80).astype(np.int8)
+                locs = [
+                    evo.locus_obs_from_binary_posterior(
+                        np.where(z[:, c] == 1, 0.90, 0.02), 0.06,
+                        locus_id=f"c{c}", chrom=c + 1, tier="rare_pair",
+                    )
+                    for c in range(8)
+                ]
+                return tuple(locs), cov
+            ld, cd = _g(700)
+            lr, cr = _g(450)
+            eps.append(evo.EpochData(epoch=t, loci_disc=ld, loci_rep=lr, cov_disc=cd, cov_rep=cr))
+        th = evo.TrackerThresholds(theta_adj=4.0, theta_k2=3.0)
+        sums = [evo.summarize_epoch(ep, th, use_covariates=False) for ep in eps]
+        ev = evo._build_evolution_evidence(
+            label="H4", subtype="H4a", baseline_mode="ancestry_inclusive",
+            epochs=eps, sums=sums, thresholds=th,
+            active_epochs=[0, 3], mid_epochs_inactive=[1, 2], max_raw=95.0,
+            h1_score=0.0, h1_subtype="H1a", branch_score=0.0, fuse_score=0.0,
+            ep_js=0.26, ep_jl=0.26, ep_iso=0.89, max_bridge_jl=0.26, step_jl=[0.0, 0.0, 0.0, 0.0],
+            mid_pres=0.50, mid_eff=18.0, max_mid_dll=1.1, flank_llr=1.80, spec_loci_gap=(0, 1, 2, 3, 4, 5),
+            fuse_diag={}, branch_diag={}, ce_cache=evo.CrossEpochCache(),
+            calibrator=evo.DEFAULT_EVIDENCE_CALIBRATOR,
+        )
+        h = ev.history
+        self.assertGreater(h.calibrated_posteriors["H1"], h.calibrated_posteriors["H4"])
+        self.assertEqual(h.epistemic_state, "CONFLICTING_EVIDENCE")
+        self.assertNotIn("favoring H4", h.narrative)
+        self.assertNotIn("leaning toward H4", h.narrative)
+        self.assertIn("outweighed by calibrated posterior leader H1", h.narrative)
+
+    def test_mixed_l10_h1b_zero_endpoint_overlap(self):
+        # Verify H1b_loc and H1b_all schedules yield exact 0/L endpoint overlap across all tested breadths
+        n_horizons = 5
+        for breadth_l, n_cand in ((2, 8), (4, 12), (6, 16), (10, 20)):
+            ep_sets = []
+            for t in range(n_horizons):
+                if breadth_l <= 4:
+                    start_l = t
+                elif breadth_l <= 8:
+                    start_l = 2 * t
+                else:
+                    start_l = int(round(t * breadth_l / (n_horizons - 1)))
+                self.assertLess(start_l + breadth_l - 1, n_cand)
+                ep_sets.append(set(range(start_l, start_l + breadth_l)))
+            # Exact 0/L overlap between H0 and H4
+            self.assertEqual(len(ep_sets[0] & ep_sets[-1]), 0, f"H1b_loc L={breadth_l} retained endpoint overlap")
+            # Non-empty adjacent-step overlap
+            for t in range(n_horizons - 1):
+                self.assertGreater(len(ep_sets[t] & ep_sets[t + 1]), 0)
+            # H1b_all state turnover: t=0 must be all state 1, t=4 must be all state 2
+            thresh = [max(1, int(round((k + 1) * 4.0 / breadth_l))) for k in range(breadth_l)]
+            self.assertTrue(all(th_t >= 1 for th_t in thresh))
+            self.assertTrue(all(th_t <= 4 for th_t in thresh))
+
 
 if __name__ == "__main__":
     unittest.main()

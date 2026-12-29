@@ -184,6 +184,7 @@ class CorrStats:
     w: float        # inverse variance = n_eff - 3 (> 0)
     z: float        # zeta * sqrt(w)
     n_eff: float    # observed joint count n_v or Kish effective carrier count
+    min_block_carriers: float = 0.0  # min Kish effective positive-carrier count across the two signals
 
 
 @dataclass(frozen=True)
@@ -278,6 +279,7 @@ class TrackerThresholds:
     theta_br_jump: float = 1.8       # min Fisher-z effect-size shift |Z_delta_zeta| for new H2a branching
     min_pair_w: float = 80.0         # min pooled joint effective weight sum(n_v - 3) per period
     min_excl_w: float = 20.0         # min pooled carrier-weighted Kish weight sum(n_eff - 3)
+    min_cut_carriers: float = 8.0    # min pooled Kish effective positive carriers per block for cut power
 
 
 @dataclass(frozen=True)
@@ -1802,6 +1804,14 @@ def _cross_module_coupling_stats(
     return _corr_stats(sig0, sig1, valid), float(valid.sum())
 
 
+def _neff_positive(centered: np.ndarray) -> float:
+    """Kish effective count of positive-residual carriers (exact k for binary k-of-N rare indicators)."""
+    pos = np.maximum(centered, 0.0)
+    s = float(pos.sum())
+    sq = float((pos * pos).sum())
+    return float((s * s) / sq) if (s > 1e-9 and sq > 1e-12) else 0.0
+
+
 def _corr_stats(
     x: np.ndarray,
     y: np.ndarray,
@@ -1824,7 +1834,14 @@ def _corr_stats(
     r = float(np.clip((dx @ dy) / math.sqrt(vx * vy), -0.995, 0.995))
     zeta = float(math.atanh(r))
     w = float(max(n_v - 3, 1))
-    return CorrStats(zeta=zeta, w=w, z=float(zeta * math.sqrt(w)), n_eff=float(n_v))
+    min_car = min(_neff_positive(dx), _neff_positive(dy))
+    return CorrStats(
+        zeta=zeta,
+        w=w,
+        z=float(zeta * math.sqrt(w)),
+        n_eff=float(n_v),
+        min_block_carriers=float(min_car),
+    )
 
 
 def _weighted_corr_stats(
@@ -1868,7 +1885,14 @@ def _ivw_pool(per_t: list[CorrStats | None]) -> CorrStats | None:
         return None
     zeta_p = float(sum(s.w * s.zeta for s in vals) / w_tot)
     n_eff_tot = float(sum(s.n_eff for s in vals))
-    return CorrStats(zeta=zeta_p, w=w_tot, z=float(zeta_p * math.sqrt(w_tot)), n_eff=n_eff_tot)
+    car_tot = float(sum(s.min_block_carriers for s in vals))
+    return CorrStats(
+        zeta=zeta_p,
+        w=w_tot,
+        z=float(zeta_p * math.sqrt(w_tot)),
+        n_eff=n_eff_tot,
+        min_block_carriers=car_tot,
+    )
 
 
 def _fisher_diff_z(early: CorrStats | None, late: CorrStats | None) -> float | None:
@@ -1961,12 +1985,23 @@ def _epoch_pair_corr_mats(
 
 
 def _block_signal(std_r: np.ndarray, obs: np.ndarray, cols: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
-    """Composite standardized residual sum and exact any-observed mask across distinct-chrom states."""
-    if len(cols) == 1:
-        c = cols[0]
+    """Composite standardized residual sum strictly over carrier-active columns.
+
+    Zeroed columns (lacking genuine carrier variance in `_std_resid_matrix`) are excluded
+    from both the signal sum and the observation mask so non-carrier observations at
+    inactive rare loci cannot fabricate powered zero-correlation cuts. Multi-locus blocks
+    require at least half of their constituent loci to be active in the epoch.
+    """
+    n = std_r.shape[0]
+    act_cols = [c for c in cols if bool(np.any(std_r[:, c] != 0.0))]
+    min_active = 1 if len(cols) <= 1 else max(1, (len(cols) + 1) // 2)
+    if len(act_cols) < min_active:
+        return np.zeros(n, dtype=np.float64), np.zeros(n, dtype=bool)
+    if len(act_cols) == 1:
+        c = act_cols[0]
         return std_r[:, c], obs[:, c]
-    sub_r = std_r[:, list(cols)]
-    sub_o = obs[:, list(cols)]
+    sub_r = std_r[:, act_cols]
+    sub_o = obs[:, act_cols]
     return sub_r.sum(axis=1), sub_o.any(axis=1)
 
 
@@ -2187,6 +2222,8 @@ def _nominate_cross_epoch_fusion(
     return {
         "s1_size": len(s1_star),
         "s2_size": len(s2_star),
+        "s1_chroms": sorted(int(chroms[i]) for i in s1_star),
+        "s2_chroms": sorted(int(chroms[i]) for i in s2_star),
         "w1_r": w1_r,
         "w2_r": w2_r,
         "be_r": be_r,
@@ -2235,10 +2272,11 @@ def _score_fusion_from_cache(
     ):
         return 0.0, diag
 
-    # Explicit observability / minimum joint sample weight gates (never mistake missingness for r=0)
+    # Explicit observability / minimum joint sample & carrier weight gates
     if (
         min(w1_r[1], w2_r[1], be_r.w, bl_r.w) < thresholds.min_pair_w
         or t0_r.w < 25.0
+        or min(be_r.min_block_carriers, bl_r.min_block_carriers) < thresholds.min_cut_carriers
     ):
         return 0.0, diag
 
@@ -2506,50 +2544,151 @@ def _probe_fusion_refutation(
 ) -> dict[str, Any] | None:
     """Discovery-selected weakest early cut evaluated on replication to test anti-Fusion (`H3`).
 
-    Finds the balanced distinct-chromosome bipartition with the lowest early between-block
-    coupling on discovery (giving `H3` fusion its strongest shot), then freezes that cut and
-    evaluates held-out early/late between-block coupling and Fisher-z change. If even this
-    weakest cut is already strongly coupled in early epochs, `H3` fusion is observably refuted.
+    Searches balanced distinct-chromosome bipartitions across ALL powered chromosomes in
+    the constellation (exhaustive for `m <= 8`; spectral Fiedler, early/late degree-ratio,
+    and top-8-extended seeds with deterministic 1-swap refinement for `m > 8`), requiring
+    carrier-powered blocks on discovery, then freezes that cut and evaluates held-out
+    early/late between-block coupling, effective carrier counts, and Fisher-z change.
     """
     chroms, std_d, std_r, obs_d, obs_r, zeta_d, w_d, _, _ = views
     z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
     z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
     pos_deg_late = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
-    cand = _select_distinct_chrom_states(pos_deg_late, chroms, max_m=8, min_score=0.8)
+    pos_deg_early = np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
+    cand = _select_distinct_chrom_states(pos_deg_late, chroms, max_m=22, min_score=0.8)
     if len(cand) < 4:
-        pos_deg_all = pos_deg_late + np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
-        cand = _select_distinct_chrom_states(pos_deg_all, chroms, max_m=8, min_score=0.4)
+        pos_deg_all = pos_deg_late + pos_deg_early
+        cand = _select_distinct_chrom_states(pos_deg_all, chroms, max_m=22, min_score=0.4)
     if len(cand) < 4:
         return None
 
     m = len(cand)
-    if m <= 5:
-        sz_list = (2,)
-    elif m == 6:
-        sz_list = (2, 3)
-    elif m == 7:
-        sz_list = (3,)
-    else:
-        sz_list = (4,)
+
+    def _eval_disc(s1: tuple[int, ...], s2: tuple[int, ...]) -> tuple[tuple[float, float], bool] | None:
+        be_d, _ = _ivw_between_blocks(std_d, obs_d, (0, 1), s1, s2)
+        bl_d, _ = _ivw_between_blocks(std_d, obs_d, (2, 3, 4), s1, s2)
+        if (
+            be_d is None
+            or bl_d is None
+            or be_d.w < 60.0
+            or bl_d.w < 60.0
+            or be_d.min_block_carriers < 6.0
+            or bl_d.min_block_carriers < 6.0
+        ):
+            return None
+        return (be_d.z, be_d.zeta / max(abs(bl_d.zeta), 1e-4)), (bl_d.z >= 1.5)
 
     best_late_ok: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
     best_any: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
-    for sz in sz_list:
-        for s1_idx in combinations(range(m), sz):
-            if 2 * sz == m and s1_idx[0] != 0:
+
+    def _consider(s1: tuple[int, ...], s2: tuple[int, ...]) -> tuple[tuple[float, float], bool] | None:
+        nonlocal best_late_ok, best_any
+        res = _eval_disc(s1, s2)
+        if res is None:
+            return None
+        key, late_ok = res
+        if late_ok and (best_late_ok is None or key < (best_late_ok[0], best_late_ok[1])):
+            best_late_ok = (key[0], key[1], s1, s2)
+        if best_any is None or key < (best_any[0], best_any[1]):
+            best_any = (key[0], key[1], s1, s2)
+        return res
+
+    if m <= 8:
+        if m <= 5:
+            sz_list: tuple[int, ...] = (2,)
+        elif m == 6:
+            sz_list = (2, 3)
+        elif m == 7:
+            sz_list = (3,)
+        else:
+            sz_list = (4,)
+        for sz in sz_list:
+            for s1_idx in combinations(range(m), sz):
+                if 2 * sz == m and s1_idx[0] != 0:
+                    continue
+                s1 = tuple(cand[i] for i in s1_idx)
+                s2 = tuple(cand[i] for i in range(m) if i not in s1_idx)
+                _consider(s1, s2)
+    else:
+        sz1 = m // 2
+        sz2 = m - sz1
+        seeds: list[tuple[list[int], list[int]]] = []
+
+        # Seed 1: Spectral Fiedler bipartition of early discovery coupling graph across all m chroms
+        a_sub = np.maximum(0.0, z_early_d[np.ix_(cand, cand)])
+        np.fill_diagonal(a_sub, 0.0)
+        lap = np.diag(a_sub.sum(axis=1)) - a_sub
+        _, vecs = np.linalg.eigh(lap)
+        fied = vecs[:, 1].copy()
+        for val in fied:
+            if abs(float(val)) > 1e-12:
+                if val < 0.0:
+                    fied = -fied
+                break
+        ord_f = sorted(range(m), key=lambda idx: (round(float(fied[idx]), 10), idx))
+        seeds.append(([cand[i] for i in ord_f[:sz1]], [cand[i] for i in ord_f[sz1:]]))
+
+        # Seed 2: Early-to-late degree ratio split (separates early-weak / late-attaching blocks)
+        ord_r = sorted(
+            range(m),
+            key=lambda idx: (float(pos_deg_early[cand[idx]]) / (float(pos_deg_late[cand[idx]]) + 1.0), idx),
+        )
+        seeds.append(([cand[i] for i in ord_r[:sz1]], [cand[i] for i in ord_r[sz1:]]))
+
+        # Seed 3: Top-8 exhaustive weakest cut extended greedily to remaining m - 8 chromosomes
+        top8 = cand[:8]
+        best8: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
+        for s1_idx in combinations(range(8), 4):
+            if s1_idx[0] != 0:
                 continue
-            s1 = tuple(cand[i] for i in s1_idx)
-            s2 = tuple(cand[i] for i in range(m) if i not in s1_idx)
-            be_d, _ = _ivw_between_blocks(std_d, obs_d, (0, 1), s1, s2)
-            bl_d, _ = _ivw_between_blocks(std_d, obs_d, (2, 3, 4), s1, s2)
-            if be_d is None or bl_d is None or be_d.w < 60.0 or bl_d.w < 60.0:
-                continue
-            key = (be_d.z, be_d.zeta / max(abs(bl_d.zeta), 1e-4))
-            if bl_d.z >= 1.5:
-                if best_late_ok is None or key < (best_late_ok[0], best_late_ok[1]):
-                    best_late_ok = (key[0], key[1], s1, s2)
-            if best_any is None or key < (best_any[0], best_any[1]):
-                best_any = (key[0], key[1], s1, s2)
+            s1_8 = tuple(top8[i] for i in s1_idx)
+            s2_8 = tuple(top8[i] for i in range(8) if i not in s1_idx)
+            r8 = _eval_disc(s1_8, s2_8)
+            if r8 is not None and r8[1]:
+                if best8 is None or r8[0] < (best8[0], best8[1]):
+                    best8 = (r8[0][0], r8[0][1], s1_8, s2_8)
+        if best8 is not None:
+            g1, g2 = list(best8[2]), list(best8[3])
+            for node in cand[8:]:
+                if len(g1) >= sz1:
+                    g2.append(node)
+                elif len(g2) >= sz2:
+                    g1.append(node)
+                else:
+                    c1 = float(np.mean([z_early_d[node, x] for x in g2]))
+                    c2 = float(np.mean([z_early_d[node, x] for x in g1]))
+                    if c1 <= c2:
+                        g1.append(node)
+                    else:
+                        g2.append(node)
+            seeds.append((g1, g2))
+
+        # Deterministic greedy 1-swap refinement on discovery for each full-m seed
+        for init_s1, init_s2 in seeds:
+            cur_s1, cur_s2 = list(init_s1), list(init_s2)
+            cur_res = _consider(tuple(cur_s1), tuple(cur_s2))
+            for _ in range(10):
+                best_swap: tuple[tuple[float, float], int, int, bool] | None = None
+                cur_key = (math.inf, math.inf) if cur_res is None else cur_res[0]
+                cur_ok = False if cur_res is None else cur_res[1]
+                for i1 in range(len(cur_s1)):
+                    for i2 in range(len(cur_s2)):
+                        ns1 = list(cur_s1)
+                        ns2 = list(cur_s2)
+                        ns1[i1], ns2[i2] = ns2[i2], ns1[i1]
+                        res = _consider(tuple(ns1), tuple(ns2))
+                        if res is None:
+                            continue
+                        nkey, nok = res
+                        better = (nok and not cur_ok) or (nok == cur_ok and nkey < cur_key)
+                        if better:
+                            if best_swap is None or (nok and not best_swap[3]) or (nok == best_swap[3] and nkey < best_swap[0]):
+                                best_swap = (nkey, i1, i2, nok)
+                if best_swap is None:
+                    break
+                _, i1, i2, nok = best_swap
+                cur_s1[i1], cur_s2[i2] = cur_s2[i2], cur_s1[i1]
+                cur_res = (best_swap[0], nok)
 
     chosen = best_late_ok if best_late_ok is not None else best_any
     if chosen is None:
@@ -2561,6 +2700,8 @@ def _probe_fusion_refutation(
     return {
         "s1_size": len(s1_star),
         "s2_size": len(s2_star),
+        "s1_chroms": sorted(int(chroms[i]) for i in s1_star),
+        "s2_chroms": sorted(int(chroms[i]) for i in s2_star),
         "be_r": be_r,
         "bl_r": bl_r,
         "z_diff_r": z_diff_r,
@@ -3275,92 +3416,92 @@ HISTORY_FEATURE_NAMES: tuple[str, ...] = (
 # validated out-of-sample on unseen split_half=1).
 DEFAULT_EVIDENCE_CALIBRATOR: EvidenceCalibrator | None = EvidenceCalibrator(
     existence_feature_names=EXISTENCE_FEATURE_NAMES,
-    existence_intercept=-8.516547,
-    existence_weights=(1.776085, 1.110499, 2.946983, 0.0, 3.00645),
+    existence_intercept=-8.515683,
+    existence_weights=(1.77688, 1.10952, 2.948131, 0.0, 3.00384),
     existence_temp=1.0,
     history_classes=HISTORY_CALIBRATION_CLASSES,
     history_feature_names=HISTORY_FEATURE_NAMES,
     history_feature_means=(
-        0.219839, 0.088472, 0.116622, 0.144772, 0.112601, 0.144772,
-        0.567136, 0.252011, 0.680786, 0.866271, 0.776139, 0.22974,
-        0.463623, 0.502314, 0.910061, 0.19365, 0.171069, 0.403582,
-        0.975546, 0.126398, -0.174128, -0.096131, -0.016398, 0.537534,
-        0.270059, 0.289454, -0.014999,
+        0.219839, 0.089812, 0.116622, 0.144772, 0.112601, 0.142091,
+        0.567359, 0.252011, 0.680833, 0.866191, 0.775871, 0.230281,
+        0.463129, 0.501273, 0.909997, 0.19344, 0.171069, 0.112788,
+        0.722911, 0.127387, -0.166225, -0.095467, -0.011015, 0.536193,
+        0.268973, 0.288937, -0.015077,
     ),
     history_feature_stds=(
-        0.414138, 0.28398, 0.320969, 0.351871, 0.316104, 0.351871,
-        0.229637, 0.434167, 0.200421, 0.146471, 0.192679, 0.326031,
-        0.252309, 0.250881, 0.111395, 0.238241, 0.489946, 0.692306,
-        0.919124, 0.424469, 0.672108, 0.340625, 0.386839, 0.498589,
-        0.423749, 0.392402, 0.422961,
+        0.414138, 0.285913, 0.320969, 0.351871, 0.316104, 0.349144,
+        0.230017, 0.434167, 0.200739, 0.146342, 0.192784, 0.325827,
+        0.253322, 0.251715, 0.111397, 0.237422, 0.489946, 0.376926,
+        0.871317, 0.424768, 0.666167, 0.339242, 0.381676, 0.498688,
+        0.423401, 0.392529, 0.422953,
     ),
-    history_intercept=(1.685925, 0.229308, -0.411413, -1.199578, 0.380025, -0.684267),
+    history_intercept=(1.996819, 0.662037, -0.363065, -1.455444, 0.424682, -1.265028),
     history_weights=(
         (
-            0.641948, -0.260197, -0.310692, -0.135597, 0.018674, -0.685774,
-            -0.116362, 0.107874, -0.01324, 0.06467, 0.562919, 1.283642,
-            -1.133233, 0.742466, 0.290575, 0.381275, -0.331239, 0.144815,
-            -0.673416, -0.222354, -0.071726, -0.186407, -0.111757, 0.450979,
-            -0.110711, 0.235911, 3.213331,
+            0.255793, -0.637666, -0.831839, -0.0725, 0.100453, -1.082754,
+            -0.032254, 0.178159, 0.317227, -0.418827, 0.798596, 2.575909,
+            -2.012718, 1.403607, 0.395315, 0.276062, -0.55332, 0.071315,
+            -0.568597, -0.487444, 0.03317, -0.248553, -0.116303, 0.531799,
+            -0.509573, 0.489866, 5.912974,
         ),
         (
-            -0.088142, 0.434933, 0.131155, -0.691233, -0.23824, 0.464904,
-            0.105178, -0.131734, 0.485297, -0.556521, 1.224321, -0.647647,
-            -0.103558, -0.645984, -0.212126, -0.242055, 0.035524, -0.099722,
-            0.372759, 0.283803, 1.113913, 0.178672, 0.609003, -1.277394,
-            0.352873, 0.072464, -0.007901,
+            0.21149, 0.797427, 0.418707, -1.044706, -0.210762, 0.550795,
+            -0.046547, -0.324105, 0.956606, -0.988588, 1.769899, -1.325549,
+            0.291696, -0.625854, -0.332434, -0.514978, 0.125491, 0.26755,
+            0.927774, 0.471185, 1.851574, -0.183799, 0.266371, -1.668668,
+            0.568566, 0.133212, -0.166769,
         ),
         (
-            0.009071, -0.081838, 0.518497, 0.45189, -0.222775, 0.562142,
-            -0.228048, -0.358596, -1.696519, -0.123912, 0.827558, -0.170172,
-            0.835283, 0.126994, -0.317712, 0.46973, 0.533138, -0.363292,
-            1.373143, 0.004465, -0.510374, -0.210978, -0.17809, -0.808333,
-            0.339467, -0.021891, 0.146317,
+            -0.024704, -0.133814, 0.727692, 0.627335, -0.57385, 0.833227,
+            -0.061575, -0.575354, -2.614957, 0.250552, 1.378016, -0.779978,
+            0.982341, 0.326377, -0.215252, 0.691919, 0.603944, 0.240619,
+            1.790832, 0.032169, -0.627681, -0.136861, -0.081284, -1.362739,
+            0.911527, -0.148476, 0.394974,
         ),
         (
-            -0.027895, -0.0009, -0.04624, 0.978392, 0.302696, -0.032726,
-            0.279698, 0.080736, -0.009926, 0.220336, -1.30949, -0.032518,
-            0.68841, 0.411899, 0.108815, -0.448743, -0.033454, 0.349666,
-            -0.379945, 0.039706, -0.049017, -0.043389, -0.392099, -0.810342,
-            1.230476, 0.111327, -1.742064,
+            -0.00883, 0.005121, -0.003426, 1.134206, 0.469612, -0.013081,
+            0.349816, 0.241293, -0.276788, 0.698849, -2.101412, -0.004983,
+            1.077838, 0.219139, 0.046103, -1.435317, -0.000872, -0.205948,
+            -0.979262, 0.0877, 0.169543, -0.311103, -0.773792, -2.075831,
+            1.327818, 0.068001, -3.476215,
         ),
         (
-            -0.276373, -0.086891, -0.208593, -0.12671, 0.502677, -0.216508,
-            -0.170954, 0.290175, 0.460006, 0.662269, -0.619302, -0.314957,
-            -0.477486, -0.650955, 0.237871, 0.102303, -0.150355, -0.264119,
-            0.002969, -0.101659, 0.099273, 0.353045, 0.123516, 1.250815,
-            -0.928703, 0.108081, -2.402732,
+            -0.299072, -0.036071, -0.285829, -0.020724, 0.672628, -0.242317,
+            -0.380788, 0.34172, 0.406009, 1.005883, -0.720711, -0.419479,
+            -0.567577, -0.931339, 0.160009, 0.840796, -0.163793, 0.167341,
+            -0.013294, -0.10876, -0.128056, 0.442356, 0.142228, 2.197315,
+            -1.258852, 0.195127, -4.038491,
         ),
         (
-            -0.258609, -0.005108, -0.084126, -0.476742, -0.363033, -0.092038,
-            0.130487, 0.011545, 0.774381, -0.266842, -0.686007, -0.118348,
-            0.190585, 0.01558, -0.107423, -0.262509, -0.053614, 0.232652,
-            -0.69551, -0.003962, -0.582069, -0.090944, -0.050572, 1.194275,
-            -0.883402, -0.505892, 0.793049,
+            -0.134677, 0.005004, -0.025304, -0.623611, -0.45808, -0.04587,
+            0.171347, 0.138287, 1.211903, -0.547869, -1.124388, -0.045919,
+            0.22842, -0.39193, -0.05374, 0.141519, -0.01145, -0.540877,
+            -1.157453, 0.00515, -1.298551, 0.43796, 0.56278, 2.378124,
+            -1.039486, -0.73773, 1.373527,
         ),
     ),
-    history_temp=1.0,
+    history_temp=1.185764,
     provenance={
-        "existence_cv_nll": 0.08515,
+        "existence_cv_nll": 0.08516,
         "existence_l2": 0.0001,
         "existence_temp": 1.0,
-        "history_cv_nll_raw": 0.45658,
-        "history_cv_nll_temp": 0.45658,
-        "history_l2": 0.002,
-        "history_temp": 1.0,
+        "history_cv_nll_raw": 0.44997,
+        "history_cv_nll_temp": 0.44312,
+        "history_l2": 0.0005,
+        "history_temp": 1.1858,
         "n_train_existence": 960,
         "n_train_existence_neg": 128,
         "n_train_existence_pos": 832,
         "n_train_history": 746,
         "train_history_class_counts": {"H1": 180, "H2": 128, "H3": 127, "H4": 123, "H5": 126, "N2_gap": 62},
-        "calibration_artifact_sha256": "b69d6415ef5993553ac2bc2d6206af2975d57dde94d73c102696f159f012a619",
+        "calibration_artifact_sha256": "f6e76114634fe0d6c15eb56c3f3fff5d5678528b980aa07e0375dcfce243c2e4",
         "oos_existence_brier": 0.01639,
         "oos_n1a_strong_present": "0/128",
         "oos_n1b_strong_present": "0/64",
-        "oos_history_ece": 0.0172,
-        "oos_history_brier_balanced": 0.23872,
-        "oos_history_strong_ge85_precision": "413/416",
-        "oos_h1_strong_ge85_precision": "98/99",
+        "oos_history_ece": 0.0193,
+        "oos_history_brier_balanced": 0.23613,
+        "oos_history_strong_ge85_precision": "408/412",
+        "oos_h1_strong_ge85_precision": "99/100",
     },
 )
 
@@ -3997,11 +4138,21 @@ def _build_evolution_evidence(
 
     w_fuse_e = None if be_r is None else round(float(be_r.w), 1)
     w_fuse_l = None if bl_r is None else round(float(bl_r.w), 1)
+    car_fuse_e = None if be_r is None else round(float(be_r.min_block_carriers), 2)
+    car_fuse_l = None if bl_r is None else round(float(bl_r.min_block_carriers), 2)
     w_excl_l = None if ex_l_r is None else round(float(ex_l_r.w), 1)
     w_excl_e = None if ex_e_r is None else round(float(ex_e_r.w), 1)
 
-    early_cut_powered = bool(be_r is not None and be_r.w >= thresholds.min_pair_w)
-    late_cut_powered = bool(bl_r is not None and bl_r.w >= thresholds.min_pair_w)
+    early_cut_powered = bool(
+        be_r is not None
+        and be_r.w >= thresholds.min_pair_w
+        and be_r.min_block_carriers >= thresholds.min_cut_carriers
+    )
+    late_cut_powered = bool(
+        bl_r is not None
+        and bl_r.w >= thresholds.min_pair_w
+        and bl_r.min_block_carriers >= thresholds.min_cut_carriers
+    )
     late_excl_powered = bool(ex_l_r is not None and ex_l_r.w >= thresholds.min_excl_w)
     early_excl_powered = bool(ex_e_r is not None and ex_e_r.w >= thresholds.min_excl_w)
 
@@ -4032,8 +4183,14 @@ def _build_evolution_evidence(
     comp_refute: dict[str, Any] = {
         "early_cut_z": None if be_r is None else round(float(be_r.z), 3),
         "early_cut_w": w_fuse_e,
+        "early_cut_carriers": car_fuse_e,
+        "early_cut_powered": early_cut_powered,
+        "early_cut_s1_chroms": None if f_use is None else f_use.get("s1_chroms"),
+        "early_cut_s2_chroms": None if f_use is None else f_use.get("s2_chroms"),
         "late_cut_z": None if bl_r is None else round(float(bl_r.z), 3),
         "late_cut_w": w_fuse_l,
+        "late_cut_carriers": car_fuse_l,
+        "late_cut_powered": late_cut_powered,
         "fuse_z_diff": None if z_fuse_diff is None else round(float(z_fuse_diff), 3),
         "h3_actively_refuted": h3_actively_refuted,
         "late_excl_z": None if ex_l_r is None else round(float(ex_l_r.z), 3),
@@ -4057,6 +4214,8 @@ def _build_evolution_evidence(
         "inactive_mid_epochs": list(mid_epochs_inactive),
         "w_early_fuse": w_fuse_e,
         "w_late_fuse": w_fuse_l,
+        "early_cut_carriers": car_fuse_e,
+        "late_cut_carriers": car_fuse_l,
         "w_excl_early": w_excl_e,
         "w_excl_late": w_excl_l,
         "mid_eff_carriers": None if mid_eff is None else round(float(mid_eff), 2),
@@ -4113,7 +4272,16 @@ def _build_evolution_evidence(
     if len(mid_epochs_inactive) >= 1 and flank_llr is None:
         missing.append("no informative cis-flank markers across intermediate valley")
     if len(active_epochs) >= 2 and not early_cut_powered:
-        missing.append(f"insufficient early joint power for Fusion refutation (W_early={w_fuse_e} < {thresholds.min_pair_w})")
+        if be_r is not None and be_r.w >= thresholds.min_pair_w and be_r.min_block_carriers < thresholds.min_cut_carriers:
+            missing.append(
+                f"insufficient early carrier power for Fusion refutation "
+                f"(min_block_carriers={car_fuse_e} < {thresholds.min_cut_carriers})"
+            )
+        else:
+            missing.append(
+                f"insufficient early joint power for Fusion refutation "
+                f"(W_early={w_fuse_e} < {thresholds.min_pair_w}, carriers={car_fuse_e})"
+            )
     if len(active_epochs) >= 2 and not late_excl_powered:
         missing.append(f"insufficient late carrier power for Branching refutation (W_excl={w_excl_l} < {thresholds.min_excl_w})")
 
@@ -4310,12 +4478,24 @@ def _build_evolution_evidence(
         plausible = tuple(r for r, p in ranked_post if p >= 0.10 or (r in histories and histories[r].support >= 0.85))
         competitors = [r for r, _ in ranked_post if r != hist_call and not (hist_call == "UNRESOLVED" and r == "N2_gap")]
         principal_comp = competitors[0] if competitors else None
+        comp_post = cal_post.get(principal_comp, 0.0) if principal_comp is not None else 0.0
+        posterior_outranks_call = bool(
+            hist_call in ("H1", "H2", "H3", "H4", "H5")
+            and principal_comp is not None
+            and comp_post > top_post + 1e-6
+        )
+        posterior_conflict = bool(
+            posterior_outranks_call and (comp_post >= 0.50 or (comp_post - top_post) >= 0.15)
+        )
+        direct_obs_conflict = bool(
+            valley_conflict or h2_h3_conflict or borderline_h3_vs_h1 or borderline_h2_vs_h1 or ambig_conflict
+        )
 
-        if valley_conflict or h2_h3_conflict or borderline_h3_vs_h1 or borderline_h2_vs_h1 or ambig_conflict:
+        if direct_obs_conflict or posterior_conflict:
             hist_state = "CONFLICTING_EVIDENCE"
         elif hist_call == "UNRESOLVED":
             hist_state = "INSUFFICIENT_EVIDENCE"
-        elif top_post >= 0.85 and breadth_l >= 4 and ex_state == "STRONG_EVIDENCE":
+        elif top_post >= 0.85 and breadth_l >= 4 and ex_state == "STRONG_EVIDENCE" and not posterior_outranks_call:
             hist_state = "STRONG_EVIDENCE"
         else:
             hist_state = "WEAK_EVIDENCE"
@@ -4326,22 +4506,34 @@ def _build_evolution_evidence(
             miss_txt = "; ".join(missing[:2]) if missing else "discriminating transitions are unpowered"
             hist_narr = f"History unresolved ({subtype}); competing trajectories remain open ({miss_txt})."
         elif hist_state == "CONFLICTING_EVIDENCE":
-            act_h = [h for h in ("H1", "H2", "H3", "H4", "H5") if histories[h].support >= 0.5]
-            hist_narr = (
-                f"Conflicting observables for {hist_call} ({subtype}), actively supporting "
-                f"{' vs. '.join(act_h) if act_h else f'{hist_call} vs. {principal_comp}'} "
-                f"(P({hist_call})={top_post:.2f}, principal competitor {principal_comp} at P={cal_post.get(principal_comp or '', 0.0):.2f})."
-            )
+            if posterior_conflict and not direct_obs_conflict:
+                hist_narr = (
+                    f"Conflicting history signals: rule-tree proposal {hist_call} ({subtype}, calibrated P={top_post:.2f}) "
+                    f"is outweighed by calibrated posterior leader {principal_comp} (P={comp_post:.2f})."
+                )
+            else:
+                act_h = [h for h in ("H1", "H2", "H3", "H4", "H5") if histories[h].support >= 0.5]
+                hist_narr = (
+                    f"Conflicting observables for {hist_call} ({subtype}), actively supporting "
+                    f"{' vs. '.join(act_h) if act_h else f'{hist_call} vs. {principal_comp}'} "
+                    f"(P({hist_call})={top_post:.2f}, principal competitor {principal_comp} at P={comp_post:.2f})."
+                )
         elif hist_state == "STRONG_EVIDENCE":
             hist_narr = (
                 f"Strong evidence for {hist_call} ({subtype}) across {', '.join(ep_names)} "
                 f"(calibrated P({hist_call})={top_post:.2f}; principal competitor {principal_comp} "
-                f"at P={cal_post.get(principal_comp or '', 0.0):.2f})."
+                f"at P={comp_post:.2f})."
+            )
+        elif posterior_outranks_call:
+            hist_narr = (
+                f"Unresolved weak history: rule-tree proposal {hist_call} ({subtype}, calibrated P={top_post:.2f}) "
+                f"trails calibrated competitor {principal_comp} (P={comp_post:.2f})"
+                + (f" ({missing[0]})." if missing else ".")
             )
         else:
             hist_narr = (
-                f"Weak evidence favoring {hist_call} ({subtype}) (calibrated P({hist_call})={top_post:.2f}; "
-                f"principal competitor {principal_comp} at P={cal_post.get(principal_comp or '', 0.0):.2f})"
+                f"Weak evidence leaning toward {hist_call} ({subtype}) (calibrated P({hist_call})={top_post:.2f}; "
+                f"principal competitor {principal_comp} at P={comp_post:.2f})"
                 + (f" ({missing[0]})." if missing else ".")
             )
 
