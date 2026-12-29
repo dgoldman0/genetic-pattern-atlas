@@ -207,8 +207,6 @@ def build_catalog_partition(
     if review_policy not in CATALOG_REVIEW_PRESETS:
         raise ValueError(f"Unknown review_policy {review_policy!r}; expected one of {sorted(CATALOG_REVIEW_PRESETS)}")
     reviews = CATALOG_REVIEW_PRESETS[review_policy]
-    target_chroms = tuple(sorted(int(c) for c in chroms))
-    target_set = set(target_chroms)
     rel = load_catalog_release(
         release_dir=release_dir,
         roster_path=roster_path,
@@ -220,6 +218,21 @@ def build_catalog_partition(
         include_jewish_exploratory=include_jewish_exploratory,
     )
 
+    return partition_catalog_release(rel, chroms, review_policy=review_policy)
+
+
+def partition_catalog_release(
+    rel: dict[str, Any],
+    chroms: Iterable[int],
+    *,
+    review_policy: str,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Assign the screened release, retaining the full graph for family isolation."""
+    review_policy = catalog_review_policy(review_policy)
+    if tuple(rel["reviews"]) != CATALOG_REVIEW_PRESETS[review_policy]:
+        raise ValueError("Review policy differs from the screened release")
+    target_chroms = tuple(sorted(int(c) for c in chroms))
+    target_set = set(target_chroms)
     panel = rel["panel"]
     people = panel.people
     roster = rel["roster"]
@@ -339,9 +352,9 @@ def build_catalog_partition(
         "policy": {
             "review_policy": review_policy,
             "reviews": list(rel["reviews"]),
-            "include_unassessed": bool(include_unassessed),
-            "include_alternate_maps": bool(include_alternate_maps),
-            "include_jewish_exploratory": bool(include_jewish_exploratory),
+            "include_unassessed": bool(rel["include_unassessed"]),
+            "include_alternate_maps": bool(rel["include_alternate_maps"]),
+            "include_jewish_exploratory": bool(rel["include_jewish_exploratory"]),
         },
     }
     census = {
@@ -365,3 +378,20 @@ def build_catalog_partition(
         "n_chroms": len(target_chroms),
     }
     return plan, census
+
+
+def check_partition(store, plan):
+    expected = {pid: (role, store.family_unit(pid)) for pid, role in store.person_roles.items()}
+    assignments = [(r[5], role, r[8]) for role, entries in plan["roles"].items() for r in entries]
+    if len(assignments) != len(expected) or {p: (s, u) for p, s, u in assignments} != expected:
+        raise ValueError("Screened roster, split role or family differs from the parent")
+    if (plan["collection"] != store.metadata["source_collection"] or
+            plan["release"] != store.metadata["source_release"]):
+        raise ValueError("Wrong parent collection or graph release")
+
+
+def representative_rows(entries):
+    reps = {}
+    for row in sorted(entries, key=lambda r: r[5]):
+        reps.setdefault(row[8], row)
+    return list(reps.values())

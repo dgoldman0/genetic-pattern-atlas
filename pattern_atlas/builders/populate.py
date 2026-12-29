@@ -23,30 +23,11 @@ from ..adapters.discovery import (
 from ..models.baselines import fit_loco_pca_suite, project_pca_ridge
 from ..models.short_ld import MIN_OBS_WINDOW, project_templates, single_draws
 from .bindings import rebind
-from .partition import build_catalog_partition, build_partition
+from .inputs import CHROMS, COLLECTION, GRID, PINS, VERSIONS, grouped_templates
+from .partition import build_catalog_partition, build_partition, check_partition, representative_rows
 from .recurrence import (
     Event, Matcher, endpoints, events, mask, permuted_order, search_rare, search_templates, strata,
 )
-
-CHROMS = tuple(range(1, 23))
-COLLECTION = "5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b"
-VERSIONS = {"adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5"}
-PINS = {
-    "catalog": {
-        "parent": "5763ba50159e509afbb05b06bdb8907b73e14f7e8d13509e118ccf2d7992292c",
-        "merge_manifest.tsv": "8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33",
-        "panel.tsv": "2ef43b5927511c870bd68a6b56a82037a7723942233d4c96e307359027ee9302",
-        "panel.npz": "f5c8f489ee9fa5c58b0970fbf0a49df093371b66f1750d52e92f1b3e5c70d98a",
-    },
-    "benchmark": {
-        "parent": "caed6da65274db685350b4c4fc249fb5df8c9a285abb53b2c208adc7d3434aa1",
-        "merge_manifest.tsv": "c8691e68fa17d422c22fa9d8fb837d7513ba1277d013c2606e8c0263f2624d76",
-        "panel.tsv": "5891eb01b8ab02977fdcabad42f08533cc66adf627b4add344416d077c655e72",
-        "panel.npz": "a70bafe04caf12dee94dc919898215ea4ba70a474bead531a4d26774a3589510",
-    },
-}
-GRID = "8ded7425997160914c2f9b6e31350a6c1d9a6b9467daaca06fb66043f9a406d0"
-
 
 def check_inputs(parent, panel, mode):
     pins = PINS[mode]
@@ -54,16 +35,6 @@ def check_inputs(parent, panel, mode):
         path = parent / "manifest.json" if name == "parent" else panel / name
         if file_sha256(path) != expected:
             raise ValueError(f"Wrong input for {mode}: {name}")
-
-
-def check_partition(store, plan):
-    expected = {pid: (role, store.family_unit(pid)) for pid, role in store.person_roles.items()}
-    assignments = [(r[5], role, r[8]) for role, entries in plan["roles"].items() for r in entries]
-    if len(assignments) != len(expected) or {p: (s, u) for p, s, u in assignments} != expected:
-        raise ValueError("Screened roster, split role or family differs from the parent")
-    if (plan["collection"] != store.metadata["source_collection"] or
-            plan["release"] != store.metadata["source_release"]):
-        raise ValueError("Wrong parent collection or graph release")
 
 
 def write_json(path, obj):
@@ -236,23 +207,6 @@ def evaluation_chromosome(chrom):
         results[kind] = dict(counts)
     write_json(data.folder / f"evaluation-{chrom}.json", ledger)
     return results
-
-
-def grouped_templates(store):
-    groups = defaultdict(lambda: defaultdict(list))
-    for v in store.vertices.values():
-        if v.builder == "short_ld":
-            groups[v.chrom][(v.start_cm, v.end_cm)].append(v)
-    if sorted(groups) != list(CHROMS):
-        raise ValueError("Incomplete autosomal coverage")
-    return groups
-
-
-def representative_rows(entries):
-    reps = {}
-    for row in sorted(entries, key=lambda r: r[5]):
-        reps.setdefault(row[8], row)
-    return list(reps.values())
 
 
 def summarize(rows):

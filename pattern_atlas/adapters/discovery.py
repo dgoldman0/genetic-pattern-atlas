@@ -139,6 +139,15 @@ def load_screened_release(
     }
 
 
+MASKED_BP = {6: (25_000_000, 35_000_000), 8: (7_000_000, 13_000_000)}
+
+
+def in_masked_region(chrom: int, start_bp: float, end_bp: float) -> bool:
+    """Test inclusive overlap with a structural exclusion on the catalog marker map."""
+    bounds = MASKED_BP.get(chrom)
+    return bounds is not None and start_bp <= bounds[1] and end_bp >= bounds[0]
+
+
 def load_marker_axes(
     markers_path: Path,
     map_id: str = MARKER_MAP,
@@ -152,8 +161,7 @@ def load_marker_axes(
             if not c.isdigit() or not 1 <= int(c) <= 22:
                 continue
             chrom, pos = int(c), int(bp)
-            if (chrom == 6 and 25_000_000 <= pos <= 35_000_000 or
-                    chrom == 8 and 7_000_000 <= pos <= 13_000_000):
+            if in_masked_region(chrom, pos, pos):
                 continue
             if "".join(sorted((a, b))) not in ("AC", "AT", "CG", "GT"):
                 continue
@@ -254,6 +262,25 @@ def load_catalog_release(
     include_jewish_exploratory: bool = True,
 ) -> dict[str, Any]:
     """Load screened descriptive-catalog people and provenance-tagged multi-map intervals."""
+    return screen_catalog_release(
+        read_intervals(release_dir, expected_collection), read_tsv(roster_path), markers_path,
+        reviews=reviews, include_unassessed=include_unassessed,
+        include_alternate_maps=include_alternate_maps,
+        include_jewish_exploratory=include_jewish_exploratory,
+    )
+
+
+def screen_catalog_release(
+    source: IntervalRelease,
+    roster: list[dict[str, str]],
+    markers_path: Path | None,
+    *,
+    reviews: Iterable[str],
+    include_unassessed: bool = True,
+    include_alternate_maps: bool = True,
+    include_jewish_exploratory: bool = True,
+) -> dict[str, Any]:
+    """Apply catalog identity and review rules to the roster bound to the packed rows."""
     review_set = frozenset(reviews)
     unknown = review_set - set(REVIEW_ORDER)
     if unknown:
@@ -261,8 +288,6 @@ def load_catalog_release(
     if not review_set:
         raise ValueError("At least one review class must be enabled")
 
-    source = read_intervals(release_dir, expected_collection)
-    roster = read_tsv(roster_path)
     native_reviews = tuple(
         r for r in REVIEW_ORDER if r not in ("provisional_pass", "damage_recorded") and r in review_set
     )
@@ -426,6 +451,9 @@ def load_catalog_release(
         "skipped_duplicate_exploratory": skipped_dup_exploratory,
         "links": links,
         "reviews": tuple(r for r in REVIEW_ORDER if r in review_set),
+        "include_unassessed": include_unassessed,
+        "include_alternate_maps": include_alternate_maps,
+        "include_jewish_exploratory": include_jewish_exploratory,
     }
 
 
@@ -457,8 +485,8 @@ def physical_regions(markers_path: Path) -> tuple[dict[int, int], dict[int, int]
             if not c.isdigit() or not 1 <= int(c) <= 22 or "".join(sorted((a, b))) not in ("AC", "AT", "CG", "GT"):
                 continue
             pos = int(bp)
-            if int(c) in (6, 8):
-                lo, hi = (25_000_000, 35_000_000) if int(c) == 6 else (7_000_000, 13_000_000)
+            if int(c) in MASKED_BP:
+                lo, hi = MASKED_BP[int(c)]
                 if lo <= pos <= hi:
                     continue
                 regions[col] = int(pos > hi)
