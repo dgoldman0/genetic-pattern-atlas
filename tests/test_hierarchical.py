@@ -236,6 +236,191 @@ class PatternHierarchyTests(unittest.TestCase):
         self.assertEqual(trans["status"], "DE_NOVO_INTERNAL_FUSION")
         self.assertGreater(trans["z_diff"], 8.0)
 
+    def test_iterative_multi_round_splits_promoted_shared_core(self):
+        # Two 12-chr overlapping roots share an 8-chr core {0..7} whose internal structure
+        # splits cleanly into {0..3} and {4..7}, while each root's outer 4-chr flank (8..11 or 12..15)
+        # is coupled homogeneously to {0..7} so the 12-chr roots split along root/core or
+        # promote the 8-chr shared core in round 0, which MUST then be subdivided in round 1!
+        u = 16
+        chroms = np.arange(1, u + 1, dtype=np.int64)
+        pids = [f"p{i}" for i in range(u)]
+        pat_cols = np.arange(u, dtype=np.int64)
+
+        def _gen(seed: int):
+            r = np.random.default_rng(seed)
+            sigs, obss = [], []
+            for _ in range(5):
+                n = 1000
+                # Three overlapping carrier streams:
+                # Stream A carries {0..3} + flank1 {8..11}
+                # Stream B carries {4..7} + flank2 {12..15}
+                # Stream M carries all {0..7} + flank1 + flank2 (creating positive coupling across roots)
+                u_r = r.random(n)
+                s_m = u_r < 0.08
+                s_a = (u_r >= 0.08) & (u_r < 0.20)
+                s_b = (u_r >= 0.20) & (u_r < 0.32)
+                x = np.zeros((n, u), dtype=np.float64)
+                for j in range(u):
+                    prob = np.full(n, 0.015)
+                    prob[s_m] = 0.72
+                    if j < 4:
+                        prob[s_a] = 0.85
+                    elif j < 8:
+                        prob[s_b] = 0.85
+                    elif j < 12:
+                        prob[s_a] = 0.80
+                    else:
+                        prob[s_b] = 0.80
+                    x[:, j] = np.where(r.random(n) < prob, 0.92, 0.02)
+                sigs.append(x - x.mean(axis=0))
+                obss.append(np.ones((n, u), dtype=bool))
+            return _pair_mats_from_signals(sigs, obss, chroms)
+
+        zt_tr, w_tr, _ = _gen(610)
+        zt_va, w_va, _ = _gen(611)
+        dag = hier.build_self_nesting_dag(
+            pat_cols, pids, chroms, zt_tr, w_tr, zt_va, w_va,
+            root_specs=[
+                ("root_left", [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
+                ("root_right", [0, 1, 2, 3, 4, 5, 6, 7, 12, 13, 14, 15]),
+            ],
+            min_branch_loci=4, min_gain=0.05, min_child_z=1.5,
+            promote_shared_cores=True, enable_upward_extension=False,
+        )
+        core8_id = hier.pattern_node_id(
+            tuple(range(1, 9)), tuple(f"p{i}" for i in range(8)),
+        )
+        self.assertIn(core8_id, dag.nodes)
+        self.assertEqual(dag.nodes[core8_id].kind, "shared_core")
+        # Round 1 must have subdivided the promoted 8-chr shared core into {1..4} and {5..8}!
+        core8_children = [
+            dag.nodes[e.child_id]
+            for e in dag.edges
+            if e.parent_id == core8_id and e.relation == "subdivision"
+        ]
+        self.assertEqual(len(core8_children), 2)
+        self.assertEqual(
+            {frozenset(c.chroms) for c in core8_children},
+            {frozenset({1, 2, 3, 4}), frozenset({5, 6, 7, 8})},
+        )
+        self.assertGreaterEqual(len(dag.rounds), 2)
+
+    def test_upward_validated_extension_discovers_competing_flank_and_rejects_noise(self):
+        # 16 chromosomes: core {0..3} participates in TWO competing enclosing super-patterns:
+        #   Parent 1 (seeded): {0..3} U {4..7}
+        #   Parent 2 (UNSEEDED!): {0..3} U {8..11}
+        # Chromosomes {12..15} are pure independent noise and must NOT be attached!
+        u = 16
+        chroms = np.arange(1, u + 1, dtype=np.int64)
+        pids = [f"p{i}" for i in range(u)]
+        pat_cols = np.arange(u, dtype=np.int64)
+
+        def _gen_branch(seed: int):
+            r = np.random.default_rng(seed)
+            sigs, obss = [], []
+            for _ in range(5):
+                n = 900
+                u_r = r.random(n)
+                br1 = u_r < 0.14
+                br2 = (u_r >= 0.14) & (u_r < 0.28)
+                x = np.zeros((n, u), dtype=np.float64)
+                for j in range(u):
+                    prob = np.full(n, 0.02)
+                    if j < 4:
+                        prob[br1 | br2] = 0.85
+                    elif j < 8:
+                        prob[br1] = 0.85
+                    elif j < 12:
+                        prob[br2] = 0.85
+                    else:
+                        prob[:] = 0.15  # pure independent noise on chroms 13..16
+                    x[:, j] = np.where(r.random(n) < prob, 0.92, 0.02)
+                sigs.append(x - x.mean(axis=0))
+                obss.append(np.ones((n, u), dtype=bool))
+            return _pair_mats_from_signals(sigs, obss, chroms)
+
+        zt_tr, w_tr, _ = _gen_branch(710)
+        zt_va, w_va, _ = _gen_branch(711)
+        dag = hier.build_self_nesting_dag(
+            pat_cols, pids, chroms, zt_tr, w_tr, zt_va, w_va,
+            root_specs=[("seed_core", [0, 1, 2, 3]), ("seed_parent1", [0, 1, 2, 3, 4, 5, 6, 7])],
+            min_branch_loci=4, min_gain=0.05, min_child_z=1.5,
+            promote_shared_cores=True, enable_upward_extension=True,
+        )
+        # Must discover the unseeded competing super-pattern {1..4, 9..12} via upward_extension!
+        up_nodes = [n for n in dag.nodes.values() if n.kind == "upward_extension"]
+        self.assertGreaterEqual(len(up_nodes), 1)
+        up_sets = {frozenset(n.chroms) for n in up_nodes}
+        self.assertIn(frozenset({1, 2, 3, 4, 9, 10, 11, 12}), up_sets)
+        # Must never attach pure noise chromosomes {13..16}
+        for n in up_nodes:
+            self.assertTrue(set(n.chroms).isdisjoint({13, 14, 15, 16}))
+        # Edge direction must remain enclosing -> enclosed (DAG acyclic)
+        for e in dag.edges:
+            self.assertGreater(len(dag.nodes[e.parent_id].chroms), len(dag.nodes[e.child_id].chroms))
+            self.assertTrue(set(dag.nodes[e.child_id].chroms) < set(dag.nodes[e.parent_id].chroms))
+
+        # Negative control: pure independent noise on all 16 chroms -> 0 upward extensions admitted!
+        def _gen_noise(seed: int):
+            r = np.random.default_rng(seed)
+            sigs, obss = [], []
+            for _ in range(5):
+                n = 600
+                x = np.where(r.random((n, u)) < 0.15, 0.92, 0.02)
+                sigs.append(x - x.mean(axis=0))
+                obss.append(np.ones((n, u), dtype=bool))
+            return _pair_mats_from_signals(sigs, obss, chroms)
+
+        zt_ntr, w_ntr, _ = _gen_noise(720)
+        zt_nva, w_nva, _ = _gen_noise(721)
+        dag_noise = hier.build_self_nesting_dag(
+            pat_cols, pids, chroms, zt_ntr, w_ntr, zt_nva, w_nva,
+            root_specs=[("seed_noise_core", [0, 1, 2, 3])],
+            min_branch_loci=4, min_gain=0.05, min_child_z=1.5,
+            promote_shared_cores=True, enable_upward_extension=True,
+        )
+        self.assertEqual([n for n in dag_noise.nodes.values() if n.kind == "upward_extension"], [])
+
+    def test_upward_extension_rejects_proxy_swap_clones_of_existing_parent_cline(self):
+        # 12 patterns across 12 chromosomes? Here p4..p7 and p8..p11 sit on the SAME chromosomes
+        # (5, 6, 7, 8) carrying the EXACT same single carrier lineage (proxy-swap windows!),
+        # while p12..p15 on chroms (9, 10, 11, 12) are pure independent noise.
+        # Seed core {p0..p3} (chroms 1..4) and existing parent {p0..p7} (chroms 1..8):
+        # {p0..p3, p8..p11} is a correlated proxy-swap of existing parent flank {p4..p7} and
+        # MUST be rejected by branch separation (0 upward extensions admitted)!
+        u = 16
+        chroms = np.array([1, 2, 3, 4, 5, 6, 7, 8, 5, 6, 7, 8, 9, 10, 11, 12], dtype=np.int64)
+        pids = [f"p{i}" for i in range(u)]
+        pat_cols = np.arange(u, dtype=np.int64)
+
+        def _gen_single_cline(seed: int):
+            r = np.random.default_rng(seed)
+            sigs, obss = [], []
+            for _ in range(5):
+                n = 900
+                car = r.random(n) < 0.16
+                x = np.zeros((n, u), dtype=np.float64)
+                for j in range(u):
+                    if j < 12:
+                        prob = np.where(car, 0.85, 0.02)
+                    else:
+                        prob = np.full(n, 0.15)
+                    x[:, j] = np.where(r.random(n) < prob, 0.92, 0.02)
+                sigs.append(x - x.mean(axis=0))
+                obss.append(np.ones((n, u), dtype=bool))
+            return _pair_mats_from_signals(sigs, obss, chroms)
+
+        zt_tr, w_tr, _ = _gen_single_cline(810)
+        zt_va, w_va, _ = _gen_single_cline(811)
+        dag = hier.build_self_nesting_dag(
+            pat_cols, pids, chroms, zt_tr, w_tr, zt_va, w_va,
+            root_specs=[("seed_core", [0, 1, 2, 3]), ("seed_parent", [0, 1, 2, 3, 4, 5, 6, 7])],
+            min_branch_loci=4, min_gain=0.05, min_child_z=1.5,
+            promote_shared_cores=True, enable_upward_extension=True,
+        )
+        # Proxy-swap {p0..p3, p8..p11} rides the exact same carrier cline as {p4..p7} -> must NOT admit
+        self.assertEqual([n for n in dag.nodes.values() if n.kind == "upward_extension"], [])
+
 
 if __name__ == "__main__":
     unittest.main()

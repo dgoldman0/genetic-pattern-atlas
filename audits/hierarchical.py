@@ -248,7 +248,11 @@ def _build_dag_cell_worker(task: dict[str, Any]) -> dict[str, Any]:
         min_gain=MIN_VALIDATION_GAIN,
         min_child_z=MIN_CHILD_COHESION_Z,
         promote_shared_cores=True,
-        max_shared_cores=20,
+        max_shared_cores=32,
+        max_shared_cores_per_round=12,
+        enable_upward_extension=True,
+        max_upward_extensions=24,
+        max_upward_per_round=12,
     )
 
     return {
@@ -259,6 +263,8 @@ def _build_dag_cell_worker(task: dict[str, Any]) -> dict[str, Any]:
         "nodes": {nid: asdict(n) for nid, n in sorted(dag.nodes.items())},
         "edges": [asdict(e) for e in dag.edges],
         "trace": [asdict(t) for t in dag.trace],
+        "upward_trace": [asdict(u) for u in dag.upward_trace],
+        "rounds": [asdict(r) for r in dag.rounds],
     }
 
 
@@ -317,7 +323,7 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
     hist = gated_ev.history if gated_ev is not None else None
     dossier = None
     if (
-        node["kind"] in ("shared_core", "reference_seed")
+        node["kind"] in ("shared_core", "reference_seed", "upward_extension")
         or (ex is not None and ex.epistemic_state == "STRONG_EVIDENCE")
     ):
         post_by_ep = [s.modules[0].post_rep if s.modules else None for s in sums]
@@ -351,6 +357,7 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
         "validation_gain": node["validation_gain"],
         "cohesion_valid_z": node["cohesion_valid_z"],
         "source_tag": node["source_tag"],
+        "discovery_round": node.get("discovery_round", 0),
         "label": gated_label,
         "subtype": gated_subtype,
         "epoch_k": list(call.epoch_k),
@@ -1049,39 +1056,73 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
         "lc_by_chrom": lc_by_chrom,
     }
 
-    # Pilot mode (< 30s after load) for scaling verification
+    # Pilot mode (< 30s after load) for scaling verification across all 8 bidirectional DAGs
     if args.pilot:
         t_p0 = time.time()
-        elig_we_m = _eligible_pattern_cols(st, "WestEurasia", "M")
-        dag_res = _build_dag_cell_worker({
-            "scope": "WestEurasia", "pool": "M", "mode": "raw",
-            "pat_cols": elig_we_m.tolist(),
-            "seed_specs": phase2_seeds[("WestEurasia", "M")],
-        })
+        dag_tasks_p = []
+        for sc in ("Global", "WestEurasia"):
+            for pl in ("R", "M"):
+                elig = _eligible_pattern_cols(st, sc, pl).tolist()
+                for md in ("raw", "pc10"):
+                    dag_tasks_p.append({
+                        "scope": sc, "pool": pl, "mode": md,
+                        "pat_cols": elig,
+                        "seed_specs": phase2_seeds[(sc, pl)] if md == "raw" else [],
+                    })
+        dag_res_all = _parallel(_build_dag_cell_worker, dag_tasks_p, args.workers)
         t_dag = time.time() - t_p0
-        sample_nodes = list(dag_res["nodes"].values())[:6]
+        cell_stats = {}
+        tot_nodes = 0
+        we_m_dag = None
+        for dr in dag_res_all:
+            ck = f"{dr['scope']}_Pool{dr['pool']}_{'TrackB' if dr['mode'] == 'raw' else 'TrackA'}"
+            tot_nodes += len(dr["nodes"])
+            if ck == "WestEurasia_PoolM_TrackB":
+                we_m_dag = dr
+            cell_stats[ck] = {
+                "nodes": len(dr["nodes"]),
+                "edges": len(dr["edges"]),
+                "kinds": dict(sorted(Counter(n["kind"] for n in dr["nodes"].values()).items())),
+                "rounds": dr["rounds"],
+                "split_decisions": dict(sorted(Counter(t["decision"] for t in dr["trace"]).items())),
+                "upward_decisions": dict(sorted(Counter(u["decision"] for u in dr["upward_trace"]).items())),
+                "admitted_upward_modes": dict(sorted(Counter(u["mode"] for u in dr["upward_trace"] if u["decision"] == "admitted").items())),
+                "admitted_splits_summary": [
+                    {
+                        "node_id": t["node_id"],
+                        "kind": dr["nodes"][t["node_id"]]["kind"],
+                        "round": t["round_idx"],
+                        "loci": f"{t['n_loci']}->{t['left_n']}+{t['right_n']}",
+                        "axis": t["axis_chosen"],
+                        "gain": t["gain_valid"],
+                    }
+                    for t in dr["trace"] if t["decision"] == "split"
+                ][:8],
+            }
+        assert we_m_dag is not None
+        sample_nodes = list(we_m_dag["nodes"].values())[:6]
         t_ev0 = time.time()
         _parallel(_eval_dag_node_worker, [
             {"scope": "WestEurasia", "pool": "M", "mode": "raw", "node": n} for n in sample_nodes
         ], args.workers)
         t_ev = time.time() - t_ev0
-        t_c0 = time.time()
-        cis_p = _parallel(_cis_chrom_worker, [{"chrom": c, "n_perms": 5} for c in (21, 22)], args.workers)
-        t_cis = time.time() - t_c0
         rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+        we_6_id = pattern_node_id(
+            (3, 6, 7, 9, 10, 16),
+            (
+                "lc:vtx_5603819e31b042f3", "lc:vtx_2c0dc155314df48c", "lc:vtx_583b5dd45732cac6",
+                "lc:vtx_2094b73c11f6acd1", "lc:vtx_d60f50348732faba", "lc:vtx_c4f957bb64629ad9",
+            ),
+        )
         pilot_out = {
             "mode": "hierarchical_pilot",
             "workers": args.workers,
             "load_sec": round(t_loaded - t_start, 2),
-            "dag_cell_sec": round(t_dag, 2),
-            "dag_we_m_nodes": len(dag_res["nodes"]),
-            "dag_we_m_edges": len(dag_res["edges"]),
+            "all_8_dags_sec": round(t_dag, 2),
+            "total_nodes_all_8_cells": tot_nodes,
             "eval_6_nodes_sec": round(t_ev, 2),
-            "cis_2_chroms_sec": round(t_cis, 2),
-            "cis_2_chroms_lc_edges": sum(len(x["lc_edges"]) for x in cis_p),
-            "cis_2_chroms_rp_pairs": sum(len(x["rp_pairs"]) for x in cis_p),
-            "cont_panels_global": len(cont_panel_lists["Global"]),
-            "cont_panels_we": len(cont_panel_lists["WestEurasia"]),
+            "carpathian_6chr_promoted": we_6_id in we_m_dag["nodes"],
+            "cells": cell_stats,
             "peak_rss_mib": round(rss_mb, 1),
         }
         print(json.dumps(pilot_out, indent=2), flush=True)
@@ -1210,6 +1251,8 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
         kind_counts = dict(sorted(Counter(r["kind"] for r in nodes_ev).items()))
         trace_decisions = dict(sorted(Counter(t["decision"] for t in dres["trace"]).items()))
         split_axes = dict(sorted(Counter(t["axis_chosen"] for t in dres["trace"] if t["decision"] == "split").items()))
+        upward_decisions = dict(sorted(Counter(u["decision"] for u in dres["upward_trace"]).items()))
+        upward_modes = dict(sorted(Counter(u["mode"] for u in dres["upward_trace"] if u["decision"] == "admitted").items()))
         max_d = max((r["depth"] for r in nodes_ev), default=0)
 
         # Compact node ledger (omit full dossier payload except in Module H4)
@@ -1220,9 +1263,13 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
                 "n_nodes": len(nodes_ev),
                 "node_kinds": kind_counts,
                 "max_depth": max_d,
+                "n_rounds": len(dres["rounds"]),
+                "rounds": dres["rounds"],
                 "n_edges": len(dres["edges"]),
                 "trace_decisions": trace_decisions,
                 "accepted_split_axes": split_axes,
+                "upward_decisions": upward_decisions,
+                "admitted_upward_modes": upward_modes,
                 "edges_both_strong_existence": n_both_strong_ex,
                 "edges_span_diverges": n_span_div,
                 "edges_history_diverges": n_hist_div,
@@ -1232,6 +1279,7 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
             "edge_divergences": edge_div_records,
             "nodes": compact_nodes,
             "trace": dres["trace"],
+            "upward_trace": dres["upward_trace"],
         }
 
     # 2. Module H2: Evaluate internal relationship evolution inside all persistent enclosing parents
@@ -1388,11 +1436,15 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
         ),
     }
 
-    # Top shared cores with divergent histories across Global & WestEurasia
+    # Top shared cores and upward extensions with strong held-out existence
     shared_core_dossiers = sorted(
         [r for r in eval_node_rows if r["kind"] == "shared_core" and r["existence_state"] == "STRONG_EVIDENCE"],
         key=lambda r: (-len(r["parent_ids"]), -round(r["sum_dll_adj"], 3), r["node_id"]),
     )[:10]
+    upward_ext_dossiers = sorted(
+        [r for r in eval_node_rows if r["kind"] == "upward_extension" and r["existence_state"] == "STRONG_EVIDENCE"],
+        key=lambda r: (-round(r["validation_gain"] or 0.0, 5), -round(r["sum_dll_adj"], 3), r["node_id"]),
+    )[:12]
 
     rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
     payload = {
@@ -1430,6 +1482,7 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
         "module_h4_worked_dossiers": {
             "westeurasia_6chr_carpathian_core": we_carpathian_family,
             "top_shared_cores": shared_core_dossiers,
+            "top_upward_extensions": upward_ext_dossiers,
         },
     }
 
