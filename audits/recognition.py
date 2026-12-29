@@ -14,8 +14,6 @@ from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass
 from hashlib import sha256
-import json
-import math
 import multiprocessing
 from pathlib import Path
 import sys
@@ -25,18 +23,13 @@ from typing import Any
 import numpy as np
 from scipy.stats import ks_2samp, wilcoxon
 
-from pattern_atlas import AtlasStore, __version__, canonical_json
+from pattern_atlas import __version__, canonical_json
 from pattern_atlas.adapters.discovery import (
     estimate_reference_frequencies,
-    file_sha256,
-    load_packed_panel,
-    physical_regions,
     reference_counts,
-    toolkit_versions,
     unpack_dosage,
 )
-from pattern_atlas.builders.partition import build_catalog_partition
-from pattern_atlas.builders.populate import CHROMS, COLLECTION, GRID, PINS, check_partition, representative_rows
+from pattern_atlas.builders.inputs import CHROMS
 from pattern_atlas.models.baselines import auc_score, fit_loco_pca_suite, project_pca_ridge
 from pattern_atlas.models.recognition import (
     ChainModel,
@@ -45,7 +38,6 @@ from pattern_atlas.models.recognition import (
     chain_log_marginal,
     error_adjusted,
     estimate_contrast_frequencies,
-    extract_rare_clusters,
     fit_chain_model,
     fit_contrast_two_copy,
     fit_rare_cluster,
@@ -56,9 +48,8 @@ from pattern_atlas.models.recognition import (
     two_copy_log_marginal,
 )
 from pattern_atlas.models.short_ld import ERROR_RATE, MIN_OBS_WINDOW, evidence_probs, single_draws
-
-STORE_MANIFEST_PIN = "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
-TOOLKIT_PIN = {"adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5"}
+from pattern_atlas.research.inputs import catalog_pins, load_catalog
+from pattern_atlas.research.patterns import index_patterns
 
 REGIONAL_PAIRS: tuple[tuple[str, str], ...] = (
     ("east_asia_plains_ne_jp_kr", "east_asia_tibet_sw"),
@@ -1392,110 +1383,50 @@ def _summarize_cold_ranks(
 def run_audit(args: argparse.Namespace) -> dict[str, Any]:
     global _STATE
     t0 = time.time()
-    versions = toolkit_versions()
-    if versions != TOOLKIT_PIN:
-        raise ValueError(f"Expected pinned Discovery toolkit {TOOLKIT_PIN}, got {versions}")
     if not 1 <= args.workers <= 8:
         raise ValueError("Expected 1..8 workers")
 
-    # Verify all pinned inputs
-    if file_sha256(args.store / "manifest.json") != STORE_MANIFEST_PIN:
-        raise ValueError("Store manifest digest does not match pinned atlas-catalog")
-    for fname in ("merge_manifest.tsv", "panel.tsv", "panel.npz"):
-        if file_sha256(args.panel_dir / fname) != PINS["catalog"][fname]:
-            raise ValueError(f"Panel input mismatch: {fname}")
-    if file_sha256(args.panel_dir / "markers.snp") != GRID:
-        raise ValueError("markers.snp digest mismatch")
+    data = load_catalog(args.store, args.panel_dir, args.release_dir, load_incidences=True)
+    store, packed, tv, positions = data.store, data.packed, data.tv, data.positions
+    cohort = data.cohort
+    ref_rows = cohort.panel_rows[cohort.reference]
+    cat_rows = cohort.panel_rows[cohort.catalog]
+    fit_rows = cohort.panel_rows[cohort.fit_only]
 
-    print(f"[0.0s] Loading atlas-catalog and reconstructing pinned partition...", flush=True)
-    store = AtlasStore.load(args.store, load_profiles=True)
-    plan, census = build_catalog_partition(
-        release_dir=args.release_dir,
-        roster_path=args.panel_dir / "panel.tsv",
-        markers_path=args.panel_dir / "markers.snp",
-        chroms=CHROMS,
-        expected_collection=COLLECTION,
-        review_policy="catalog_with_udg_damage",
-    )
-    check_partition(store, plan)
-    roles = plan["roles"]
-    ref_entries = roles["reference"]
-    cat_entries = roles["catalog"]
-    fit_reps = representative_rows(roles["fit"])
+    def panel_indices(indices):
+        groups = defaultdict(list)
+        for i, j in enumerate(indices):
+            groups[cohort.members[j].roster["owning_panel"]].append(i)
+        return {k: np.array(v, dtype=np.int64) for k, v in groups.items()}
 
-    ref_rows = np.array([r[0] for r in ref_entries], dtype=np.int64)
-    cat_rows = np.array([r[0] for r in cat_entries], dtype=np.int64)
-    fit_rows = np.array([r[0] for r in fit_reps], dtype=np.int64)
+    cat_panels = panel_indices(cohort.catalog)
+    fit_panels = panel_indices(cohort.fit_only)
+    patterns = index_patterns(store)
+    clusters_by_chrom = patterns.clusters
+    n_clusters = sum(map(len, clusters_by_chrom.values()))
+    sld_by_chrom, lc_by_chrom = patterns.windows, patterns.combinations
 
-    packed, roster, tv = load_packed_panel(args.panel_dir)
-    positions, _ = physical_regions(args.panel_dir / "markers.snp")
-
-    # Panel lookup indices inside cat_rows and fit_rows
-    cat_panels_l: dict[str, list[int]] = defaultdict(list)
-    for i, r in enumerate(cat_entries):
-        cat_panels_l[roster[r[0]]["owning_panel"]].append(i)
-    fit_panels_l: dict[str, list[int]] = defaultdict(list)
-    for i, r in enumerate(fit_reps):
-        fit_panels_l[roster[r[0]]["owning_panel"]].append(i)
-    cat_panels = {k: np.array(v, dtype=np.int64) for k, v in cat_panels_l.items()}
-    fit_panels = {k: np.array(v, dtype=np.int64) for k, v in fit_panels_l.items()}
-
-    # Extract connected rare clusters, short_ld windows, and local_combinations from store
-    clusters = extract_rare_clusters(store)
-    clusters_by_chrom: dict[int, list[RareCluster]] = {c: [] for c in CHROMS}
-    for cl in clusters:
-        clusters_by_chrom[cl.chrom].append(cl)
-
-    sld_groups = defaultdict(lambda: defaultdict(list))
-    for v in store.vertices.values():
-        if v.builder == "short_ld":
-            sld_groups[v.chrom][(v.start_cm, v.end_cm)].append(v)
-
-    sld_by_chrom: dict[int, list[dict[str, Any]]] = {c: [] for c in CHROMS}
-    for c in CHROMS:
-        for (s_cm, e_cm), grp in sorted(sld_groups[c].items()):
-            ordered = sorted(grp, key=lambda v: v.metadata["template_rank"])
-            payloads = [store.profiles[v.profile_digest] for v in ordered]
-            cols = payloads[0]["cols"]
-            p_ref = payloads[0]["p_ref"]
-            seq = np.stack([p["seq"] for p in payloads])
+    # The recognition controls also need the fitted prior and physical match bins.
+    for chrom in CHROMS:
+        for window in sld_by_chrom[chrom]:
+            cols = window["cols"]
             bps = [positions[int(col)] for col in cols.tolist()]
-            mass = [v.eff_mass_fit for v in ordered]
-            # Exact stored prior reconstruction (matching builders/populate.py)
+            mass = [store.vertices[vid].eff_mass_fit for vid in window["vids"]]
             draws_cat_w = single_draws(unpack_dosage(packed, cat_rows, cols))
             n_sup = int(((draws_cat_w >= 0).sum(axis=1) >= MIN_OBS_WINDOW).sum())
             prior = np.r_[max(0.0, n_sup - sum(mass)), mass] + 1.0
             prior /= prior.sum()
-            sld_by_chrom[c].append({
-                "vids": [v.vertex_id for v in ordered],
-                "start_cm": float(s_cm),
-                "end_cm": float(e_cm),
-                "cols": cols,
-                "p_ref": p_ref,
-                "seq": seq,
-                "prior": prior,
-                "bp_min": min(bps),
-                "bp_max": max(bps),
-            })
-
-    lc_by_chrom: dict[int, list[dict[str, Any]]] = {c: [] for c in CHROMS}
-    for vid, v in sorted(store.vertices.items()):
-        if v.builder == "local_combination":
-            parts = list(v.metadata["parts"])
+            window.update(prior=prior, bp_min=min(bps), bp_max=max(bps))
+        for combination in lc_by_chrom[chrom]:
             bps = []
-            for p_vid in parts:
-                pv = store.vertices[p_vid]
+            for part in combination["parts"]:
+                pv = store.vertices[part]
                 if pv.builder == "short_ld":
                     cols = store.profiles[pv.profile_digest]["cols"]
                     bps.extend(positions[int(col)] for col in cols.tolist())
                 else:
                     bps.extend(int(m["bp"]) for m in pv.metadata["markers"])
-            lc_by_chrom[v.chrom].append({
-                "vid": vid,
-                "parts": parts,
-                "search": v.metadata["support"]["search"],
-                "mid_bp": int((min(bps) + max(bps)) // 2),
-            })
+            combination["mid_bp"] = int((min(bps) + max(bps)) // 2)
 
     # Universal 4-Mb bin grid covering bins with >= 1 short_ld window
     bin_set: set[tuple[int, int]] = set()
@@ -1505,7 +1436,7 @@ def run_audit(args: argparse.Namespace) -> dict[str, Any]:
             bin_set.add((c, (mid // 1_000_000 // 4) * 4))
     all_bins = sorted(bin_set)
     bin_to_idx = {b: i for i, b in enumerate(all_bins)}
-    print(f"[{time.time()-t0:.1f}s] Store loaded: {len(clusters)} rare clusters, {sum(len(v) for v in sld_by_chrom.values())} short_ld windows, {sum(len(v) for v in lc_by_chrom.values())} combos, {len(all_bins)} 4-Mb bins.", flush=True)
+    print(f"[{time.time()-t0:.1f}s] Store loaded: {n_clusters} rare clusters, {sum(len(v) for v in sld_by_chrom.values())} short_ld windows, {sum(len(v) for v in lc_by_chrom.values())} combos, {len(all_bins)} 4-Mb bins.", flush=True)
 
     # Pre-scan all eligible < 3% MAF transversions across 22 chromosomes for global MAF/cov matching
     _STATE = SharedState(
@@ -1824,26 +1755,19 @@ def run_audit(args: argparse.Namespace) -> dict[str, Any]:
     m4_summary["diploid_EastAsia_in_NWEurope"] = _assemble_m4("EastAsia_in_NWEurope", diploid_schedule, diploid=True)
 
     report = {
-        "pins": {
-            "store_manifest": STORE_MANIFEST_PIN,
-            "collection": COLLECTION,
-            "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
-            "panel_tsv": PINS["catalog"]["panel.tsv"],
-            "panel_npz": PINS["catalog"]["panel.npz"],
-            "markers_snp": GRID,
-        },
+        "pins": catalog_pins(),
         "environment": {
             "pattern_atlas": __version__,
-            "toolkit": versions,
+            "toolkit": data.versions,
             "numpy": np.__version__,
             "python": sys.version.split()[0],
         },
         "roster": {
             "reference": int(len(ref_rows)),
             "catalog": int(len(cat_rows)),
-            "fit_total": int(len(roles["fit"])),
+            "fit_total": len(cohort.fit),
             "fit_family_reps": int(len(fit_rows)),
-            "rare_clusters": int(len(clusters)),
+            "rare_clusters": n_clusters,
             "rare_clusters_by_k": {str(k): int(v) for k, v in sorted(k_total.items())},
         },
         "module1_matched_control": match_quality,

@@ -13,10 +13,8 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
-import csv
 from dataclasses import dataclass
 from hashlib import sha256
-import json
 import math
 import multiprocessing
 from pathlib import Path
@@ -27,26 +25,16 @@ from typing import Any
 import numpy as np
 from scipy.stats import t as student_t, wilcoxon
 
-from pattern_atlas import AtlasStore, __version__, canonical_json
-from pattern_atlas.adapters.discovery import (
-    file_sha256,
-    load_packed_panel,
-    physical_regions,
-    read_intervals,
-    toolkit_versions,
-    unpack_dosage,
-)
-from pattern_atlas.builders.partition import build_catalog_partition
-from pattern_atlas.builders.populate import CHROMS, COLLECTION, GRID, PINS, check_partition, representative_rows
+from pattern_atlas import __version__, canonical_json
+from pattern_atlas.adapters.discovery import unpack_dosage
+from pattern_atlas.builders.inputs import CHROMS
 from pattern_atlas.models.baselines import build_pc_strata, fit_loco_pca_suite, permute_within_strata, project_pca_ridge
 from pattern_atlas.models.recognition import (
-    ChainModel,
     RareCluster,
     TwoCopyModel,
-    _run_two_copy_em,
+    fit_two_copy_em,
     chain_log_marginal,
     chain_target_posterior,
-    extract_rare_clusters,
     fit_chain_model,
     fit_rare_cluster,
     fit_short_ld_two_copy,
@@ -56,84 +44,18 @@ from pattern_atlas.models.recognition import (
     two_copy_log_marginal,
 )
 from pattern_atlas.models.short_ld import MIN_OBS_WINDOW, single_draws
+from pattern_atlas.research.chronology import ERAS, N_ERAS, era_index
+from pattern_atlas.research.cohorts import MACRO_REGIONS
+from pattern_atlas.research.inputs import catalog_pins, load_catalog
+from pattern_atlas.research.patterns import index_patterns
 
-STORE_MANIFEST_PIN = "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
-TOOLKIT_PIN = {"adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5"}
-
-ERAS: tuple[tuple[str, float, float], ...] = (
-    ("Paleo_Meso", -1e9, -6000.0),
-    ("Neolithic_CA", -6000.0, -3000.0),
-    ("Bronze_Age", -3000.0, -1000.0),
-    ("Iron_Age", -1000.0, 0.0),
-    ("Roman_LateAnt", 0.0, 500.0),
-    ("Early_Med", 500.0, 1000.0),
-    ("High_Late_Med", 1000.0, 1500.0),
-    ("Post_Med", 1500.0, 2100.0),
-)
-N_ERAS = len(ERAS)
-
-MACRO_REGIONS = ("WestEurasia", "EastEurasia_CentralAsia", "Americas", "Oceania", "Africa")
-
-_WEST_EURASIA_PANELS = frozenset({
-    "aegean_anatolia_ba", "anatolia_levant_early_neolithic", "balkans_adriatic_ia",
-    "carpathian_migration", "central_europe_neolithic_ca", "central_europe_steppe_ba",
-    "europe_paleo_meso", "iron_age_nw_europe", "jewish", "lake_sevan",
-    "late_medieval_early_modern_europe", "medieval_mediterranean", "medieval_nw_europe",
-    "mediterranean", "middle_east", "pontic_volga_steppe_ba", "punic_greek_med",
-    "roman_anatolia", "roman_balkans", "roman_iberia", "roman_italy",
-    "sarmatian_wielbark", "south_caucasus", "viking_scandinavia",
-})
-_EAST_EURASIA_PANELS = frozenset({
-    "central_asia_bmac_steppe", "dulan", "east_asia_plains_ne_jp_kr", "east_asia_tibet_sw",
-    "iron_age_kazakhstan", "kazakh_elite_nomads", "mainland_se_asia", "siberia_far_east",
-    "south_asia_himalayas", "steppe_altai", "xinjiang", "xiongnu_mongolia",
-})
-_AFRICA_PANELS = frozenset({"maghreb_canaries", "nubia_kulubnarti", "sub_saharan_africa", "swahili_coast"})
-_AMERICAS_PANELS = frozenset({"americas"})
-_OCEANIA_PANELS = frozenset({"oceania_australia_ext", "oceania_isea", "pacific"})
-_WEST_EUR_COUNTRIES = frozenset({"Germany", "Croatia", "Poland", "Ukraine", "Latvia"})
+# Preserve imports used by the unfinished branch study.
+from pattern_atlas.research.cohorts import classify_assay as _classify_assay, classify_region as _classify_region
+from pattern_atlas.research.inputs import STORE_MANIFEST_PIN, TOOLKIT_PIN
 
 
 def _seed(token: str) -> int:
     return int.from_bytes(sha256(token.encode("utf-8")).digest()[:8], "little")
-
-
-def _classify_assay(raw: str) -> int:
-    s = raw.lower()
-    if "twist" in s:
-        return 2
-    if "1240k" in s:
-        return 0
-    if "shotgun" in s:
-        return 1
-    return 3
-
-
-def _classify_region(nets: list[str], owning_panel: str, country: str) -> int:
-    candidates = list(nets)
-    if owning_panel:
-        candidates.extend(x.strip() for x in owning_panel.split(",") if x.strip())
-    for n in candidates:
-        if n in _AMERICAS_PANELS:
-            return 2
-        if n in _OCEANIA_PANELS:
-            return 3
-        if n in _AFRICA_PANELS:
-            return 4
-        if n in _EAST_EURASIA_PANELS:
-            return 1
-        if n in _WEST_EURASIA_PANELS:
-            return 0
-    if country in _WEST_EUR_COUNTRIES:
-        return 0
-    raise ValueError(f"Unmapped region for nets={nets}, owning_panel={owning_panel!r}, country={country!r}")
-
-
-def _era_index(ce: float) -> int:
-    for i, (_, lo, hi) in enumerate(ERAS):
-        if lo <= ce < hi:
-            return i
-    raise ValueError(f"Calendar date {ce} outside era bounds")
 
 
 def _lifespan_record(
@@ -257,7 +179,7 @@ def _em_era_freq(
     prior_pi[0] = 1.0 - 1e-4 * (s - 1)
     init_pi = np.full(s, 0.05 / max(s - 1, 1), dtype=np.float64)
     init_pi[0] = 0.95
-    mod, _, _ = _run_two_copy_em(
+    mod, _, _ = fit_two_copy_em(
         draws,
         theta_init=base_model.theta,
         pi_init=init_pi,
@@ -1179,120 +1101,30 @@ def _classify_archetypes(rare_rows: list[dict[str, Any]], scope: str) -> dict[st
 def run_audit(args: argparse.Namespace) -> dict[str, Any]:
     global _STATE
     t0 = time.time()
-    versions = toolkit_versions()
-    if versions != TOOLKIT_PIN:
-        raise ValueError(f"Expected pinned Discovery toolkit {TOOLKIT_PIN}, got {versions}")
     if not 1 <= args.workers <= 8:
         raise ValueError("Expected 1..8 workers")
 
-    # Verify pins
-    if file_sha256(args.store / "manifest.json") != STORE_MANIFEST_PIN:
-        raise ValueError("Store manifest digest mismatch")
-    for fname in ("merge_manifest.tsv", "panel.tsv", "panel.npz"):
-        if file_sha256(args.panel_dir / fname) != PINS["catalog"][fname]:
-            raise ValueError(f"Panel input mismatch: {fname}")
-    if file_sha256(args.panel_dir / "markers.snp") != GRID:
-        raise ValueError("markers.snp digest mismatch")
+    data = load_catalog(args.store, args.panel_dir, args.release_dir, load_incidences=True)
+    store, packed, tv = data.store, data.packed, data.tv
+    cohort = data.cohort
+    members = cohort.members
+    n_cat, n_ref, n_fit = len(cohort.catalog), len(cohort.reference), len(cohort.fit)
+    all_rows, pid_to_all = cohort.panel_rows, cohort.index_by_person
+    cat_idx, fit_only_idx, held_all_idx = cohort.catalog, cohort.fit_only, cohort.held_all
+    disjoint_non_fit_idx = np.concatenate([cohort.catalog, cohort.reference])
 
-    print("[0.0s] Loading atlas-catalog, release dates, and pinned partition...", flush=True)
-    store = AtlasStore.load(args.store, load_profiles=True, load_incidences=True)
-    plan, _ = build_catalog_partition(
-        release_dir=args.release_dir,
-        roster_path=args.panel_dir / "panel.tsv",
-        markers_path=args.panel_dir / "markers.snp",
-        chroms=CHROMS,
-        expected_collection=COLLECTION,
-        review_policy="catalog_with_udg_damage",
-    )
-    check_partition(store, plan)
-    src = read_intervals(args.release_dir, COLLECTION)
-    packed, roster, tv = load_packed_panel(args.panel_dir)
-    positions, _ = physical_regions(args.panel_dir / "markers.snp")
+    mean_ce = np.array([p.mean_ce for p in members], dtype=np.float64)
+    for member, ce in zip(members, mean_ce):
+        if not -45000.0 <= ce <= 1950.0:
+            raise ValueError(f"Out-of-range calendar date {ce} for {member.master_id}")
+    era_id = np.array([era_index(ce) for ce in mean_ce], dtype=np.int8)
+    region_id = np.array([p.region(prefer_registry=False) for p in members], dtype=np.int8)
+    assay_cat = np.array([p.assay for p in members], dtype=np.int8)
+    countries = [p.country(prefer_registry=False) for p in members]
+    sites = [(p.registry.get("site") or p.roster.get("site") or "").strip() for p in members]
+    master_ids = [p.master_id for p in members]
 
-    roles = plan["roles"]
-    cat_entries = roles["catalog"]
-    ref_entries = roles["reference"]
-    fit_entries = roles["fit"]
-    all_entries = cat_entries + ref_entries + fit_entries
-    n_cat, n_ref, n_fit = len(cat_entries), len(ref_entries), len(fit_entries)
-    all_rows = np.array([r[0] for r in all_entries], dtype=np.int64)
-
-    pid_to_all = {r[5]: i for i, r in enumerate(all_entries)}
-    cat_idx = np.arange(0, n_cat, dtype=np.int64)
-    ref_reps = representative_rows(ref_entries)
-    fit_reps = representative_rows(fit_entries)
-    ref_rep_idx = np.array([pid_to_all[r[5]] for r in ref_reps], dtype=np.int64)
-    fit_only_idx = np.array([pid_to_all[r[5]] for r in fit_reps], dtype=np.int64)
-    held_all_idx = np.r_[ref_rep_idx, fit_only_idx]
-    disjoint_non_fit_idx = np.arange(0, n_cat + n_ref, dtype=np.int64)
-
-    # Extract 100%-complete date, country, site, macro-region, and assay metadata
-    mean_ce = np.empty(len(all_entries), dtype=np.float64)
-    era_id = np.empty(len(all_entries), dtype=np.int8)
-    region_id = np.empty(len(all_entries), dtype=np.int8)
-    assay_cat = np.empty(len(all_entries), dtype=np.int8)
-    countries: list[str] = []
-    sites: list[str] = []
-    master_ids: list[str] = []
-
-    for i, entry in enumerate(all_entries):
-        row_idx = entry[0]
-        pid, gid = entry[5], entry[6]
-        r_meta = roster[row_idx]
-        p_meta = src.panel.people.get(gid, {})
-        raw_ce = p_meta.get("mean_ce")
-        if raw_ce is None or str(raw_ce).strip() == "":
-            raw_ce = r_meta.get("mean_ce", "")
-        if raw_ce is None or str(raw_ce).strip() == "":
-            raise ValueError(f"Missing date for {pid} ({gid})")
-        ce = float(raw_ce)
-        if not (-45000.0 <= ce <= 1950.0):
-            raise ValueError(f"Out-of-range calendar date {ce} for {pid}")
-        ctry = (r_meta.get("country") or "").strip()
-        site = (p_meta.get("site") or r_meta.get("site") or "").strip()
-        assay = (p_meta.get("assay") or r_meta.get("assay") or "").strip()
-        nets = list(p_meta.get("source_networks") or [])
-        mean_ce[i] = ce
-        era_id[i] = _era_index(ce)
-        region_id[i] = _classify_region(nets, r_meta.get("owning_panel", ""), ctry)
-        assay_cat[i] = _classify_assay(assay)
-        countries.append(ctry)
-        sites.append(site)
-        master_ids.append(pid)
-
-    # Group atlas structures by chromosome
-    clusters = extract_rare_clusters(store)
-    clusters_by_chrom: dict[int, list[RareCluster]] = {c: [] for c in CHROMS}
-    for cl in clusters:
-        clusters_by_chrom[cl.chrom].append(cl)
-
-    sld_groups = defaultdict(lambda: defaultdict(list))
-    for v in store.vertices.values():
-        if v.builder == "short_ld":
-            sld_groups[v.chrom][(v.start_cm, v.end_cm)].append(v)
-    sld_by_chrom: dict[int, list[dict[str, Any]]] = {c: [] for c in CHROMS}
-    for c in CHROMS:
-        for (s_cm, e_cm), grp in sorted(sld_groups[c].items()):
-            ordered = sorted(grp, key=lambda v: v.metadata["template_rank"])
-            payloads = [store.profiles[v.profile_digest] for v in ordered]
-            sld_by_chrom[c].append({
-                "vids": [v.vertex_id for v in ordered],
-                "start_cm": float(s_cm),
-                "end_cm": float(e_cm),
-                "cols": payloads[0]["cols"],
-                "p_ref": payloads[0]["p_ref"],
-                "seq": np.stack([p["seq"] for p in payloads]),
-            })
-
-    lc_by_chrom: dict[int, list[dict[str, Any]]] = {c: [] for c in CHROMS}
-    for vid, v in sorted(store.vertices.items()):
-        if v.builder == "local_combination":
-            lc_by_chrom[v.chrom].append({
-                "vid": vid,
-                "parts": list(v.metadata["parts"]),
-                "search": v.metadata["support"]["search"],
-            })
-
+    patterns = index_patterns(store)
     inc_by_v: dict[str, list[int]] = defaultdict(list)
     for inc in store.incidences:
         if inc.supported and inc.person_id in pid_to_all:
@@ -1310,7 +1142,7 @@ def run_audit(args: argparse.Namespace) -> dict[str, Any]:
                 })
 
     print(f"[{time.time()-t0:.1f}s] Fitting LOCO PC1..PC10 on reference ({n_ref} people)...", flush=True)
-    ref_rows = np.array([r[0] for r in ref_entries], dtype=np.int64)
+    ref_rows = all_rows[cohort.reference]
     loco_suite = fit_loco_pca_suite(packed, tv, ref_rows, CHROMS)
 
     _STATE = BioState(
@@ -1318,8 +1150,8 @@ def run_audit(args: argparse.Namespace) -> dict[str, Any]:
         cat_idx=cat_idx, held_all_idx=held_all_idx, fit_only_idx=fit_only_idx,
         disjoint_non_fit_idx=disjoint_non_fit_idx, mean_ce=mean_ce, era_id=era_id,
         region_id=region_id, assay_cat=assay_cat, countries=countries, sites=sites,
-        master_ids=master_ids, clusters_by_chrom=clusters_by_chrom,
-        sld_by_chrom=sld_by_chrom, lc_by_chrom=lc_by_chrom, ibd_by_chrom=ibd_by_chrom,
+        master_ids=master_ids, clusters_by_chrom=patterns.clusters,
+        sld_by_chrom=patterns.windows, lc_by_chrom=patterns.combinations, ibd_by_chrom=ibd_by_chrom,
     )
     print(f"[{time.time()-t0:.1f}s] Running Modules B1-B4 across 22 autosomes ({args.workers} workers)...", flush=True)
     chrom_out = _parallel(_run_chrom, list(CHROMS), args.workers)
@@ -1503,22 +1335,15 @@ def run_audit(args: argparse.Namespace) -> dict[str, Any]:
     }
 
     report = {
-        "pins": {
-            "store_manifest": STORE_MANIFEST_PIN,
-            "collection": COLLECTION,
-            "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
-            "panel_tsv": PINS["catalog"]["panel.tsv"],
-            "panel_npz": PINS["catalog"]["panel.npz"],
-            "markers_snp": GRID,
-        },
+        "pins": catalog_pins(),
         "environment": {
             "pattern_atlas": __version__,
-            "toolkit": versions,
+            "toolkit": data.versions,
             "numpy": np.__version__,
             "python": sys.version.split()[0],
         },
         "roster": {
-            "total_dated": len(all_entries),
+            "total_dated": len(members),
             "catalog": n_cat,
             "reference": n_ref,
             "fit": n_fit,

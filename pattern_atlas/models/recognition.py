@@ -272,7 +272,7 @@ def two_copy_posterior(
     return (w / z).reshape(n, s1, s2), log_marg
 
 
-def _run_two_copy_em(
+def fit_two_copy_em(
     draws: np.ndarray,
     theta_init: np.ndarray,
     pi_init: np.ndarray,
@@ -363,6 +363,10 @@ def _run_two_copy_em(
     return final_model, float(lm.sum()), chrom_mass
 
 
+# Existing branch analysis imports the original spelling.
+_run_two_copy_em = fit_two_copy_em
+
+
 def fit_rare_cluster(
     minor_draws: np.ndarray,
     p_ref_minor: np.ndarray,
@@ -383,7 +387,7 @@ def fit_rare_cluster(
     # K = 1 model: background + 1 coupled rare haplotype
     theta1_init = np.vstack([p0, np.full(m, 0.90, dtype=np.float64)])
     pi1_init = np.array([0.95, 0.05], dtype=np.float64)
-    best_model, best_ll, _ = _run_two_copy_em(
+    best_model, best_ll, _ = fit_two_copy_em(
         minor_draws, theta1_init, pi1_init, p0,
         error=error, n_iter=20, update_theta=True, update_bg=True,
         alpha_bg=2.0, alpha_hap=0.5, pi_prior=pi1_init, alpha_pi=2.0,
@@ -417,7 +421,7 @@ def fit_rare_cluster(
                 if float(np.abs(h_a - h_b).mean()) >= 0.08:
                     theta2_init = np.vstack([p0, h_a, h_b])
                     pi2_init = np.array([0.92, 0.04, 0.04], dtype=np.float64)
-                    cand_model, cand_ll, chrom_mass = _run_two_copy_em(
+                    cand_model, cand_ll, chrom_mass = fit_two_copy_em(
                         minor_draws, theta2_init, pi2_init, p0,
                         error=error, n_iter=25, update_theta=True, update_bg=True,
                         alpha_bg=2.0, alpha_hap=0.5, pi_prior=pi2_init, alpha_pi=2.0,
@@ -463,7 +467,7 @@ def fit_cohort_two_copy(
     """
     prior_bg = base_model.theta[0] if p_bg_prior is None else np.asarray(p_bg_prior, dtype=np.float64)
     prior_pi = base_model.pi if pi_prior is None else np.asarray(pi_prior, dtype=np.float64)
-    adapted, _, _ = _run_two_copy_em(
+    adapted, _, _ = fit_two_copy_em(
         draws,
         theta_init=base_model.theta,
         pi_init=prior_pi,
@@ -568,7 +572,7 @@ def fit_short_ld_two_copy(
     theta = np.vstack([np.asarray(p_ref, dtype=np.float64), np.asarray(seq, dtype=np.float64)])
     s = theta.shape[0]
     pi_init = np.full(s, 1.0 / s, dtype=np.float64)
-    model, _, _ = _run_two_copy_em(
+    model, _, _ = fit_two_copy_em(
         draws,
         theta_init=theta,
         pi_init=pi_init,

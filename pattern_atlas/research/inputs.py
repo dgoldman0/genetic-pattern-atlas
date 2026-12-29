@@ -73,3 +73,15 @@ def load_catalog(
     cohort = assemble_cohort(plan, roster, source.panel.people)
     positions, regions = physical_regions(markers)
     return CatalogInputs(store, plan, census, cohort, packed, tv, positions, regions, versions)
+
+
+def catalog_pins() -> dict[str, str]:
+    """Return source identities in the vocabulary of the completed audit reports."""
+    return {
+        "store_manifest": STORE_MANIFEST_PIN,
+        "collection": COLLECTION,
+        "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
+        "markers_snp": GRID,
+        "panel_tsv": PINS["catalog"]["panel.tsv"],
+        "panel_npz": PINS["catalog"]["panel.npz"],
+    }
