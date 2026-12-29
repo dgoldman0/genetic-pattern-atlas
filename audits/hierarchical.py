@@ -323,16 +323,19 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
     use_cov = (mode != "raw")
     seed_token = f"hier-v1|{mode}|{scope}|{pool}|{node['node_id']}"
     bcache = hs.get("baseline_cache", {}).get(scope)
+    disc_em_cache: dict[Any, Any] = {}
+    disc_ce_cache: dict[Any, Any] = {}
 
     eps = _build_epochs_for_constellation(st, pat_cols, scope, rep_split="held_all", cov_kind="pc10")
     sums = [
         summarize_epoch(
             ep, FROZEN_THRESHOLDS, use_covariates=use_cov, hard_binary=False,
             baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="held_all",
+            disc_cache=disc_em_cache,
         )
         for ep in eps
     ]
-    ce_cache = prepare_cross_epoch_cache(sums)
+    ce_cache = prepare_cross_epoch_cache(sums, disc_cache=disc_ce_cache)
     call = classify_evolution(
         eps, FROZEN_THRESHOLDS, use_covariates=use_cov, seed_token=seed_token,
         precomputed_summaries=sums, cross_epoch_cache=ce_cache,
@@ -347,12 +350,14 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
         summarize_epoch(
             ep, FROZEN_THRESHOLDS, use_covariates=use_cov, hard_binary=False,
             baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="fit_only",
+            disc_cache=disc_em_cache,
         )
         for ep in eps_fit
     ]
+    ce_cache_fit = prepare_cross_epoch_cache(sums_fit, disc_cache=disc_ce_cache)
     call_fit = classify_evolution(
         eps_fit, FROZEN_THRESHOLDS, use_covariates=use_cov, seed_token=f"{seed_token}|fit",
-        precomputed_summaries=sums_fit,
+        precomputed_summaries=sums_fit, cross_epoch_cache=ce_cache_fit,
     )
 
     pc10_label = gated_label
@@ -363,6 +368,7 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
             summarize_epoch(
                 ep, FROZEN_THRESHOLDS, use_covariates=True, hard_binary=False,
                 baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="held_all",
+                disc_cache=disc_em_cache,
             )
             for ep in eps
         ]

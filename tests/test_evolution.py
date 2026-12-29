@@ -957,6 +957,122 @@ class EvolutionModelTests(unittest.TestCase):
             cache[("fit_only", 2, "loc_2", 0, False)].mean_beta,
         ))
 
+    def test_disc_em_and_cross_epoch_caches_are_bit_identical(self):
+        # Verify discovery EM/bundle caching in summarize_epoch and discovery-nomination
+        # caching in prepare_cross_epoch_cache (including m=12 1-swap cut search and
+        # raw/cov mixed fallback) match uncached evaluation bit-for-bit across rep splits.
+        rng = np.random.default_rng(941)
+        n_c = 12
+        eps_r1: list[evo.EpochData] = []
+        eps_r2: list[evo.EpochData] = []
+        for t in range(5):
+            def _make(n: int):
+                cov = rng.normal(0.0, 1.0, size=(n, 3))
+                z = (rng.random((n, n_c)) < 0.015).astype(np.int8)
+                if t in (0, 1):
+                    c1 = rng.random(n) < 0.12
+                    c2 = (rng.random(n) < 0.12) & (~c1)
+                    for c in range(6):
+                        z[c1, c] = (rng.random(int(c1.sum())) < 0.80).astype(np.int8)
+                    for c in range(6, 12):
+                        z[c2, c] = (rng.random(int(c2.sum())) < 0.78).astype(np.int8)
+                else:
+                    car = rng.random(n) < 0.14
+                    for c in range(12):
+                        z[car, c] = (rng.random(int(car.sum())) < 0.76).astype(np.int8)
+                locs = []
+                for c in range(n_c):
+                    p = np.where(z[:, c] == 1, 0.90, 0.018)
+                    p[rng.random(n) < 0.12] = np.nan
+                    locs.append(evo.locus_obs_from_binary_posterior(
+                        p, 0.08, locus_id=f"c{c}", chrom=c + 1, tier="rare_pair",
+                    ))
+                return tuple(locs), cov
+
+            ld, cd = _make(720)
+            lr1, cr1 = _make(460)
+            lr2, cr2 = _make(260)
+            eps_r1.append(evo.EpochData(epoch=t, loci_disc=ld, loci_rep=lr1, cov_disc=cd, cov_rep=cr1))
+            eps_r2.append(evo.EpochData(epoch=t, loci_disc=ld, loci_rep=lr2, cov_disc=cd, cov_rep=cr2))
+
+        th = evo.TrackerThresholds(theta_adj=4.0, theta_k2=3.0)
+        bcache: dict = {}
+        disc_em_cache: dict = {}
+        disc_ce_cache: dict = {}
+
+        # 1. Raw (use_covariates=False) on r1 populates both disc_em_cache and disc_ce_cache
+        sums_r1_c = [
+            evo.summarize_epoch(
+                ep, th, use_covariates=False,
+                baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="held_all",
+                disc_cache=disc_em_cache,
+            )
+            for ep in eps_r1
+        ]
+        ce_r1_c = evo.prepare_cross_epoch_cache(sums_r1_c, disc_cache=disc_ce_cache)
+        call_r1_c = evo.classify_evolution(
+            eps_r1, th, use_covariates=False, seed_token="cache-test",
+            precomputed_summaries=sums_r1_c, cross_epoch_cache=ce_r1_c,
+        )
+
+        # 2. Second rep split (r2) reuses disc_em_cache + disc_ce_cache
+        sums_r2_c = [
+            evo.summarize_epoch(
+                ep, th, use_covariates=False,
+                baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="fit_only",
+                disc_cache=disc_em_cache,
+            )
+            for ep in eps_r2
+        ]
+        ce_r2_c = evo.prepare_cross_epoch_cache(sums_r2_c, disc_cache=disc_ce_cache)
+        call_r2_c = evo.classify_evolution(
+            eps_r2, th, use_covariates=False, seed_token="cache-test|fit",
+            precomputed_summaries=sums_r2_c, cross_epoch_cache=ce_r2_c,
+        )
+
+        # Compare both against completely uncached baseline runs
+        sums_r1_u = [evo.summarize_epoch(ep, th, use_covariates=False) for ep in eps_r1]
+        ce_r1_u = evo.prepare_cross_epoch_cache(sums_r1_u)
+        call_r1_u = evo.classify_evolution(
+            eps_r1, th, use_covariates=False, seed_token="cache-test",
+            precomputed_summaries=sums_r1_u, cross_epoch_cache=ce_r1_u,
+        )
+
+        sums_r2_u = [evo.summarize_epoch(ep, th, use_covariates=False) for ep in eps_r2]
+        ce_r2_u = evo.prepare_cross_epoch_cache(sums_r2_u)
+        call_r2_u = evo.classify_evolution(
+            eps_r2, th, use_covariates=False, seed_token="cache-test|fit",
+            precomputed_summaries=sums_r2_u, cross_epoch_cache=ce_r2_u,
+        )
+
+        self.assertEqual(ce_r1_c, ce_r1_u)
+        self.assertEqual(ce_r2_c, ce_r2_u)
+        self.assertEqual(call_r1_c, call_r1_u)
+        self.assertEqual(call_r2_c, call_r2_u)
+
+        # 3. Also test use_covariates=True sharing the same disc_em_cache (separates cov_dim & raw fallback)
+        sums_cov_c = [
+            evo.summarize_epoch(
+                ep, th, use_covariates=True,
+                baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="held_all",
+                disc_cache=disc_em_cache,
+            )
+            for ep in eps_r1
+        ]
+        sums_cov_u = [evo.summarize_epoch(ep, th, use_covariates=True) for ep in eps_r1]
+        for sc, su in zip(sums_cov_c, sums_cov_u, strict=True):
+            self.assertEqual(sc.total_dll_raw_k1, su.total_dll_raw_k1)
+            self.assertEqual(sc.total_dll_adj_k1, su.total_dll_adj_k1)
+            self.assertEqual(sc.total_dll_adj_k2_vs_k1, su.total_dll_adj_k2_vs_k1)
+            self.assertEqual(sc.k_selected, su.k_selected)
+            self.assertTrue(np.array_equal(sc.std_resid_disc, su.std_resid_disc))
+            self.assertTrue(np.array_equal(sc.pair_zeta_rep, su.pair_zeta_rep))
+
+        # Verify disc_ce_cache actually cached all 4 discovery slots
+        self.assertEqual(len(disc_ce_cache), 1)
+        sub = next(iter(disc_ce_cache.values()))
+        self.assertEqual(set(sub.keys()), {"fusion", "branching", "fusion_refute", "branching_refute"})
+
 
 if __name__ == "__main__":
     unittest.main()

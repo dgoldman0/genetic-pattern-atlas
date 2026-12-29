@@ -891,6 +891,98 @@ def _run_composite_em(
     mix /= mix.sum()
     alpha_pad = np.broadcast_to(mb_pad[:, None, :], (c_len, k_all, s_max)).copy()
 
+    if s_max == 2 and bool(is_bin.all()):
+        # Contiguous 2-state binary fast path (exact float operations in identical order)
+        b0 = np.ascontiguousarray(beta_pad[:, :, 0])[:, :, None]
+        b1 = np.ascontiguousarray(beta_pad[:, :, 1])[:, :, None]
+        r0 = np.ascontiguousarray(r_bin[:, :, 0])[:, :, None]
+        r1 = np.ascontiguousarray(r_bin[:, :, 1])[:, :, None]
+        inv_l0_3 = inv_l0[:, :, None]
+        obs_3 = obs_mask[:, :, None]
+        unobs = ~obs_mask
+        has_unobs = bool(unobs.any())
+        mb_denom = np.maximum(mb_pad[:, None, :], 1e-6)
+        prior_pad = dirichlet_alpha * mb_pad[:, None, :]
+
+        def _eval_s2(a_pad: np.ndarray, need_exp: bool) -> tuple[
+            np.ndarray, np.ndarray | None, np.ndarray | None, np.ndarray | None, np.ndarray | None
+        ]:
+            eta = np.where(state_valid[:, None, :], np.clip(a_pad, 1e-6, 1.0) / mb_denom, 0.0)
+            q0 = b0 * eta[:, None, :, 0]
+            q1 = b1 * eta[:, None, :, 1]
+            qs = np.maximum(q0 + q1, _LOG_EPS)
+            q0 /= qs
+            q1 /= qs
+            n0 = q0 * r0
+            n1 = q1 * r1
+            lik = np.maximum(n0 + n1, _LOG_EPS)
+            lr = lik * inv_l0_3
+            log_lr = np.where(obs_3, np.log(np.maximum(lr, _LOG_EPS)), 0.0)
+            log_lr_sum = log_lr.sum(axis=0)
+            if not need_exp:
+                return log_lr_sum, None, None, None, None
+            e0 = n0 / lik
+            e1 = n1 / lik
+            if has_unobs:
+                e0[unobs] = q0[unobs]
+                e1[unobs] = q1[unobs]
+            return log_lr_sum, q0, q1, e0, e1
+
+        _, _, _, e0, e1 = _eval_s2(alpha_pad, need_exp=True)
+        assert e0 is not None and e1 is not None
+        counts = np.empty((c_len, k_all, 2), dtype=np.float64)
+        counts[:, :, 0] = np.einsum("nk,cnk->ck", resp, e0)
+        counts[:, :, 1] = np.einsum("nk,cnk->ck", resp, e1)
+        num = np.where(state_valid[:, None, :], counts + prior_pad, 0.0)
+        alpha_pad = num / np.maximum(num.sum(axis=2, keepdims=True), _LOG_EPS)
+
+        prev_ll = -math.inf
+        post = resp
+        obs_post = np.empty((c_len, k_all, 2), dtype=np.float64)
+        pred_post = np.empty((c_len, k_all, 2), dtype=np.float64)
+        for _ in range(max_iter):
+            log_lr_sum, q0, q1, e0, e1 = _eval_s2(alpha_pad, need_exp=True)
+            assert q0 is not None and q1 is not None and e0 is not None and e1 is not None
+            log_lik = log_lr_sum + np.log(np.clip(mix, 1e-6, 1.0))[None, :]
+            mx = log_lik.max(axis=1, keepdims=True)
+            ex = np.exp(log_lik - mx)
+            denom = ex.sum(axis=1, keepdims=True)
+            total_ll = float((mx[:, 0] + np.log(denom[:, 0])).sum())
+            post = ex / np.maximum(denom, _LOG_EPS)
+
+            mix = np.clip((post.sum(axis=0) + 0.5) / (n + 0.5 * k_all), 0.003, 0.99)
+            mix /= mix.sum()
+
+            obs_post[:, :, 0] = np.einsum("nk,cnk->ck", post, e0)
+            obs_post[:, :, 1] = np.einsum("nk,cnk->ck", post, e1)
+            pred_post[:, :, 0] = np.einsum("nk,cnk->ck", post, q0)
+            pred_post[:, :, 1] = np.einsum("nk,cnk->ck", post, q1)
+            ratio = (obs_post + prior_pad) / np.maximum(pred_post + prior_pad, _LOG_EPS)
+            a_new = np.where(state_valid[:, None, :], np.clip(alpha_pad * ratio, 1e-5, 1.0), 0.0)
+            alpha_pad = a_new / np.maximum(a_new.sum(axis=2, keepdims=True), _LOG_EPS)
+
+            if abs(total_ll - prev_ll) < tol:
+                prev_ll = total_ll
+                break
+            prev_ll = total_ll
+
+        log_lr_sum, _, _, _, _ = _eval_s2(alpha_pad, need_exp=False)
+        log_lik = log_lr_sum + np.log(np.clip(mix, 1e-6, 1.0))[None, :]
+        mx = log_lik.max(axis=1, keepdims=True)
+        ex = np.exp(log_lik - mx)
+        denom = ex.sum(axis=1, keepdims=True)
+        total_ll = float((mx[:, 0] + np.log(denom[:, 0])).sum())
+        post = ex / np.maximum(denom, _LOG_EPS)
+
+        bg_idx = int(np.argmax(mix))
+        if bg_idx != 0:
+            perm = [bg_idx] + [i for i in range(k_all) if i != bg_idx]
+            mix = mix[perm]
+            alpha_pad = alpha_pad[:, perm, :]
+            post = post[:, perm]
+
+        return mix[1:].copy(), alpha_pad, total_ll, post
+
     # Initial M-step from seed responsibilities
     _, _, exp_st = _eval_packed_likelihoods(
         alpha_pad, beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin, state_valid, need_exp=True
@@ -965,9 +1057,21 @@ def _score_composite_heldout(
     mix[1:] = np.clip(rho, 1e-6, 1.0)
     mix /= mix.sum()
 
-    log_lr_sum, _, _ = _eval_packed_likelihoods(
-        alpha_pad, beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin, state_valid, need_exp=False
-    )
+    if beta_pad.shape[2] == 2 and bool(is_bin.all()):
+        eta = np.where(state_valid[:, None, :], np.clip(alpha_pad, 1e-6, 1.0) / np.maximum(mb_pad[:, None, :], 1e-6), 0.0)
+        q0 = beta_pad[:, :, 0:1] * eta[:, None, :, 0]
+        q1 = beta_pad[:, :, 1:2] * eta[:, None, :, 1]
+        qs = np.maximum(q0 + q1, _LOG_EPS)
+        q0 /= qs
+        q1 /= qs
+        lik = np.maximum(q0 * r_bin[:, :, 0:1] + q1 * r_bin[:, :, 1:2], _LOG_EPS)
+        lr = lik * inv_l0[:, :, None]
+        log_lr = np.where(obs_mask[:, :, None], np.log(np.maximum(lr, _LOG_EPS)), 0.0)
+        log_lr_sum = log_lr.sum(axis=0)
+    else:
+        log_lr_sum, _, _ = _eval_packed_likelihoods(
+            alpha_pad, beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin, state_valid, need_exp=False
+        )
     log_lik = log_lr_sum + np.log(mix)[None, :]
     mx = log_lik.max(axis=1, keepdims=True)
     ex = np.exp(log_lik - mx)
@@ -1098,67 +1202,93 @@ def fit_and_score_composite(
     k1_fit: CompositeFit | None = None,
     dirichlet_alpha: float = 2.0,
     max_seeds: int = 2,
+    disc_cache: dict[Any, Any] | None = None,
+    disc_cache_key: Any = None,
+    precomputed_disc_prep: tuple[
+        np.ndarray,
+        tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+        np.ndarray,
+        np.ndarray,
+    ] | None = None,
+    precomputed_packed_rep: tuple[
+        np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray
+    ] | None = None,
 ) -> CompositeFit:
     """Fit (K+1)-component PC-tilted composite model strictly on discovery and score on replication."""
-    _, _, resid_disc = _precompute_locus_factors(loci_disc, betas_disc)
-    ll0_disc = _per_locus_log_l0(loci_disc, betas_disc)
-    ll0_rep = _per_locus_log_l0(loci_rep, betas_rep)
-    packed_disc = _pack_loci_for_em(loci_disc, betas_disc, mean_betas, ll0_disc)
-    packed_rep = _pack_loci_for_em(loci_rep, betas_rep, mean_betas, ll0_rep)
-    s_max = packed_disc[0].shape[2]
-    state_valid = np.zeros((len(loci_disc), s_max), dtype=bool)
-    for i, loc in enumerate(loci_disc):
-        state_valid[i, :loc.n_states] = True
-    state_chroms = np.array(
-        [loc.chrom for loc in loci_disc for _ in range(loc.n_states - 1)],
-        dtype=np.int64,
-    )
-
-    if k_components == 1:
-        seeds = _seed_k1_responsibilities(resid_disc, state_chroms, max_seeds=max_seeds)
-    elif k_components == 2:
-        if k1_fit is None:
-            raise ValueError("k1_fit required for k_components == 2")
-        seeds = _seed_k2_responsibilities(resid_disc, state_chroms, k1_fit.post_disc)
+    if precomputed_packed_rep is not None:
+        packed_rep = precomputed_packed_rep
     else:
-        raise ValueError(f"Unsupported k_components={k_components}")
+        ll0_rep = _per_locus_log_l0(loci_rep, betas_rep)
+        packed_rep = _pack_loci_for_em(loci_rep, betas_rep, mean_betas, ll0_rep)
 
-    best: tuple[float, np.ndarray, np.ndarray, np.ndarray] | None = None
-    for s_resp in seeds:
-        rho, a_pad, ll_d, post_d = _run_composite_em(
-            packed_disc, state_valid, s_resp, dirichlet_alpha=dirichlet_alpha
+    cached = disc_cache.get(disc_cache_key) if (disc_cache is not None and disc_cache_key is not None) else None
+    if cached is not None:
+        ll_disc, rho, alpha_pad, alpha_list, post_disc, w_state, w_locus, state_valid = cached
+    else:
+        if precomputed_disc_prep is not None:
+            resid_disc, packed_disc, state_valid, state_chroms = precomputed_disc_prep
+        else:
+            _, _, resid_disc = _precompute_locus_factors(loci_disc, betas_disc)
+            ll0_disc = _per_locus_log_l0(loci_disc, betas_disc)
+            packed_disc = _pack_loci_for_em(loci_disc, betas_disc, mean_betas, ll0_disc)
+            s_max = packed_disc[0].shape[2]
+            state_valid = np.zeros((len(loci_disc), s_max), dtype=bool)
+            for i, loc in enumerate(loci_disc):
+                state_valid[i, :loc.n_states] = True
+            state_chroms = np.array(
+                [loc.chrom for loc in loci_disc for _ in range(loc.n_states - 1)],
+                dtype=np.int64,
+            )
+
+        if k_components == 1:
+            seeds = _seed_k1_responsibilities(resid_disc, state_chroms, max_seeds=max_seeds)
+        elif k_components == 2:
+            if k1_fit is None:
+                raise ValueError("k1_fit required for k_components == 2")
+            seeds = _seed_k2_responsibilities(resid_disc, state_chroms, k1_fit.post_disc)
+        else:
+            raise ValueError(f"Unsupported k_components={k_components}")
+
+        best: tuple[float, np.ndarray, np.ndarray, np.ndarray] | None = None
+        for s_resp in seeds:
+            rho_s, a_pad_s, ll_d_s, post_d_s = _run_composite_em(
+                packed_disc, state_valid, s_resp, dirichlet_alpha=dirichlet_alpha
+            )
+            if best is None or ll_d_s > best[0]:
+                best = (ll_d_s, rho_s, a_pad_s, post_d_s)
+        assert best is not None
+        ll_disc, rho, alpha_pad, post_disc = best
+
+        alpha_list = [alpha_pad[i, :, :loc.n_states].copy() for i, loc in enumerate(loci_disc)]
+
+        # Canonical component ordering among modules 1..K by descending (rho, total excess)
+        if k_components > 1:
+            order = sorted(
+                range(k_components),
+                key=lambda k: (
+                    -round(float(rho[k]), 6),
+                    -round(float(sum(np.maximum(0.0, a[k + 1, 1:] - a[0, 1:]).sum() for a in alpha_list)), 6),
+                    k,
+                ),
+            )
+            rho = rho[order]
+            perm_all = [0] + [k + 1 for k in order]
+            alpha_pad = alpha_pad[:, perm_all, :]
+            alpha_list = [a[perm_all] for a in alpha_list]
+            post_disc = post_disc[:, perm_all]
+
+        # Excess loading of each module k=1..K relative to true non-carrier background (row 0)
+        w_state = tuple(
+            np.maximum(0.0, a[1:, 1:] - a[0:1, 1:])
+            for a in alpha_list
         )
-        if best is None or ll_d > best[0]:
-            best = (ll_d, rho, a_pad, post_d)
-    assert best is not None
-    ll_disc, rho, alpha_pad, post_disc = best
-
-    alpha_list = [alpha_pad[i, :, :loc.n_states].copy() for i, loc in enumerate(loci_disc)]
-
-    # Canonical component ordering among modules 1..K by descending (rho, total excess)
-    if k_components > 1:
-        order = sorted(
-            range(k_components),
-            key=lambda k: (
-                -round(float(rho[k]), 6),
-                -round(float(sum(np.maximum(0.0, a[k + 1, 1:] - a[0, 1:]).sum() for a in alpha_list)), 6),
-                k,
-            ),
-        )
-        rho = rho[order]
-        perm_all = [0] + [k + 1 for k in order]
-        alpha_pad = alpha_pad[:, perm_all, :]
-        alpha_list = [a[perm_all] for a in alpha_list]
-        post_disc = post_disc[:, perm_all]
+        w_locus = np.column_stack([ws.sum(axis=1) for ws in w_state])  # (K, C_loci)
+        if disc_cache is not None and disc_cache_key is not None:
+            disc_cache[disc_cache_key] = (
+                ll_disc, rho, alpha_pad, alpha_list, post_disc, w_state, w_locus, state_valid,
+            )
 
     ll_rep, post_rep = _score_composite_heldout(packed_rep, state_valid, rho, alpha_pad)
-
-    # Excess loading of each module k=1..K relative to true non-carrier background (row 0)
-    w_state = tuple(
-        np.maximum(0.0, a[1:, 1:] - a[0:1, 1:])
-        for a in alpha_list
-    )
-    w_locus = np.column_stack([ws.sum(axis=1) for ws in w_state])  # (K, C_loci)
     return CompositeFit(
         k_components=k_components,
         rho=rho,
@@ -1530,19 +1660,24 @@ def summarize_epoch(
     baseline_cache: dict[tuple[str, int, str, int, bool], BaselineFit] | None = None,
     disc_cache_tag: str = "disc",
     rep_cache_tag: str = "rep",
+    disc_cache: dict[Any, Any] | None = None,
 ) -> EpochSummary:
     """Fit discovery composite models (K=0, 1, 2) and score on held-out replication.
 
     When `baseline_cache` is provided (scoped to a single geographic cohort and covariate
     representation), per-locus background `BaselineFit` results are reused across overlapping
     constellations without altering any numerical output (keyed by
-    `(split_tag, epoch, locus_id, cov_dim, hard_binary)`).
+    `(split_tag, epoch, locus_id, cov_dim, hard_binary)`). When `disc_cache` is provided
+    (scoped to identical discovery observations per `disc_cache_tag`), discovery-only EM fits,
+    standardized residuals, and pairwise Fisher-z matrices are reused across replication splits
+    (e.g., `held_all` vs. `fit_only`) bit-for-bit identically.
     """
     loci_d = tuple(_binarize_locus_obs(x) for x in ep.loci_disc) if hard_binary else ep.loci_disc
     loci_r = tuple(_binarize_locus_obs(x) for x in ep.loci_rep) if hard_binary else ep.loci_rep
 
     n_disc = loci_d[0].ratio_mat.shape[0]
     n_rep = loci_r[0].ratio_mat.shape[0]
+    loci_ids = tuple(loc.locus_id for loc in loci_d)
 
     def _get_baseline(loc: LocusObservation, cov: np.ndarray, *, use_cov: bool, split_tag: str) -> BaselineFit:
         if baseline_cache is None:
@@ -1555,33 +1690,88 @@ def summarize_epoch(
             baseline_cache[key] = fit
         return fit
 
-    # 1. Primary baselines (PC-adjusted unless use_covariates=False ablation)
-    if use_covariates and ep.cov_disc.shape[1] > 0:
-        adj_fits = [_get_baseline(loc, ep.cov_disc, use_cov=True, split_tag=disc_cache_tag) for loc in loci_d]
-        adj_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=True) for f in adj_fits]
-        adj_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=True) for f in adj_fits]
+    use_cov_eff = bool(use_covariates and ep.cov_disc.shape[1] > 0)
+    disc_scope_key = (
+        disc_cache_tag,
+        int(ep.epoch),
+        loci_ids,
+        int(n_disc),
+        use_cov_eff,
+        int(ep.cov_disc.shape[1]) if use_cov_eff else 0,
+        bool(hard_binary),
+    )
+
+    bundle = disc_cache.get(("disc_bundle", disc_scope_key)) if disc_cache is not None else None
+    if bundle is None:
+        adj_fits = [_get_baseline(loc, ep.cov_disc, use_cov=use_cov_eff, split_tag=disc_cache_tag) for loc in loci_d]
+        adj_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=use_cov_eff) for f in adj_fits]
         adj_mb = [f.mean_beta for f in adj_fits]
-        adj_k1 = fit_and_score_composite(loci_d, loci_r, adj_b_d, adj_b_r, adj_mb, k_components=1)
-        total_dll_adj_k1 = adj_k1.ll_rep
-        # Fit unadjusted raw K=1 only when needed (i.e., when adj fails threshold to separate N1 from low power)
-        if total_dll_adj_k1 < thresholds.theta_adj:
+        _, _, resid_disc = _precompute_locus_factors(loci_d, adj_b_d)
+        ll0_disc = _per_locus_log_l0(loci_d, adj_b_d)
+        packed_disc = _pack_loci_for_em(loci_d, adj_b_d, adj_mb, ll0_disc)
+        s_max = packed_disc[0].shape[2]
+        state_valid = np.zeros((len(loci_d), s_max), dtype=bool)
+        for i, loc in enumerate(loci_d):
+            state_valid[i, :loc.n_states] = True
+        state_chroms = np.array(
+            [loc.chrom for loc in loci_d for _ in range(loc.n_states - 1)],
+            dtype=np.int64,
+        )
+        obs_state_disc = np.hstack([
+            np.repeat(loc.observed_mask[:, None], loc.n_states - 1, axis=1) for loc in loci_d
+        ])
+        std_resid_disc = _std_resid_matrix(resid_disc, obs_state_disc)
+        pair_zeta_disc, pair_w_disc, pair_z_disc = _epoch_pair_corr_mats(std_resid_disc, obs_state_disc, state_chroms)
+        disc_prep = (resid_disc, packed_disc, state_valid, state_chroms)
+        bundle = (
+            adj_fits, adj_b_d, adj_mb, disc_prep,
+            resid_disc, obs_state_disc, state_chroms,
+            std_resid_disc, pair_zeta_disc, pair_w_disc, pair_z_disc,
+        )
+        if disc_cache is not None:
+            disc_cache[("disc_bundle", disc_scope_key)] = bundle
+    else:
+        (
+            adj_fits, adj_b_d, adj_mb, disc_prep,
+            resid_disc, obs_state_disc, state_chroms,
+            std_resid_disc, pair_zeta_disc, pair_w_disc, pair_z_disc,
+        ) = bundle
+
+    # 1. Primary baselines & replication packing (shared across K=1 and K=2)
+    adj_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=use_cov_eff) for f in adj_fits]
+    ll0_rep = _per_locus_log_l0(loci_r, adj_b_r)
+    packed_rep = _pack_loci_for_em(loci_r, adj_b_r, adj_mb, ll0_rep)
+    adj_k1 = fit_and_score_composite(
+        loci_d, loci_r, adj_b_d, adj_b_r, adj_mb,
+        k_components=1,
+        disc_cache=disc_cache,
+        disc_cache_key=("em", disc_scope_key, 1, 2),
+        precomputed_disc_prep=disc_prep,
+        precomputed_packed_rep=packed_rep,
+    )
+    total_dll_adj_k1 = adj_k1.ll_rep
+    if use_cov_eff and total_dll_adj_k1 < thresholds.theta_adj:
+        # Fit unadjusted raw K=1 only when needed (to separate N1 from low power)
+        raw_scope_key = (disc_cache_tag, int(ep.epoch), loci_ids, int(n_disc), False, 0, bool(hard_binary))
+        raw_bundle = disc_cache.get(("disc_bundle", raw_scope_key)) if disc_cache is not None else None
+        if raw_bundle is not None:
+            raw_fits, raw_b_d, raw_mb, raw_prep = raw_bundle[0], raw_bundle[1], raw_bundle[2], raw_bundle[3]
+        else:
             raw_fits = [_get_baseline(loc, ep.cov_disc, use_cov=False, split_tag=disc_cache_tag) for loc in loci_d]
             raw_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=False) for f in raw_fits]
-            raw_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=False) for f in raw_fits]
             raw_mb = [f.mean_beta for f in raw_fits]
-            raw_k1 = fit_and_score_composite(
-                loci_d, loci_r, raw_b_d, raw_b_r, raw_mb, k_components=1, max_seeds=1
-            )
-            total_dll_raw = raw_k1.ll_rep
-        else:
-            total_dll_raw = total_dll_adj_k1
+            raw_prep = None
+        raw_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=False) for f in raw_fits]
+        raw_k1 = fit_and_score_composite(
+            loci_d, loci_r, raw_b_d, raw_b_r, raw_mb,
+            k_components=1,
+            max_seeds=1,
+            disc_cache=disc_cache,
+            disc_cache_key=("em", raw_scope_key, 1, 1),
+            precomputed_disc_prep=raw_prep,
+        )
+        total_dll_raw = raw_k1.ll_rep
     else:
-        raw_fits = [_get_baseline(loc, ep.cov_disc, use_cov=False, split_tag=disc_cache_tag) for loc in loci_d]
-        adj_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=False) for f in raw_fits]
-        adj_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=False) for f in raw_fits]
-        adj_mb = [f.mean_beta for f in raw_fits]
-        adj_k1 = fit_and_score_composite(loci_d, loci_r, adj_b_d, adj_b_r, adj_mb, k_components=1)
-        total_dll_adj_k1 = adj_k1.ll_rep
         total_dll_raw = total_dll_adj_k1
 
     # Expected carrier count per locus/state on replication (using raw epoch frequency)
@@ -1596,19 +1786,11 @@ def summarize_epoch(
         p_carry_r = mb_r[1:] if loc_r.binary_like else (1.0 - (1.0 - mb_r[1:]) ** 2)
         eff_carriers_list.append(n_obs_l * p_carry_r)
 
-    # Precompute discovery and replication residuals for structural coupling, K=2, and cross-epoch tests
-    _, _, resid_disc = _precompute_locus_factors(loci_d, adj_b_d)
+    # Precompute replication residuals for structural coupling, K=2, and cross-epoch tests
     _, _, resid_rep = _precompute_locus_factors(loci_r, adj_b_r)
-    obs_state_disc = np.hstack([
-        np.repeat(loc.observed_mask[:, None], loc.n_states - 1, axis=1) for loc in loci_d
-    ])
     obs_state_rep = np.hstack([
         np.repeat(loc.observed_mask[:, None], loc.n_states - 1, axis=1) for loc in loci_r
     ])
-    state_chroms = np.array(
-        [loc.chrom for loc in loci_r for _ in range(loc.n_states - 1)],
-        dtype=np.int64,
-    )
     state_offsets: list[tuple[int, int]] = []
     cur = 0
     for loc in loci_r:
@@ -1624,7 +1806,13 @@ def summarize_epoch(
     k2_modules: tuple[ModuleRecord, ...] = ()
     if total_dll_adj_k1 >= min(0.5 * thresholds.theta_adj, 2.0):
         k2_fit = fit_and_score_composite(
-            loci_d, loci_r, adj_b_d, adj_b_r, adj_mb, k_components=2, k1_fit=adj_k1
+            loci_d, loci_r, adj_b_d, adj_b_r, adj_mb,
+            k_components=2,
+            k1_fit=adj_k1,
+            disc_cache=disc_cache,
+            disc_cache_key=("em", disc_scope_key, 2, 2),
+            precomputed_disc_prep=disc_prep,
+            precomputed_packed_rep=packed_rep,
         )
         total_dll_k2_vs_k1 = k2_fit.ll_rep - adj_k1.ll_rep
         ws0 = tuple(ws[0] for ws in k2_fit.w_state)
@@ -1689,10 +1877,8 @@ def summarize_epoch(
         for sd, sr in zip(ep.s2_disc, ep.s2_rep, strict=True)
     )
 
-    # Precompute cached standardized residuals and exact-mask vectorized pairwise Fisher-z matrices once
-    std_resid_disc = _std_resid_matrix(resid_disc, obs_state_disc)
+    # Precompute cached replication standardized residuals and exact-mask pairwise Fisher-z matrices once
     std_resid_rep = _std_resid_matrix(resid_rep, obs_state_rep)
-    pair_zeta_disc, pair_w_disc, pair_z_disc = _epoch_pair_corr_mats(std_resid_disc, obs_state_disc, state_chroms)
     pair_zeta_rep, pair_w_rep, pair_z_rep = _epoch_pair_corr_mats(std_resid_rep, obs_state_rep, state_chroms)
 
     return EpochSummary(
@@ -1851,7 +2037,8 @@ def _corr_stats(
     vy = float(dy @ dy)
     if vx < 1e-12 or vy < 1e-12:
         return None
-    r = float(np.clip((dx @ dy) / math.sqrt(vx * vy), -0.995, 0.995))
+    r_raw = float(dx @ dy) / math.sqrt(vx * vy)
+    r = -0.995 if r_raw < -0.995 else (0.995 if r_raw > 0.995 else r_raw)
     zeta = float(math.atanh(r))
     w = float(max(n_v - 3, 1))
     min_car = min(_neff_positive(dx), _neff_positive(dy))
@@ -1889,7 +2076,8 @@ def _weighted_corr_stats(
     vy = float(wv @ (dy * dy))
     if vx < 1e-12 or vy < 1e-12:
         return None
-    r = float(np.clip((wv @ (dx * dy)) / math.sqrt(vx * vy), -0.995, 0.995))
+    r_raw = float(wv @ (dx * dy)) / math.sqrt(vx * vy)
+    r = -0.995 if r_raw < -0.995 else (0.995 if r_raw > 0.995 else r_raw)
     zeta = float(math.atanh(r))
     w = float(max(n_eff - 3.0, 1.0))
     return CorrStats(zeta=zeta, w=w, z=float(zeta * math.sqrt(w)), n_eff=float(n_eff))
@@ -2165,6 +2353,106 @@ def _extract_cached_pair_views(
     return chroms, std_d, std_r, obs_d, obs_r, zeta_d, w_d, zeta_r, w_r
 
 
+class _CrossEpochDiscMemo:
+    """Bit-preserving discovery memo for transposed `_block_signal` and IVW block stats."""
+
+    __slots__ = (
+        "std_t",
+        "obs_t",
+        "active",
+        "zero_f",
+        "zero_b",
+        "block_cache",
+        "between_cache",
+        "branch_excl_cache",
+    )
+
+    def __init__(self, std_list: list[np.ndarray], obs_list: list[np.ndarray]) -> None:
+        self.std_t = [np.ascontiguousarray(s.T) for s in std_list]
+        self.obs_t = [np.ascontiguousarray(o.T) for o in obs_list]
+        self.active = [
+            tuple(bool(np.any(st[c] != 0.0)) for c in range(st.shape[0]))
+            for st in self.std_t
+        ]
+        self.zero_f = [np.zeros(s.shape[0], dtype=np.float64) for s in std_list]
+        self.zero_b = [np.zeros(s.shape[0], dtype=bool) for s in std_list]
+        self.block_cache: dict[tuple[int, tuple[int, ...]], tuple[np.ndarray, np.ndarray]] = {}
+        self.between_cache: dict[
+            tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]],
+            tuple[CorrStats | None, list[CorrStats | None]],
+        ] = {}
+        self.branch_excl_cache: dict[
+            tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]],
+            CorrStats | None,
+        ] = {}
+
+    def block_signal(self, t: int, cols: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
+        act = self.active[t]
+        act_cols = tuple(c for c in cols if act[c])
+        min_active = 1 if len(cols) <= 1 else max(1, (len(cols) + 1) // 2)
+        if len(act_cols) < min_active:
+            return self.zero_f[t], self.zero_b[t]
+        if len(act_cols) == 1:
+            c = act_cols[0]
+            return self.std_t[t][c], self.obs_t[t][c]
+        key = (t, act_cols)
+        hit = self.block_cache.get(key)
+        if hit is not None:
+            return hit
+        st = self.std_t[t]
+        ot = self.obs_t[t]
+        # Sequential left-to-right sum matches `std_r[:, act_cols].sum(axis=1)` bit-for-bit
+        u = st[act_cols[0]].copy()
+        m = ot[act_cols[0]].copy()
+        for c in act_cols[1:]:
+            u += st[c]
+            m |= ot[c]
+        res = (u, m)
+        if len(act_cols) <= 4 and len(self.block_cache) < 512:
+            self.block_cache[key] = res
+        return res
+
+    def ivw_between(
+        self,
+        epochs_idx: tuple[int, ...],
+        s1: tuple[int, ...],
+        s2: tuple[int, ...],
+    ) -> tuple[CorrStats | None, list[CorrStats | None]]:
+        key = (epochs_idx, s1, s2)
+        hit = self.between_cache.get(key)
+        if hit is not None:
+            return hit
+        per_t: list[CorrStats | None] = []
+        for t in epochs_idx:
+            u1, m1 = self.block_signal(t, s1)
+            u2, m2 = self.block_signal(t, s2)
+            per_t.append(_corr_stats(u1, u2, m1 & m2))
+        res = (_ivw_pool(per_t), per_t)
+        self.between_cache[key] = res
+        return res
+
+    def ivw_branch_excl(
+        self,
+        epochs_idx: tuple[int, ...],
+        a_sh: tuple[int, ...],
+        p1: tuple[int, ...],
+        p2: tuple[int, ...],
+    ) -> CorrStats | None:
+        key = (epochs_idx, a_sh, p1, p2)
+        if key in self.branch_excl_cache:
+            return self.branch_excl_cache[key]
+        per_t: list[CorrStats | None] = []
+        for t in epochs_idx:
+            u_sh, m_sh = self.block_signal(t, a_sh)
+            u1, m1 = self.block_signal(t, p1)
+            u2, m2 = self.block_signal(t, p2)
+            w_car = np.where(m_sh, np.clip(u_sh, 0.0, 3.0), 0.0)
+            per_t.append(_weighted_corr_stats(u1, u2, w_car, m_sh & m1 & m2))
+        res = _ivw_pool(per_t)
+        self.branch_excl_cache[key] = res
+        return res
+
+
 def _nominate_cross_epoch_fusion(
     views: tuple[
         np.ndarray,
@@ -2173,61 +2461,76 @@ def _nominate_cross_epoch_fusion(
         list[np.ndarray], list[np.ndarray],
         list[np.ndarray], list[np.ndarray],
     ],
+    *,
+    _disc_memo: _CrossEpochDiscMemo | None = None,
+    _disc_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Threshold-independent discovery nomination and exact held-out replication stats for Fusion (`H3`)."""
     chroms, std_d, std_r, obs_d, obs_r, zeta_d, w_d, zeta_r, w_r = views
-    z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
-    pos_deg_late = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
-    cand = _select_distinct_chrom_states(pos_deg_late, chroms, max_m=8, min_score=1.2)
-    if len(cand) < 4:
-        return None
+    if _disc_cache is not None and "fusion" in _disc_cache:
+        best_disc = _disc_cache["fusion"]
+    else:
+        z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
+        pos_deg_late = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
+        cand = _select_distinct_chrom_states(pos_deg_late, chroms, max_m=8, min_score=1.2)
+        if len(cand) < 4:
+            if _disc_cache is not None:
+                _disc_cache["fusion"] = None
+            return None
 
-    def _eval_disc_bipartition(s1: tuple[int, ...], s2: tuple[int, ...]) -> float | None:
-        w1 = _ivw_within_block(zeta_d, w_d, (0, 1), s1)
-        w2 = _ivw_within_block(zeta_d, w_d, (0, 1), s2)
-        if w1 is None or w2 is None or min(w1[1], w2[1]) < 60.0 or min(w1[0], w2[0]) < 1.3:
-            return None
-        be_d, be_d_list = _ivw_between_blocks(std_d, obs_d, (0, 1), s1, s2)
-        bl_d, _ = _ivw_between_blocks(std_d, obs_d, (2, 3, 4), s1, s2)
-        if be_d is None or bl_d is None or be_d.w < 60.0 or bl_d.w < 60.0:
-            return None
-        t0_d = be_d_list[0]
-        if t0_d is None or t0_d.w < 20.0:
-            return None
-        if be_d.z > 1.2 or t0_d.z > 1.8:
-            return None
-        if bl_d.z < 2.5 or bl_d.zeta <= 0.0 or be_d.zeta > 0.35 * bl_d.zeta:
-            return None
-        z_diff_d = _fisher_diff_z(be_d, bl_d)
-        if z_diff_d is None or z_diff_d < 1.8:
-            return None
-        return float(min(w1[0], w2[0], z_diff_d))
+        memo = _disc_memo if _disc_memo is not None else _CrossEpochDiscMemo(std_d, obs_d)
 
-    best_disc: tuple[float, tuple[int, ...], tuple[int, ...]] | None = None
-    m = len(cand)
-    for sz in range(2, m // 2 + 1):
-        for s1_idx in combinations(range(m), sz):
-            if 2 * sz == m and s1_idx[0] != 0:
-                continue
-            s1 = tuple(cand[i] for i in s1_idx)
-            s2 = tuple(cand[i] for i in range(m) if i not in s1_idx)
-            sc_d = _eval_disc_bipartition(s1, s2)
-            if sc_d is not None and (best_disc is None or sc_d > best_disc[0]):
-                best_disc = (sc_d, s1, s2)
+        def _eval_disc_bipartition(s1: tuple[int, ...], s2: tuple[int, ...]) -> float | None:
+            w1 = _ivw_within_block(zeta_d, w_d, (0, 1), s1)
+            w2 = _ivw_within_block(zeta_d, w_d, (0, 1), s2)
+            if w1 is None or w2 is None or min(w1[1], w2[1]) < 60.0 or min(w1[0], w2[0]) < 1.3:
+                return None
+            be_d, be_d_list = memo.ivw_between((0, 1), s1, s2)
+            if be_d is None or be_d.w < 60.0:
+                return None
+            t0_d = be_d_list[0]
+            if t0_d is None or t0_d.w < 20.0:
+                return None
+            if be_d.z > 1.2 or t0_d.z > 1.8:
+                return None
+            bl_d, _ = memo.ivw_between((2, 3, 4), s1, s2)
+            if bl_d is None or bl_d.w < 60.0:
+                return None
+            if bl_d.z < 2.5 or bl_d.zeta <= 0.0 or be_d.zeta > 0.35 * bl_d.zeta:
+                return None
+            z_diff_d = _fisher_diff_z(be_d, bl_d)
+            if z_diff_d is None or z_diff_d < 1.8:
+                return None
+            return float(min(w1[0], w2[0], z_diff_d))
 
-    if m > 4:
-        for sz_each in (2, 3):
-            if 2 * sz_each > m:
-                continue
-            for sub in combinations(cand[:min(m, 7)], 2 * sz_each):
-                for s1_i in combinations(range(2 * sz_each), sz_each):
-                    if s1_i[0] != 0:
-                        continue
-                    s1 = tuple(sub[i] for i in s1_i)
-                    s2 = tuple(sub[i] for i in range(2 * sz_each) if i not in s1_i)
-                    sc_d = _eval_disc_bipartition(s1, s2)
-                    if sc_d is not None and (best_disc is None or sc_d > best_disc[0]):
-                        best_disc = (sc_d, s1, s2)
+        best_disc: tuple[float, tuple[int, ...], tuple[int, ...]] | None = None
+        m = len(cand)
+        for sz in range(2, m // 2 + 1):
+            for s1_idx in combinations(range(m), sz):
+                if 2 * sz == m and s1_idx[0] != 0:
+                    continue
+                s1 = tuple(cand[i] for i in s1_idx)
+                s2 = tuple(cand[i] for i in range(m) if i not in s1_idx)
+                sc_d = _eval_disc_bipartition(s1, s2)
+                if sc_d is not None and (best_disc is None or sc_d > best_disc[0]):
+                    best_disc = (sc_d, s1, s2)
+
+        if m > 4:
+            for sz_each in (2, 3):
+                if 2 * sz_each > m:
+                    continue
+                for sub in combinations(cand[:min(m, 7)], 2 * sz_each):
+                    for s1_i in combinations(range(2 * sz_each), sz_each):
+                        if s1_i[0] != 0:
+                            continue
+                        s1 = tuple(sub[i] for i in s1_i)
+                        s2 = tuple(sub[i] for i in range(2 * sz_each) if i not in s1_i)
+                        sc_d = _eval_disc_bipartition(s1, s2)
+                        if sc_d is not None and (best_disc is None or sc_d > best_disc[0]):
+                            best_disc = (sc_d, s1, s2)
+
+        if _disc_cache is not None:
+            _disc_cache["fusion"] = best_disc
 
     if best_disc is None:
         return None
@@ -2322,106 +2625,124 @@ def _nominate_cross_epoch_branching(
         list[np.ndarray], list[np.ndarray],
         list[np.ndarray], list[np.ndarray],
     ],
+    *,
+    _disc_memo: _CrossEpochDiscMemo | None = None,
+    _disc_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Threshold-independent discovery nomination and exact held-out replication stats for Branching (`H2a`)."""
     chroms, std_d, std_r, obs_d, obs_r, zeta_d, w_d, zeta_r, w_r = views
-    z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
-    z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
-    deg_e = np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
-    deg_l = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
+    if _disc_cache is not None and "branching" in _disc_cache:
+        best_disc = _disc_cache["branching"]
+    else:
+        z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
+        z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
+        deg_e = np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
+        deg_l = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
 
-    anc_pool = _select_distinct_chrom_states(deg_e, chroms, max_m=6, min_score=1.2)
-    if len(anc_pool) < 2:
-        return None
-    shared_cands = [i for i in anc_pool if float(deg_l[i]) >= 1.0]
-    if not shared_cands:
-        return None
-    shared_cands.sort(key=lambda i: -(float(deg_e[i]) + float(deg_l[i])))
-    shared_cands = shared_cands[:3]
+        anc_pool = _select_distinct_chrom_states(deg_e, chroms, max_m=6, min_score=1.2)
+        if len(anc_pool) < 2:
+            if _disc_cache is not None:
+                _disc_cache["branching"] = None
+            return None
+        shared_cands = [i for i in anc_pool if float(deg_l[i]) >= 1.0]
+        if not shared_cands:
+            if _disc_cache is not None:
+                _disc_cache["branching"] = None
+            return None
+        shared_cands.sort(key=lambda i: -(float(deg_e[i]) + float(deg_l[i])))
+        shared_cands = shared_cands[:3]
 
-    sh_sets: list[tuple[int, ...]] = [(i,) for i in shared_cands[:2]]
-    if len(shared_cands) >= 2:
-        sh_sets.append((shared_cands[0], shared_cands[1]))
+        sh_sets: list[tuple[int, ...]] = [(i,) for i in shared_cands[:2]]
+        if len(shared_cands) >= 2:
+            sh_sets.append((shared_cands[0], shared_cands[1]))
 
-    anc_tuple = tuple(anc_pool[:min(len(anc_pool), 4)])
-    anc_d = _ivw_within_block(zeta_d, w_d, (0, 1), anc_tuple)
-    if anc_d is None or anc_d[1] < 60.0 or anc_d[0] < 1.5:
-        return None
+        anc_tuple = tuple(anc_pool[:min(len(anc_pool), 4)])
+        anc_d = _ivw_within_block(zeta_d, w_d, (0, 1), anc_tuple)
+        if anc_d is None or anc_d[1] < 60.0 or anc_d[0] < 1.5:
+            if _disc_cache is not None:
+                _disc_cache["branching"] = None
+            return None
 
-    best_disc: tuple[float, tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]] | None = None
-    for a_sh in sh_sets:
-        sh_chroms = {int(chroms[i]) for i in a_sh}
-        att_scores = np.array([
-            float(np.mean([z_late_d[a, j] for a in a_sh])) if int(chroms[j]) not in sh_chroms else -10.0
-            for j in range(len(chroms))
-        ])
-        priv_cands = _select_distinct_chrom_states(att_scores, chroms, max_m=6, min_score=1.2)
-        if len(priv_cands) < 2:
-            continue
-        m_p = len(priv_cands)
-        max_sz = min(3, m_p - 1)
-        for sz1 in range(1, max_sz + 1):
-            for p1_idx in combinations(range(m_p), sz1):
-                rem = [k for k in range(m_p) if k not in p1_idx]
-                for sz2 in range(1, min(3, len(rem)) + 1):
-                    if sz2 < sz1:
+        memo = _disc_memo if _disc_memo is not None else _CrossEpochDiscMemo(std_d, obs_d)
+        best_disc: tuple[float, tuple[int, ...], tuple[int, ...], tuple[int, ...], tuple[int, ...]] | None = None
+        for a_sh in sh_sets:
+            sh_chroms = {int(chroms[i]) for i in a_sh}
+            att_scores = np.array([
+                float(np.mean([z_late_d[a, j] for a in a_sh])) if int(chroms[j]) not in sh_chroms else -10.0
+                for j in range(len(chroms))
+            ])
+            priv_cands = _select_distinct_chrom_states(att_scores, chroms, max_m=6, min_score=1.2)
+            if len(priv_cands) < 2:
+                continue
+            m_p = len(priv_cands)
+            max_sz = min(3, m_p - 1)
+            for sz1 in range(1, max_sz + 1):
+                for p1_idx in combinations(range(m_p), sz1):
+                    p1 = tuple(priv_cands[k] for k in p1_idx)
+                    att1_l_d, _ = memo.ivw_between((2, 3, 4), a_sh, p1)
+                    if att1_l_d is None or att1_l_d.w < 60.0 or att1_l_d.z < 1.8 or att1_l_d.zeta <= 0.0:
                         continue
-                    for p2_idx in combinations(rem, sz2):
-                        if sz1 == sz2 and p2_idx[0] < p1_idx[0]:
+                    att1_e_d, _ = memo.ivw_between((0, 1), a_sh, p1)
+                    if att1_e_d is None or att1_e_d.w < 60.0:
+                        continue
+                    z_da1_d = _fisher_diff_z(att1_e_d, att1_l_d)
+                    rem = [k for k in range(m_p) if k not in p1_idx]
+                    for sz2 in range(1, min(3, len(rem)) + 1):
+                        if sz2 < sz1:
                             continue
-                        p1 = tuple(priv_cands[k] for k in p1_idx)
-                        p2 = tuple(priv_cands[k] for k in p2_idx)
-                        att1_l_d, _ = _ivw_between_blocks(std_d, obs_d, (2, 3, 4), a_sh, p1)
-                        att2_l_d, _ = _ivw_between_blocks(std_d, obs_d, (2, 3, 4), a_sh, p2)
-                        if att1_l_d is None or att2_l_d is None or min(att1_l_d.w, att2_l_d.w) < 60.0:
-                            continue
-                        if min(att1_l_d.z, att2_l_d.z) < 1.8 or min(att1_l_d.zeta, att2_l_d.zeta) <= 0.0:
-                            continue
-                        att1_e_d, _ = _ivw_between_blocks(std_d, obs_d, (0, 1), a_sh, p1)
-                        att2_e_d, _ = _ivw_between_blocks(std_d, obs_d, (0, 1), a_sh, p2)
-                        if att1_e_d is None or att2_e_d is None or min(att1_e_d.w, att2_e_d.w) < 60.0:
-                            continue
-                        p12_l_d, _ = _ivw_between_blocks(std_d, obs_d, (2, 3, 4), p1, p2)
-                        if p12_l_d is None or p12_l_d.z > 0.8:
-                            continue
-                        ex_l_d = _ivw_branch_excl(std_d, obs_d, (2, 3, 4), a_sh, p1, p2)
-                        if ex_l_d is None or ex_l_d.w < 18.0 or ex_l_d.z > -1.5 or ex_l_d.zeta >= 0.0:
-                            continue
-
-                        ex_e_d = _ivw_branch_excl(std_d, obs_d, (0, 1), a_sh, p1, p2)
-                        z_da1_d = _fisher_diff_z(att1_e_d, att1_l_d)
-                        z_da2_d = _fisher_diff_z(att2_e_d, att2_l_d)
-                        z_dex_d = _fisher_diff_z(ex_e_d, ex_l_d) if (ex_e_d is not None and ex_e_d.w >= 18.0) else None
-
-                        # Reject if branches were already mutually exclusive in early epochs
-                        if ex_e_d is not None and ex_e_d.w >= 18.0:
-                            if ex_e_d.z <= -1.5 or ex_e_d.zeta < 0.40 * ex_l_d.zeta:
+                        for p2_idx in combinations(rem, sz2):
+                            if sz1 == sz2 and p2_idx[0] < p1_idx[0]:
                                 continue
-                            if z_dex_d is None or z_dex_d > -1.2:
+                            p2 = tuple(priv_cands[k] for k in p2_idx)
+                            att2_l_d, _ = memo.ivw_between((2, 3, 4), a_sh, p2)
+                            if att2_l_d is None or att2_l_d.w < 60.0 or att2_l_d.z < 1.8 or att2_l_d.zeta <= 0.0:
+                                continue
+                            att2_e_d, _ = memo.ivw_between((0, 1), a_sh, p2)
+                            if att2_e_d is None or att2_e_d.w < 60.0:
+                                continue
+                            p12_l_d, _ = memo.ivw_between((2, 3, 4), p1, p2)
+                            if p12_l_d is None or p12_l_d.z > 0.8:
+                                continue
+                            ex_l_d = memo.ivw_branch_excl((2, 3, 4), a_sh, p1, p2)
+                            if ex_l_d is None or ex_l_d.w < 18.0 or ex_l_d.z > -1.5 or ex_l_d.zeta >= 0.0:
                                 continue
 
-                        # Require genuine effect-size transition: new branch attachment OR exclusivity shift
-                        new_att_ok = (
-                            z_da1_d is not None and z_da2_d is not None
-                            and min(z_da1_d, z_da2_d) >= 1.5
-                            and max(att1_e_d.z, att2_e_d.z) <= 1.5
-                            and att1_e_d.zeta <= 0.45 * att1_l_d.zeta
-                            and att2_e_d.zeta <= 0.45 * att2_l_d.zeta
-                        )
-                        new_excl_ok = (
-                            ex_e_d is not None and ex_e_d.w >= 18.0
-                            and z_dex_d is not None and z_dex_d <= -1.8
-                            and ex_e_d.z > -1.2 and ex_e_d.zeta >= 0.35 * ex_l_d.zeta
-                        )
-                        if not (new_att_ok or new_excl_ok):
-                            continue
-                        change_sc = max(
-                            min(z_da1_d, z_da2_d) if (new_att_ok and z_da1_d is not None and z_da2_d is not None) else 0.0,
-                            (-z_dex_d) if (new_excl_ok and z_dex_d is not None) else 0.0,
-                        )
-                        sc_d = min(att1_l_d.z, att2_l_d.z, -ex_l_d.z, change_sc)
-                        if best_disc is None or sc_d > best_disc[0]:
-                            best_disc = (sc_d, anc_tuple, a_sh, p1, p2)
+                            ex_e_d = memo.ivw_branch_excl((0, 1), a_sh, p1, p2)
+                            z_da2_d = _fisher_diff_z(att2_e_d, att2_l_d)
+                            z_dex_d = _fisher_diff_z(ex_e_d, ex_l_d) if (ex_e_d is not None and ex_e_d.w >= 18.0) else None
+
+                            # Reject if branches were already mutually exclusive in early epochs
+                            if ex_e_d is not None and ex_e_d.w >= 18.0:
+                                if ex_e_d.z <= -1.5 or ex_e_d.zeta < 0.40 * ex_l_d.zeta:
+                                    continue
+                                if z_dex_d is None or z_dex_d > -1.2:
+                                    continue
+
+                            # Require genuine effect-size transition: new branch attachment OR exclusivity shift
+                            new_att_ok = (
+                                z_da1_d is not None and z_da2_d is not None
+                                and min(z_da1_d, z_da2_d) >= 1.5
+                                and max(att1_e_d.z, att2_e_d.z) <= 1.5
+                                and att1_e_d.zeta <= 0.45 * att1_l_d.zeta
+                                and att2_e_d.zeta <= 0.45 * att2_l_d.zeta
+                            )
+                            new_excl_ok = (
+                                ex_e_d is not None and ex_e_d.w >= 18.0
+                                and z_dex_d is not None and z_dex_d <= -1.8
+                                and ex_e_d.z > -1.2 and ex_e_d.zeta >= 0.35 * ex_l_d.zeta
+                            )
+                            if not (new_att_ok or new_excl_ok):
+                                continue
+                            change_sc = max(
+                                min(z_da1_d, z_da2_d) if (new_att_ok and z_da1_d is not None and z_da2_d is not None) else 0.0,
+                                (-z_dex_d) if (new_excl_ok and z_dex_d is not None) else 0.0,
+                            )
+                            sc_d = min(att1_l_d.z, att2_l_d.z, -ex_l_d.z, change_sc)
+                            if best_disc is None or sc_d > best_disc[0]:
+                                best_disc = (sc_d, anc_tuple, a_sh, p1, p2)
+
+        if _disc_cache is not None:
+            _disc_cache["branching"] = best_disc
 
     if best_disc is None:
         return None
@@ -2561,6 +2882,9 @@ def _probe_fusion_refutation(
         list[np.ndarray], list[np.ndarray],
         list[np.ndarray], list[np.ndarray],
     ],
+    *,
+    _disc_memo: _CrossEpochDiscMemo | None = None,
+    _disc_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Discovery-selected weakest early cut evaluated on replication to test anti-Fusion (`H3`).
 
@@ -2571,146 +2895,150 @@ def _probe_fusion_refutation(
     early/late between-block coupling, effective carrier counts, and Fisher-z change.
     """
     chroms, std_d, std_r, obs_d, obs_r, zeta_d, w_d, _, _ = views
-    z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
-    z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
-    pos_deg_late = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
-    pos_deg_early = np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
-    cand = _select_distinct_chrom_states(pos_deg_late, chroms, max_m=22, min_score=0.8)
-    if len(cand) < 4:
-        pos_deg_all = pos_deg_late + pos_deg_early
-        cand = _select_distinct_chrom_states(pos_deg_all, chroms, max_m=22, min_score=0.4)
-    if len(cand) < 4:
-        return None
-
-    m = len(cand)
-
-    def _eval_disc(s1: tuple[int, ...], s2: tuple[int, ...]) -> tuple[tuple[float, float], bool] | None:
-        be_d, _ = _ivw_between_blocks(std_d, obs_d, (0, 1), s1, s2)
-        bl_d, _ = _ivw_between_blocks(std_d, obs_d, (2, 3, 4), s1, s2)
-        if (
-            be_d is None
-            or bl_d is None
-            or be_d.w < 60.0
-            or bl_d.w < 60.0
-            or be_d.min_block_carriers < 6.0
-            or bl_d.min_block_carriers < 6.0
-        ):
-            return None
-        return (be_d.z, be_d.zeta / max(abs(bl_d.zeta), 1e-4)), (bl_d.z >= 1.5)
-
-    best_late_ok: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
-    best_any: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
-
-    def _consider(s1: tuple[int, ...], s2: tuple[int, ...]) -> tuple[tuple[float, float], bool] | None:
-        nonlocal best_late_ok, best_any
-        res = _eval_disc(s1, s2)
-        if res is None:
-            return None
-        key, late_ok = res
-        if late_ok and (best_late_ok is None or key < (best_late_ok[0], best_late_ok[1])):
-            best_late_ok = (key[0], key[1], s1, s2)
-        if best_any is None or key < (best_any[0], best_any[1]):
-            best_any = (key[0], key[1], s1, s2)
-        return res
-
-    if m <= 8:
-        if m <= 5:
-            sz_list: tuple[int, ...] = (2,)
-        elif m == 6:
-            sz_list = (2, 3)
-        elif m == 7:
-            sz_list = (3,)
-        else:
-            sz_list = (4,)
-        for sz in sz_list:
-            for s1_idx in combinations(range(m), sz):
-                if 2 * sz == m and s1_idx[0] != 0:
-                    continue
-                s1 = tuple(cand[i] for i in s1_idx)
-                s2 = tuple(cand[i] for i in range(m) if i not in s1_idx)
-                _consider(s1, s2)
+    if _disc_cache is not None and "fusion_refute" in _disc_cache:
+        chosen = _disc_cache["fusion_refute"]
     else:
-        sz1 = m // 2
-        sz2 = m - sz1
-        seeds: list[tuple[list[int], list[int]]] = []
+        z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
+        z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
+        pos_deg_late = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
+        pos_deg_early = np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
+        cand = _select_distinct_chrom_states(pos_deg_late, chroms, max_m=22, min_score=0.8)
+        if len(cand) < 4:
+            pos_deg_all = pos_deg_late + pos_deg_early
+            cand = _select_distinct_chrom_states(pos_deg_all, chroms, max_m=22, min_score=0.4)
+        if len(cand) < 4:
+            if _disc_cache is not None:
+                _disc_cache["fusion_refute"] = None
+            return None
 
-        # Seed 1: Spectral Fiedler bipartition of early discovery coupling graph across all m chroms
-        a_sub = np.maximum(0.0, z_early_d[np.ix_(cand, cand)])
-        np.fill_diagonal(a_sub, 0.0)
-        lap = np.diag(a_sub.sum(axis=1)) - a_sub
-        _, vecs = np.linalg.eigh(lap)
-        fied = vecs[:, 1].copy()
-        for val in fied:
-            if abs(float(val)) > 1e-12:
-                if val < 0.0:
-                    fied = -fied
-                break
-        ord_f = sorted(range(m), key=lambda idx: (round(float(fied[idx]), 10), idx))
-        seeds.append(([cand[i] for i in ord_f[:sz1]], [cand[i] for i in ord_f[sz1:]]))
+        m = len(cand)
+        memo = _disc_memo if _disc_memo is not None else _CrossEpochDiscMemo(std_d, obs_d)
 
-        # Seed 2: Early-to-late degree ratio split (separates early-weak / late-attaching blocks)
-        ord_r = sorted(
-            range(m),
-            key=lambda idx: (float(pos_deg_early[cand[idx]]) / (float(pos_deg_late[cand[idx]]) + 1.0), idx),
-        )
-        seeds.append(([cand[i] for i in ord_r[:sz1]], [cand[i] for i in ord_r[sz1:]]))
+        def _eval_disc(s1: tuple[int, ...], s2: tuple[int, ...]) -> tuple[tuple[float, float], bool] | None:
+            be_d, _ = memo.ivw_between((0, 1), s1, s2)
+            if be_d is None or be_d.w < 60.0 or be_d.min_block_carriers < 6.0:
+                return None
+            bl_d, _ = memo.ivw_between((2, 3, 4), s1, s2)
+            if bl_d is None or bl_d.w < 60.0 or bl_d.min_block_carriers < 6.0:
+                return None
+            return (be_d.z, be_d.zeta / max(abs(bl_d.zeta), 1e-4)), (bl_d.z >= 1.5)
 
-        # Seed 3: Top-8 exhaustive weakest cut extended greedily to remaining m - 8 chromosomes
-        top8 = cand[:8]
-        best8: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
-        for s1_idx in combinations(range(8), 4):
-            if s1_idx[0] != 0:
-                continue
-            s1_8 = tuple(top8[i] for i in s1_idx)
-            s2_8 = tuple(top8[i] for i in range(8) if i not in s1_idx)
-            r8 = _eval_disc(s1_8, s2_8)
-            if r8 is not None and r8[1]:
-                if best8 is None or r8[0] < (best8[0], best8[1]):
-                    best8 = (r8[0][0], r8[0][1], s1_8, s2_8)
-        if best8 is not None:
-            g1, g2 = list(best8[2]), list(best8[3])
-            for node in cand[8:]:
-                if len(g1) >= sz1:
-                    g2.append(node)
-                elif len(g2) >= sz2:
-                    g1.append(node)
-                else:
-                    c1 = float(np.mean([z_early_d[node, x] for x in g2]))
-                    c2 = float(np.mean([z_early_d[node, x] for x in g1]))
-                    if c1 <= c2:
+        best_late_ok: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
+        best_any: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
+
+        def _consider(s1: tuple[int, ...], s2: tuple[int, ...]) -> tuple[tuple[float, float], bool] | None:
+            nonlocal best_late_ok, best_any
+            res = _eval_disc(s1, s2)
+            if res is None:
+                return None
+            key, late_ok = res
+            if late_ok and (best_late_ok is None or key < (best_late_ok[0], best_late_ok[1])):
+                best_late_ok = (key[0], key[1], s1, s2)
+            if best_any is None or key < (best_any[0], best_any[1]):
+                best_any = (key[0], key[1], s1, s2)
+            return res
+
+        if m <= 8:
+            if m <= 5:
+                sz_list: tuple[int, ...] = (2,)
+            elif m == 6:
+                sz_list = (2, 3)
+            elif m == 7:
+                sz_list = (3,)
+            else:
+                sz_list = (4,)
+            for sz in sz_list:
+                for s1_idx in combinations(range(m), sz):
+                    if 2 * sz == m and s1_idx[0] != 0:
+                        continue
+                    s1 = tuple(cand[i] for i in s1_idx)
+                    s2 = tuple(cand[i] for i in range(m) if i not in s1_idx)
+                    _consider(s1, s2)
+        else:
+            sz1 = m // 2
+            sz2 = m - sz1
+            seeds: list[tuple[list[int], list[int]]] = []
+
+            # Seed 1: Spectral Fiedler bipartition of early discovery coupling graph across all m chroms
+            a_sub = np.maximum(0.0, z_early_d[np.ix_(cand, cand)])
+            np.fill_diagonal(a_sub, 0.0)
+            lap = np.diag(a_sub.sum(axis=1)) - a_sub
+            _, vecs = np.linalg.eigh(lap)
+            fied = vecs[:, 1].copy()
+            for val in fied:
+                if abs(float(val)) > 1e-12:
+                    if val < 0.0:
+                        fied = -fied
+                    break
+            ord_f = sorted(range(m), key=lambda idx: (round(float(fied[idx]), 10), idx))
+            seeds.append(([cand[i] for i in ord_f[:sz1]], [cand[i] for i in ord_f[sz1:]]))
+
+            # Seed 2: Early-to-late degree ratio split (separates early-weak / late-attaching blocks)
+            ord_r = sorted(
+                range(m),
+                key=lambda idx: (float(pos_deg_early[cand[idx]]) / (float(pos_deg_late[cand[idx]]) + 1.0), idx),
+            )
+            seeds.append(([cand[i] for i in ord_r[:sz1]], [cand[i] for i in ord_r[sz1:]]))
+
+            # Seed 3: Top-8 exhaustive weakest cut extended greedily to remaining m - 8 chromosomes
+            top8 = cand[:8]
+            best8: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
+            for s1_idx in combinations(range(8), 4):
+                if s1_idx[0] != 0:
+                    continue
+                s1_8 = tuple(top8[i] for i in s1_idx)
+                s2_8 = tuple(top8[i] for i in range(8) if i not in s1_idx)
+                r8 = _eval_disc(s1_8, s2_8)
+                if r8 is not None and r8[1]:
+                    if best8 is None or r8[0] < (best8[0], best8[1]):
+                        best8 = (r8[0][0], r8[0][1], s1_8, s2_8)
+            if best8 is not None:
+                g1, g2 = list(best8[2]), list(best8[3])
+                for node in cand[8:]:
+                    if len(g1) >= sz1:
+                        g2.append(node)
+                    elif len(g2) >= sz2:
                         g1.append(node)
                     else:
-                        g2.append(node)
-            seeds.append((g1, g2))
+                        c1 = float(np.mean([z_early_d[node, x] for x in g2]))
+                        c2 = float(np.mean([z_early_d[node, x] for x in g1]))
+                        if c1 <= c2:
+                            g1.append(node)
+                        else:
+                            g2.append(node)
+                seeds.append((g1, g2))
 
-        # Deterministic greedy 1-swap refinement on discovery for each full-m seed
-        for init_s1, init_s2 in seeds:
-            cur_s1, cur_s2 = list(init_s1), list(init_s2)
-            cur_res = _consider(tuple(cur_s1), tuple(cur_s2))
-            for _ in range(10):
-                best_swap: tuple[tuple[float, float], int, int, bool] | None = None
-                cur_key = (math.inf, math.inf) if cur_res is None else cur_res[0]
-                cur_ok = False if cur_res is None else cur_res[1]
-                for i1 in range(len(cur_s1)):
-                    for i2 in range(len(cur_s2)):
-                        ns1 = list(cur_s1)
-                        ns2 = list(cur_s2)
-                        ns1[i1], ns2[i2] = ns2[i2], ns1[i1]
-                        res = _consider(tuple(ns1), tuple(ns2))
-                        if res is None:
-                            continue
-                        nkey, nok = res
-                        better = (nok and not cur_ok) or (nok == cur_ok and nkey < cur_key)
-                        if better:
-                            if best_swap is None or (nok and not best_swap[3]) or (nok == best_swap[3] and nkey < best_swap[0]):
-                                best_swap = (nkey, i1, i2, nok)
-                if best_swap is None:
-                    break
-                _, i1, i2, nok = best_swap
-                cur_s1[i1], cur_s2[i2] = cur_s2[i2], cur_s1[i1]
-                cur_res = (best_swap[0], nok)
+            # Deterministic greedy 1-swap refinement on discovery for each full-m seed
+            for init_s1, init_s2 in seeds:
+                cur_s1, cur_s2 = list(init_s1), list(init_s2)
+                cur_res = _consider(tuple(cur_s1), tuple(cur_s2))
+                for _ in range(10):
+                    best_swap: tuple[tuple[float, float], int, int, bool] | None = None
+                    cur_key = (math.inf, math.inf) if cur_res is None else cur_res[0]
+                    cur_ok = False if cur_res is None else cur_res[1]
+                    for i1 in range(len(cur_s1)):
+                        for i2 in range(len(cur_s2)):
+                            ns1 = list(cur_s1)
+                            ns2 = list(cur_s2)
+                            ns1[i1], ns2[i2] = ns2[i2], ns1[i1]
+                            res = _consider(tuple(ns1), tuple(ns2))
+                            if res is None:
+                                continue
+                            nkey, nok = res
+                            better = (nok and not cur_ok) or (nok == cur_ok and nkey < cur_key)
+                            if better:
+                                if best_swap is None or (nok and not best_swap[3]) or (nok == best_swap[3] and nkey < best_swap[0]):
+                                    best_swap = (nkey, i1, i2, nok)
+                    if best_swap is None:
+                        break
+                    _, i1, i2, nok = best_swap
+                    cur_s1[i1], cur_s2[i2] = cur_s2[i2], cur_s1[i1]
+                    cur_res = (best_swap[0], nok)
 
-    chosen = best_late_ok if best_late_ok is not None else best_any
+        chosen = best_late_ok if best_late_ok is not None else best_any
+        if _disc_cache is not None:
+            _disc_cache["fusion_refute"] = chosen
+
     if chosen is None:
         return None
     _, _, s1_star, s2_star = chosen
@@ -2736,6 +3064,9 @@ def _probe_branching_refutation(
         list[np.ndarray], list[np.ndarray],
         list[np.ndarray], list[np.ndarray],
     ],
+    *,
+    _disc_memo: _CrossEpochDiscMemo | None = None,
+    _disc_cache: dict[str, Any] | None = None,
 ) -> dict[str, Any] | None:
     """Discovery-selected most-branching-like tripartition evaluated on replication (`H2a` probe).
 
@@ -2744,48 +3075,57 @@ def _probe_branching_refutation(
     that frozen tripartition on held-out replication (`ex_l_r`, `ex_e_r`, `z_dex_r`, `p12_l_r`).
     """
     chroms, std_d, std_r, obs_d, obs_r, zeta_d, w_d, _, _ = views
-    z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
-    z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
-    deg_e = np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
-    deg_l = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
+    if _disc_cache is not None and "branching_refute" in _disc_cache:
+        best_disc = _disc_cache["branching_refute"]
+    else:
+        z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
+        z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
+        deg_e = np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
+        deg_l = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
 
-    anc_pool = _select_distinct_chrom_states(deg_e, chroms, max_m=6, min_score=0.8)
-    if len(anc_pool) < 2:
-        anc_pool = _select_distinct_chrom_states(deg_l, chroms, max_m=6, min_score=0.8)
-    if len(anc_pool) < 2:
-        return None
-    shared_cands = [i for i in anc_pool if float(deg_l[i]) >= 0.5]
-    if not shared_cands:
-        shared_cands = list(anc_pool[:2])
-    shared_cands.sort(key=lambda i: -(float(deg_e[i]) + float(deg_l[i])))
-    shared_cands = shared_cands[:3]
+        anc_pool = _select_distinct_chrom_states(deg_e, chroms, max_m=6, min_score=0.8)
+        if len(anc_pool) < 2:
+            anc_pool = _select_distinct_chrom_states(deg_l, chroms, max_m=6, min_score=0.8)
+        if len(anc_pool) < 2:
+            if _disc_cache is not None:
+                _disc_cache["branching_refute"] = None
+            return None
+        shared_cands = [i for i in anc_pool if float(deg_l[i]) >= 0.5]
+        if not shared_cands:
+            shared_cands = list(anc_pool[:2])
+        shared_cands.sort(key=lambda i: -(float(deg_e[i]) + float(deg_l[i])))
+        shared_cands = shared_cands[:3]
 
-    sh_sets: list[tuple[int, ...]] = [(i,) for i in shared_cands[:2]]
-    if len(shared_cands) >= 2:
-        sh_sets.append((shared_cands[0], shared_cands[1]))
+        sh_sets: list[tuple[int, ...]] = [(i,) for i in shared_cands[:2]]
+        if len(shared_cands) >= 2:
+            sh_sets.append((shared_cands[0], shared_cands[1]))
 
-    best_disc: tuple[float, tuple[int, ...], tuple[int, ...], tuple[int, ...]] | None = None
-    for a_sh in sh_sets:
-        sh_chroms = {int(chroms[i]) for i in a_sh}
-        att_scores = np.array([
-            float(np.mean([z_late_d[a, j] for a in a_sh])) if int(chroms[j]) not in sh_chroms else -10.0
-            for j in range(len(chroms))
-        ])
-        priv_cands = _select_distinct_chrom_states(att_scores, chroms, max_m=6, min_score=0.5)
-        if len(priv_cands) < 2:
-            continue
-        m_p = len(priv_cands)
-        sz1 = max(1, m_p // 2)
-        for p1_idx in combinations(range(m_p), sz1):
-            if 2 * sz1 == m_p and p1_idx[0] != 0:
+        memo = _disc_memo if _disc_memo is not None else _CrossEpochDiscMemo(std_d, obs_d)
+        best_disc: tuple[float, tuple[int, ...], tuple[int, ...], tuple[int, ...]] | None = None
+        for a_sh in sh_sets:
+            sh_chroms = {int(chroms[i]) for i in a_sh}
+            att_scores = np.array([
+                float(np.mean([z_late_d[a, j] for a in a_sh])) if int(chroms[j]) not in sh_chroms else -10.0
+                for j in range(len(chroms))
+            ])
+            priv_cands = _select_distinct_chrom_states(att_scores, chroms, max_m=6, min_score=0.5)
+            if len(priv_cands) < 2:
                 continue
-            p1 = tuple(priv_cands[k] for k in p1_idx)
-            p2 = tuple(priv_cands[k] for k in range(m_p) if k not in p1_idx)
-            ex_l_d = _ivw_branch_excl(std_d, obs_d, (2, 3, 4), a_sh, p1, p2)
-            if ex_l_d is None or ex_l_d.w < 15.0:
-                continue
-            if best_disc is None or ex_l_d.z < best_disc[0]:
-                best_disc = (ex_l_d.z, a_sh, p1, p2)
+            m_p = len(priv_cands)
+            sz1 = max(1, m_p // 2)
+            for p1_idx in combinations(range(m_p), sz1):
+                if 2 * sz1 == m_p and p1_idx[0] != 0:
+                    continue
+                p1 = tuple(priv_cands[k] for k in p1_idx)
+                p2 = tuple(priv_cands[k] for k in range(m_p) if k not in p1_idx)
+                ex_l_d = memo.ivw_branch_excl((2, 3, 4), a_sh, p1, p2)
+                if ex_l_d is None or ex_l_d.w < 15.0:
+                    continue
+                if best_disc is None or ex_l_d.z < best_disc[0]:
+                    best_disc = (ex_l_d.z, a_sh, p1, p2)
+
+        if _disc_cache is not None:
+            _disc_cache["branching_refute"] = best_disc
 
     if best_disc is None:
         return None
@@ -2805,16 +3145,34 @@ def _probe_branching_refutation(
     }
 
 
-def prepare_cross_epoch_cache(sums: list[EpochSummary]) -> CrossEpochCache:
-    """Precompute threshold-independent cross-epoch Fusion/Branching candidates and refutation probes."""
+def prepare_cross_epoch_cache(
+    sums: list[EpochSummary],
+    *,
+    disc_cache: dict[Any, Any] | None = None,
+) -> CrossEpochCache:
+    """Precompute threshold-independent cross-epoch Fusion/Branching candidates and refutation probes.
+
+    When `disc_cache` is supplied (scoped to identical discovery matrices and baseline mode,
+    e.g., comparing `held_all` vs. `fit_only` replication splits of the same constellation),
+    the four frozen discovery nominations/cuts are reused verbatim and scored only on `rep`.
+    """
     views = _extract_cached_pair_views(sums)
     if views is None:
         return CrossEpochCache(fusion=None, branching=None, fusion_refute=None, branching_refute=None)
+    sub_cache: dict[str, Any] | None = None
+    if disc_cache is not None:
+        sig = (tuple(int(c) for c in views[0]), tuple(s.shape for s in views[1]))
+        sub_cache = disc_cache.setdefault(sig, {})
+    need_disc_memo = (
+        sub_cache is None
+        or not all(k in sub_cache for k in ("fusion", "branching", "fusion_refute", "branching_refute"))
+    )
+    disc_memo = _CrossEpochDiscMemo(views[1], views[3]) if need_disc_memo else None
     return CrossEpochCache(
-        fusion=_nominate_cross_epoch_fusion(views),
-        branching=_nominate_cross_epoch_branching(views),
-        fusion_refute=_probe_fusion_refutation(views),
-        branching_refute=_probe_branching_refutation(views),
+        fusion=_nominate_cross_epoch_fusion(views, _disc_memo=disc_memo, _disc_cache=sub_cache),
+        branching=_nominate_cross_epoch_branching(views, _disc_memo=disc_memo, _disc_cache=sub_cache),
+        fusion_refute=_probe_fusion_refutation(views, _disc_memo=disc_memo, _disc_cache=sub_cache),
+        branching_refute=_probe_branching_refutation(views, _disc_memo=disc_memo, _disc_cache=sub_cache),
     )
 
 
