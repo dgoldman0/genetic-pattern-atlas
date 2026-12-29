@@ -1,0 +1,391 @@
+{
+  "source_sha256": "f48dacb62dd0b590fa75457d12e8ea2466c52f02d48ca96eaa52bee23d267263",
+  "candidates": [
+    {
+      "scope": "WestEurasia",
+      "source_pool": "M",
+      "candidate": 8,
+      "use_in": [
+        "M"
+      ],
+      "pattern_ids": [
+        "lc:vtx_3940a3d768122f4b",
+        "lc:vtx_9e3f1b991fb8d8d2",
+        "lc:vtx_5603819e31b042f3",
+        "lc:vtx_93784dc703b0705b",
+        "lc:vtx_2c0dc155314df48c",
+        "lc:vtx_583b5dd45732cac6",
+        "sld:vtx_034956b3d89ddfd5:s2",
+        "lc:vtx_2094b73c11f6acd1",
+        "lc:vtx_d60f50348732faba",
+        "lc:vtx_1f617b7e807508c6",
+        "rcl_cfd6c3d2d2c3b09c:h1",
+        "sld:vtx_e62973f9c22a9847:s2",
+        "lc:vtx_281baacb0109a2d8",
+        "lc:vtx_c4f957bb64629ad9",
+        "lc:vtx_0e7893afc632aa4f",
+        "lc:vtx_7a343344092fbb8d"
+      ]
+    },
+    {
+      "scope": "WestEurasia",
+      "source_pool": "M",
+      "candidate": 5,
+      "use_in": [
+        "M"
+      ],
+      "pattern_ids": [
+        "sld:vtx_3c713d9538c3b2bb:s2",
+        "sld:vtx_61a1dd2cac37562e:s3",
+        "lc:vtx_5603819e31b042f3",
+        "lc:vtx_6e0e520be6dbb636",
+        "lc:vtx_2c0dc155314df48c",
+        "lc:vtx_583b5dd45732cac6",
+        "lc:vtx_c526b077c9e75186",
+        "lc:vtx_2094b73c11f6acd1",
+        "lc:vtx_d60f50348732faba",
+        "lc:vtx_1f617b7e807508c6",
+        "rcl_e26133ba94f65d82:h1",
+        "rcl_41bdaa02bbc501ec:h1",
+        "lc:vtx_383a053880241c95",
+        "lc:vtx_c4f957bb64629ad9",
+        "lc:vtx_0e7893afc632aa4f",
+        "lc:vtx_7a343344092fbb8d"
+      ]
+    },
+    {
+      "scope": "WestEurasia",
+      "source_pool": "M",
+      "candidate": 24,
+      "use_in": [
+        "M"
+      ],
+      "pattern_ids": [
+        "lc:vtx_3940a3d768122f4b",
+        "lc:vtx_81f517bf0148d5bd",
+        "lc:vtx_58411374991a579c",
+        "lc:vtx_93784dc703b0705b",
+        "lc:vtx_ccd2a33eb28b140d",
+        "lc:vtx_583b5dd45732cac6",
+        "sld:vtx_034956b3d89ddfd5:s2",
+        "lc:vtx_f8974c4521a398a3",
+        "lc:vtx_d60f50348732faba",
+        "lc:vtx_ee707a3903f8de85",
+        "lc:vtx_de1c3845d8421ba7",
+        "lc:vtx_383a053880241c95",
+        "lc:vtx_c4f957bb64629ad9",
+        "lc:vtx_80914f1a1c62beb0",
+        "sld:vtx_825b2e13cc48f4da:s1",
+        "lc:vtx_7a343344092fbb8d"
+      ]
+    },
+    {
+      "scope": "WestEurasia",
+      "source_pool": "R",
+      "candidate": 1,
+      "use_in": [
+        "R"
+      ],
+      "pattern_ids": [
+        "rcl_f333deba90017875:h1",
+        "rcl_5249f24f7b601c4c:h1",
+        "lc:vtx_c36db1e5d08d30d6",
+        "rcl_7c5e9120dca2631a:h2",
+        "lc:vtx_8841c2fd5fffc81e",
+        "lc:vtx_44553ddfca5c9f95",
+        "rcl_3a71eb09dca7e6eb:h1",
+        "lc:vtx_c64a4678ac03f0f9",
+        "lc:vtx_464b4fbbd3731a2c",
+        "lc:vtx_b31523b862b77fdc",
+        "lc:vtx_37d6e5a34810219e",
+        "rcl_f6265f877957a360:h1"
+      ]
+    },
+    {
+      "scope": "WestEurasia",
+      "source_pool": "R",
+      "candidate": 5,
+      "use_in": [
+        "R"
+      ],
+      "pattern_ids": [
+        "lc:vtx_8f39129df5ab41ad",
+        "lc:vtx_c36db1e5d08d30d6",
+        "lc:vtx_8841c2fd5fffc81e",
+        "lc:vtx_44553ddfca5c9f95",
+        "rcl_313d0841616b4851:h1",
+        "lc:vtx_f2e70fecd4b0dc3d",
+        "lc:vtx_189ff99e91831fee",
+        "lc:vtx_d9c3abb07fc34458",
+        "lc:vtx_37d6e5a34810219e",
+        "rcl_5706132225073f95:h1",
+        "lc:vtx_934e0acc43b0d2d1",
+        "rcl_b7c339d07225a76c:h1"
+      ]
+    },
+    {
+      "scope": "WestEurasia",
+      "source_pool": "R",
+      "candidate": 2,
+      "use_in": [
+        "R",
+        "M"
+      ],
+      "pattern_ids": [
+        "lc:vtx_3940a3d768122f4b",
+        "lc:vtx_ce726c788fd692c1",
+        "lc:vtx_5603819e31b042f3",
+        "lc:vtx_6e0e520be6dbb636",
+        "lc:vtx_2c0dc155314df48c",
+        "lc:vtx_583b5dd45732cac6",
+        "lc:vtx_c526b077c9e75186",
+        "lc:vtx_2094b73c11f6acd1",
+        "lc:vtx_d60f50348732faba",
+        "lc:vtx_66c195c7dcbfa692",
+        "lc:vtx_383a053880241c95",
+        "lc:vtx_c4f957bb64629ad9"
+      ]
+    },
+    {
+      "scope": "WestEurasia",
+      "source_pool": "R",
+      "candidate": 3,
+      "use_in": [
+        "R"
+      ],
+      "pattern_ids": [
+        "lc:vtx_5ffcc89ff4c74505",
+        "lc:vtx_bdd190de565f2465",
+        "lc:vtx_58411374991a579c",
+        "lc:vtx_93784dc703b0705b",
+        "lc:vtx_2c0dc155314df48c",
+        "lc:vtx_583b5dd45732cac6",
+        "lc:vtx_5671b908f23069be",
+        "lc:vtx_d60f50348732faba",
+        "lc:vtx_383a053880241c95",
+        "lc:vtx_c4f957bb64629ad9",
+        "lc:vtx_0e7893afc632aa4f",
+        "lc:vtx_7a343344092fbb8d"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "M",
+      "candidate": 7,
+      "use_in": [
+        "M"
+      ],
+      "pattern_ids": [
+        "lc:vtx_5ffcc89ff4c74505",
+        "sld:vtx_61a1dd2cac37562e:s3",
+        "lc:vtx_58411374991a579c",
+        "lc:vtx_d308dbbff0662068",
+        "lc:vtx_eaeacc60df731d25",
+        "lc:vtx_ccd2a33eb28b140d",
+        "lc:vtx_1799c93023358e21",
+        "lc:vtx_5671b908f23069be",
+        "lc:vtx_0b687726d908b6fd",
+        "lc:vtx_1f617b7e807508c6",
+        "lc:vtx_71db7882a9d0bb5b",
+        "lc:vtx_96eca5aaed5de56b",
+        "lc:vtx_383a053880241c95",
+        "lc:vtx_38995ec074bc9edf",
+        "lc:vtx_0e7893afc632aa4f",
+        "lc:vtx_7a343344092fbb8d"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "M",
+      "candidate": 6,
+      "use_in": [
+        "M"
+      ],
+      "pattern_ids": [
+        "lc:vtx_3940a3d768122f4b",
+        "lc:vtx_bdd190de565f2465",
+        "lc:vtx_5603819e31b042f3",
+        "lc:vtx_d308dbbff0662068",
+        "lc:vtx_eaeacc60df731d25",
+        "lc:vtx_ccd2a33eb28b140d",
+        "lc:vtx_1799c93023358e21",
+        "lc:vtx_f8974c4521a398a3",
+        "lc:vtx_d60f50348732faba",
+        "lc:vtx_fc2547bf5b23095a",
+        "lc:vtx_71db7882a9d0bb5b",
+        "lc:vtx_96eca5aaed5de56b",
+        "sld:vtx_bff28405f42d8b93:s1",
+        "lc:vtx_38995ec074bc9edf",
+        "lc:vtx_0e7893afc632aa4f",
+        "lc:vtx_7a343344092fbb8d"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "M",
+      "candidate": 8,
+      "use_in": [
+        "M"
+      ],
+      "pattern_ids": [
+        "lc:vtx_3940a3d768122f4b",
+        "lc:vtx_26407e0186951405",
+        "lc:vtx_5603819e31b042f3",
+        "lc:vtx_d308dbbff0662068",
+        "lc:vtx_eaeacc60df731d25",
+        "lc:vtx_ccd2a33eb28b140d",
+        "lc:vtx_1799c93023358e21",
+        "lc:vtx_5671b908f23069be",
+        "lc:vtx_34b0bba3527b9b3b",
+        "lc:vtx_33627f621959893b",
+        "lc:vtx_71db7882a9d0bb5b",
+        "lc:vtx_b2afc8d163fbde5a",
+        "lc:vtx_96eca5aaed5de56b",
+        "lc:vtx_44e243a9e213b49b",
+        "lc:vtx_38995ec074bc9edf",
+        "lc:vtx_0e7893afc632aa4f"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "M",
+      "candidate": 3,
+      "use_in": [
+        "M"
+      ],
+      "pattern_ids": [
+        "lc:vtx_804f4d01d1f3d033",
+        "lc:vtx_061294b3f8de0bac",
+        "lc:vtx_e475558246a49e9d",
+        "lc:vtx_d308dbbff0662068",
+        "lc:vtx_eaeacc60df731d25",
+        "lc:vtx_ccd2a33eb28b140d",
+        "lc:vtx_1799c93023358e21",
+        "lc:vtx_b394d5989a623232",
+        "lc:vtx_34b0bba3527b9b3b",
+        "lc:vtx_fc2547bf5b23095a",
+        "lc:vtx_71db7882a9d0bb5b",
+        "lc:vtx_96eca5aaed5de56b",
+        "lc:vtx_44e243a9e213b49b",
+        "lc:vtx_e4ac3b5c4566490c",
+        "lc:vtx_0e7893afc632aa4f",
+        "sld:vtx_1365959ec9917cc0:s2"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "M",
+      "candidate": 5,
+      "use_in": [
+        "M"
+      ],
+      "pattern_ids": [
+        "rcl_48b00a6095b15108:h1",
+        "rcl_9fa464bf0030a7e4:h1",
+        "rcl_bebbf58cd722c2c0:h1",
+        "rcl_cf6717a2fbf2b7ee:h1",
+        "rcl_535ae988d09062af:h1",
+        "rcl_b3e181e23ddecd97:h1",
+        "rcl_c90eda5caf022c77:h1",
+        "rcl_024a777d6f41f40c:h1",
+        "rcl_0f53016701f3f4e2:h1",
+        "rcl_152df38b3ba59fa2:h1",
+        "rcl_7013ff9ef925daca:h1",
+        "rcl_1efff2d4b0bdb3e5:h1",
+        "rcl_042f40225322ac49:h1",
+        "rcl_befa0f5da506f6cc:h1",
+        "rcl_75e2c6c726c22101:h1",
+        "rcl_07a1e2a48d89cc62:h1"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "R",
+      "candidate": 10,
+      "use_in": [
+        "R"
+      ],
+      "pattern_ids": [
+        "lc:vtx_3940a3d768122f4b",
+        "lc:vtx_26407e0186951405",
+        "lc:vtx_5603819e31b042f3",
+        "lc:vtx_eaeacc60df731d25",
+        "lc:vtx_ccd2a33eb28b140d",
+        "lc:vtx_5671b908f23069be",
+        "lc:vtx_d60f50348732faba",
+        "lc:vtx_fc2547bf5b23095a",
+        "lc:vtx_71db7882a9d0bb5b",
+        "lc:vtx_383a053880241c95",
+        "lc:vtx_38995ec074bc9edf",
+        "lc:vtx_0e7893afc632aa4f"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "R",
+      "candidate": 11,
+      "use_in": [
+        "R"
+      ],
+      "pattern_ids": [
+        "lc:vtx_5ffcc89ff4c74505",
+        "lc:vtx_184b5b56984ff194",
+        "lc:vtx_58411374991a579c",
+        "lc:vtx_93784dc703b0705b",
+        "lc:vtx_ccd2a33eb28b140d",
+        "lc:vtx_5671b908f23069be",
+        "lc:vtx_0b687726d908b6fd",
+        "lc:vtx_fc2547bf5b23095a",
+        "lc:vtx_71db7882a9d0bb5b",
+        "lc:vtx_44e243a9e213b49b",
+        "lc:vtx_38995ec074bc9edf",
+        "lc:vtx_0e7893afc632aa4f"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "R",
+      "candidate": 7,
+      "use_in": [
+        "R"
+      ],
+      "pattern_ids": [
+        "lc:vtx_885b944c272f9007",
+        "lc:vtx_e475558246a49e9d",
+        "lc:vtx_d308dbbff0662068",
+        "lc:vtx_eaeacc60df731d25",
+        "lc:vtx_ccd2a33eb28b140d",
+        "lc:vtx_1799c93023358e21",
+        "lc:vtx_5671b908f23069be",
+        "lc:vtx_34b0bba3527b9b3b",
+        "lc:vtx_fc2547bf5b23095a",
+        "lc:vtx_71db7882a9d0bb5b",
+        "lc:vtx_44e243a9e213b49b",
+        "lc:vtx_38995ec074bc9edf"
+      ]
+    },
+    {
+      "scope": "Global",
+      "source_pool": "R",
+      "candidate": 8,
+      "use_in": [
+        "R",
+        "M"
+      ],
+      "pattern_ids": [
+        "rcl_cb4411a16f5e82e4:h1",
+        "rcl_bebbf58cd722c2c0:h1",
+        "rcl_cf6717a2fbf2b7ee:h1",
+        "rcl_535ae988d09062af:h1",
+        "rcl_b3e181e23ddecd97:h1",
+        "rcl_024a777d6f41f40c:h1",
+        "rcl_0f53016701f3f4e2:h1",
+        "rcl_152df38b3ba59fa2:h1",
+        "rcl_7013ff9ef925daca:h1",
+        "rcl_1efff2d4b0bdb3e5:h1",
+        "rcl_75e2c6c726c22101:h1",
+        "rcl_07a1e2a48d89cc62:h1"
+      ]
+    }
+  ]
+}

@@ -37,28 +37,15 @@ from typing import Any
 
 import numpy as np
 
-from pattern_atlas import AtlasStore, __version__, canonical_json
-from pattern_atlas.adapters.discovery import (
-    load_packed_panel,
-    physical_regions,
-    read_intervals,
-    unpack_dosage,
+from pattern_atlas import __version__, canonical_json
+from pattern_atlas.adapters.discovery import in_masked_region, unpack_dosage
+from pattern_atlas.builders.inputs import CHROMS, COLLECTION
+from pattern_atlas.models.correlations import (
+    between_block_correlations, epoch_pair_correlations, standardize_residuals,
 )
-from pattern_atlas.builders.partition import build_catalog_partition
-from pattern_atlas.builders.populate import CHROMS, COLLECTION
 from pattern_atlas.models.evolution import (
-    BaselineFit,
-    DEFAULT_EVIDENCE_CALIBRATOR,
-    EpochData,
-    _epoch_pair_corr_mats,
-    _fisher_diff_z,
-    _ivw_between_blocks,
-    _std_resid_matrix,
-    apply_phase1_empirical_gate,
-    classify_evolution,
-    fit_locus_baseline,
-    prepare_cross_epoch_cache,
-    summarize_epoch,
+    BaselineFit, DEFAULT_EVIDENCE_CALIBRATOR, apply_phase1_empirical_gate,
+    classify_evolution, fit_locus_baseline, prepare_cross_epoch_cache, summarize_epoch,
 )
 from pattern_atlas.models.hierarchy import (
     MAX_DEPTH,
@@ -82,22 +69,14 @@ from pattern_atlas.models.recognition import (
     two_copy_log_marginal,
 )
 from pattern_atlas.models.short_ld import single_draws
-
-from audits.biographies import MACRO_REGIONS, STORE_MANIFEST_PIN, TOOLKIT_PIN
-from audits.evolution import (
-    FROZEN_THRESHOLDS,
-    RealAtlasState,
-    _build_epochs_for_constellation,
-    _build_locus_obs_for_rows,
-    _compute_horizon_residuals,
-    _direct_carrier_audit,
-    _eligible_pattern_cols,
-    _fit_ridge_logistic_irls,
-    _in_masked_region,
-    _load_real_state,
-    _scope_horizon_rows,
+from pattern_atlas.research.chronology import N_HORIZONS
+from pattern_atlas.research.controls import compute_horizon_residuals, fit_ridge_logistic_irls
+from pattern_atlas.research.evolution import (
+    FROZEN_THRESHOLDS, EvolutionState, build_epochs_for_constellation, build_evolution_state,
+    build_locus_obs_for_rows, direct_carrier_audit, eligible_pattern_cols, scope_horizon_rows,
 )
-from audits.evolution_benchmark import HORIZONS, N_HORIZONS
+from pattern_atlas.research.inputs import STORE_MANIFEST_PIN, TOOLKIT_PIN, load_catalog
+from pattern_atlas.research.patterns import index_patterns
 
 # Module-level fork state (read-only across forked workers)
 _HSTATE: dict[str, Any] | None = None
@@ -116,7 +95,7 @@ def _seed_u64(token: str) -> int:
 
 
 def _compute_continuous_geo_mask(
-    st: RealAtlasState,
+    st: EvolutionState,
     scope: str,
     *,
     min_cat_per_period: int = 10,
@@ -184,7 +163,7 @@ def _permute_horizons_within_strata(
 def _build_dag_cell_worker(task: dict[str, Any]) -> dict[str, Any]:
     hs = _HSTATE
     assert hs is not None
-    st: RealAtlasState = hs["st"]
+    st: EvolutionState = hs["st"]
     scope: str = task["scope"]
     pool: str = task["pool"]
     mode: str = task["mode"]           # "raw" (Track B) | "pc10" (Track A)
@@ -204,11 +183,11 @@ def _build_dag_cell_worker(task: dict[str, Any]) -> dict[str, Any]:
         tr_rows = np.where(scope_m & cat_tr_mask & (st.horizon_id == h))[0]
         va_rows = np.where(scope_m & cat_va_mask & (st.horizon_id == h))[0]
         # Fit residualization strictly on catalog_train, apply read-only to catalog_valid!
-        std_tr, o_tr, std_va, o_va = _compute_horizon_residuals(
+        std_tr, o_tr, std_va, o_va = compute_horizon_residuals(
             st, tr_rows, va_rows, pat_cols, mode=mode,
         )
-        zt_t, w_t, z_t = _epoch_pair_corr_mats(std_tr, o_tr, pat_chroms, min_n=20)
-        zt_v, w_v, z_v = _epoch_pair_corr_mats(std_va, o_va, pat_chroms, min_n=20)
+        zt_t, w_t, z_t = epoch_pair_correlations(std_tr, o_tr, pat_chroms, min_n=20)
+        zt_v, w_v, z_v = epoch_pair_correlations(std_va, o_va, pat_chroms, min_n=20)
         zeta_tr_h.append(zt_t)
         w_tr_h.append(w_t)
         z_tr_h.append(z_t)
@@ -227,20 +206,14 @@ def _build_dag_cell_worker(task: dict[str, Any]) -> dict[str, Any]:
         jaccard_dedup=0.85,
     )
 
-    # Include catalog-nominated Phase 2 reference seeds (strictly by pattern IDs, no heldout look)
-    for stag, spids in seed_specs:
-        loc_idxs = [pid_to_local[p] for p in spids if p in pid_to_local]
-        if len(loc_idxs) >= 4:
-            # Ensure distinct chroms
-            seen_c: set[int] = set()
-            clean_loc: list[int] = []
-            for li in loc_idxs:
-                c = int(pat_chroms[li])
-                if c not in seen_c:
-                    seen_c.add(c)
-                    clean_loc.append(li)
-            if len(clean_loc) >= 4:
-                roots.append((stag, sorted(clean_loc)))
+    # These starting patterns were selected in an earlier study.
+    for tag, ids in seed_specs:
+        if any(pid not in pid_to_local for pid in ids):
+            raise ValueError(f"Ineligible or missing reference pattern in {tag}")
+        local = sorted(pid_to_local[pid] for pid in ids)
+        if len(local) < min_root_l or len(set(pat_chroms[local])) != len(local):
+            raise ValueError(f"Invalid reference chromosomes in {tag}")
+        roots.append((tag, local))
 
     dag: PatternHierarchyDAG = build_self_nesting_dag(
         pat_cols, pat_ids, pat_chroms,
@@ -283,12 +256,12 @@ def _precompute_baselines_worker(task: dict[str, Any]) -> tuple[str, dict[tuple[
     """
     hs = _HSTATE
     assert hs is not None
-    st: RealAtlasState = hs["st"]
+    st: EvolutionState = hs["st"]
     scope: str = task["scope"]
     cols: list[int] = list(task["cols"])
-    d_rows_h = _scope_horizon_rows(st, scope, "cat")
-    h_rows_h = _scope_horizon_rows(st, scope, "held_all")
-    f_rows_h = _scope_horizon_rows(st, scope, "fit_only")
+    d_rows_h = scope_horizon_rows(st, scope, "cat")
+    h_rows_h = scope_horizon_rows(st, scope, "held_all")
+    f_rows_h = scope_horizon_rows(st, scope, "fit_only")
     cov_mat = st.cov10_global
     cov_dim = int(cov_mat.shape[1])
     out: dict[tuple[str, int, str, int, bool], BaselineFit] = {}
@@ -301,12 +274,12 @@ def _precompute_baselines_worker(task: dict[str, Any]) -> tuple[str, dict[tuple[
         cov_f = cov_mat[fr]
         for col_idx in cols:
             pid = st.patterns[col_idx].pattern_id
-            loc_d = _build_locus_obs_for_rows(st, col_idx, dr)
+            loc_d = build_locus_obs_for_rows(st, col_idx, dr)
             out[("cat", h, pid, cov_dim, False)] = fit_locus_baseline(loc_d, cov_d, use_covariates=True)
             out[("cat", h, pid, 0, False)] = fit_locus_baseline(loc_d, cov_d, use_covariates=False)
-            loc_h = _build_locus_obs_for_rows(st, col_idx, hr)
+            loc_h = build_locus_obs_for_rows(st, col_idx, hr)
             out[("held_all", h, pid, 0, False)] = fit_locus_baseline(loc_h, cov_h, use_covariates=False)
-            loc_f = _build_locus_obs_for_rows(st, col_idx, fr)
+            loc_f = build_locus_obs_for_rows(st, col_idx, fr)
             out[("fit_only", h, pid, 0, False)] = fit_locus_baseline(loc_f, cov_f, use_covariates=False)
     return scope, out
 
@@ -314,7 +287,7 @@ def _precompute_baselines_worker(task: dict[str, Any]) -> tuple[str, dict[tuple[
 def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
     hs = _HSTATE
     assert hs is not None
-    st: RealAtlasState = hs["st"]
+    st: EvolutionState = hs["st"]
     scope: str = task["scope"]
     pool: str = task["pool"]
     mode: str = task["mode"]          # "raw" | "pc10"
@@ -326,7 +299,7 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
     disc_em_cache: dict[Any, Any] = {}
     disc_ce_cache: dict[Any, Any] = {}
 
-    eps = _build_epochs_for_constellation(st, pat_cols, scope, rep_split="held_all", cov_kind="pc10")
+    eps = build_epochs_for_constellation(st, pat_cols, scope, rep_split="held_all", cov_kind="pc10")
     sums = [
         summarize_epoch(
             ep, FROZEN_THRESHOLDS, use_covariates=use_cov, hard_binary=False,
@@ -345,7 +318,7 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
     gated_label, gated_subtype, gated_ev = apply_phase1_empirical_gate(call, min_breadth=min_breadth)
 
     # Also score fit_only strict replication and (for Track B) PC10 decomposition on exact same node
-    eps_fit = _build_epochs_for_constellation(st, pat_cols, scope, rep_split="fit_only", cov_kind="pc10")
+    eps_fit = build_epochs_for_constellation(st, pat_cols, scope, rep_split="fit_only", cov_kind="pc10")
     sums_fit = [
         summarize_epoch(
             ep, FROZEN_THRESHOLDS, use_covariates=use_cov, hard_binary=False,
@@ -391,7 +364,7 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
         or (ex is not None and ex.epistemic_state == "STRONG_EVIDENCE")
     ):
         post_by_ep = [s.modules[0].post_rep if s.modules else None for s in sums]
-        dossier = _direct_carrier_audit(st, pat_cols, scope, active_by_epoch, post_by_ep)
+        dossier = direct_carrier_audit(st, pat_cols, scope, active_by_epoch, post_by_ep)
         dossier["constituents"] = [
             {
                 "slot": i,
@@ -463,7 +436,7 @@ def _eval_internal_parent_worker(task: dict[str, Any]) -> dict[str, Any]:
     """Evaluate validated child splits (P_L, P_R) AND all C(L, 2) internal edges under Tiers 1-3 + null."""
     hs = _HSTATE
     assert hs is not None
-    st: RealAtlasState = hs["st"]
+    st: EvolutionState = hs["st"]
     scope: str = task["scope"]
     mode: str = task["mode"]
     parent: dict[str, Any] = task["parent"]
@@ -476,9 +449,9 @@ def _eval_internal_parent_worker(task: dict[str, Any]) -> dict[str, Any]:
     scope_m = np.ones(st.n_all, dtype=bool) if scope == "Global" else (st.region_id == 0)
     cont_panel_mask: np.ndarray = hs["cont_panel_masks"][scope]
     cont_group_id: np.ndarray = hs["cont_group_ids"][scope]
-    cat_rows_h = [np.where(scope_m & st.is_cat & (st.horizon_id == h))[0] for h in range(N_HORIZONS)]
-    rep_rows_h = [np.where(scope_m & st.is_held_all & (st.horizon_id == h))[0] for h in range(N_HORIZONS)]
-    fit_rows_h = [np.where(scope_m & st.is_fit_only & (st.horizon_id == h))[0] for h in range(N_HORIZONS)]
+    cat_rows_h = scope_horizon_rows(st, scope, "cat")
+    rep_rows_h = scope_horizon_rows(st, scope, "held_all")
+    fit_rows_h = scope_horizon_rows(st, scope, "fit_only")
 
     # Compute raw (Tier 1 & Tier 2) and PC10-adjusted (Tier 3) standardized residuals per horizon on heldout_all
     std_raw_rep, obs_raw_rep = [], []
@@ -507,14 +480,14 @@ def _eval_internal_parent_worker(task: dict[str, Any]) -> dict[str, Any]:
         xr = np.column_stack([ones_ra[or_], st.cov10_by_chrom[ch_j][all_rep_rows[or_]], st.cf_mat[all_rep_rows[or_], col_idx]])
         rdiag = np.full(xc.shape[1], 2.0, dtype=np.float64)
         rdiag[0] = 1e-4
-        beta = _fit_ridge_logistic_irls(xc, yc, rdiag)
+        beta = fit_ridge_logistic_irls(xc, yc, rdiag)
         pred_r = 1.0 / (1.0 + np.exp(-np.clip(xr @ beta, -14.0, 14.0)))
         r_rep_all_pc10[or_, j] = yr - pred_r
 
     for h in range(N_HORIZONS):
-        _, _, sr_raw, or_raw = _compute_horizon_residuals(st, cat_rows_h[h], rep_rows_h[h], pat_cols, mode="raw")
-        _, _, sr_pc, or_pc = _compute_horizon_residuals(st, cat_rows_h[h], rep_rows_h[h], pat_cols, mode="pc10")
-        _, _, sf_raw, of_raw = _compute_horizon_residuals(st, cat_rows_h[h], fit_rows_h[h], pat_cols, mode="raw")
+        _, _, sr_raw, or_raw = compute_horizon_residuals(st, cat_rows_h[h], rep_rows_h[h], pat_cols, mode="raw")
+        _, _, sr_pc, or_pc = compute_horizon_residuals(st, cat_rows_h[h], rep_rows_h[h], pat_cols, mode="pc10")
+        _, _, sf_raw, of_raw = compute_horizon_residuals(st, cat_rows_h[h], fit_rows_h[h], pat_cols, mode="raw")
         std_raw_rep.append(sr_raw)
         obs_raw_rep.append(or_raw)
         std_pc10_rep.append(sr_pc)
@@ -545,9 +518,9 @@ def _eval_internal_parent_worker(task: dict[str, Any]) -> dict[str, Any]:
         for h in range(N_HORIZONS):
             mh = (ph == h)
             sub_o = o_rep_all[mh]
-            sr1.append(_std_resid_matrix(r_rep_all_raw[mh], sub_o))
+            sr1.append(standardize_residuals(r_rep_all_raw[mh], sub_o))
             so1.append(sub_o)
-            sr3.append(_std_resid_matrix(r_rep_all_pc10[mh], sub_o))
+            sr3.append(standardize_residuals(r_rep_all_pc10[mh], sub_o))
             pr_h.append(cont_group_id[all_rep_rows[mh]])
             pm_h.append(cont_panel_mask[all_rep_rows[mh]])
         perm_views_t1.append((sr1, so1))
@@ -568,8 +541,8 @@ def _eval_internal_parent_worker(task: dict[str, Any]) -> dict[str, Any]:
         t2_fit = evaluate_internal_subblock_transition(std_raw_fit, obs_raw_fit, s1, s2, matched_weights_by_h=w_tier2_fit)
 
         # Within-child early & late cohesion check (verify both sub-blocks already existed in H0-H1!)
-        w1_e, _ = _ivw_between_blocks(std_raw_rep, obs_raw_rep, (0, 1), s1[:len(s1)//2], s1[len(s1)//2:]) if len(s1) >= 2 else (None, [])
-        w2_e, _ = _ivw_between_blocks(std_raw_rep, obs_raw_rep, (0, 1), s2[:len(s2)//2], s2[len(s2)//2:]) if len(s2) >= 2 else (None, [])
+        w1_e, _ = between_block_correlations(std_raw_rep, obs_raw_rep, (0, 1), s1[:len(s1)//2], s1[len(s1)//2:]) if len(s1) >= 2 else (None, [])
+        w2_e, _ = between_block_correlations(std_raw_rep, obs_raw_rep, (0, 1), s2[:len(s2)//2], s2[len(s2)//2:]) if len(s2) >= 2 else (None, [])
 
         # Empirical permutation p-values for |Z_delta_zeta| under Tier 1 and Tier 2
         p_t1_vals, p_t2_vals, p_t3_vals = [], [], []
@@ -665,7 +638,7 @@ def _cis_chrom_worker(task: dict[str, Any]) -> dict[str, Any]:
     """Audit all local_combination chains & proximal 0.5-5 cM rare_pair cis pairs on one chromosome."""
     hs = _HSTATE
     assert hs is not None
-    st: RealAtlasState = hs["st"]
+    st: EvolutionState = hs["st"]
     chrom: int = int(task["chrom"])
     n_perms: int = int(task["n_perms"])
     packed = hs["packed"]
@@ -684,7 +657,7 @@ def _cis_chrom_worker(task: dict[str, Any]) -> dict[str, Any]:
         cols = entry["cols"]
         s_bp = int(positions[int(cols[0])])
         e_bp = int(positions[int(cols[-1])])
-        if _in_masked_region(chrom, s_bp, e_bp):
+        if in_masked_region(chrom, s_bp, e_bp):
             continue
         dos = unpack_dosage(packed, all_rows, cols)
         draws = single_draws(dos)
@@ -734,7 +707,7 @@ def _cis_chrom_worker(task: dict[str, Any]) -> dict[str, Any]:
         x_e = np.column_stack([np.ones(len(eval_r), dtype=np.float64), cov10_c[eval_r], cf_vec[eval_r]])
         rdiag = np.full(x_c.shape[1], 2.0, dtype=np.float64)
         rdiag[0] = 1e-4
-        beta = _fit_ridge_logistic_irls(x_c[o_c], p_vec[cat_r][o_c], rdiag)
+        beta = fit_ridge_logistic_irls(x_c[o_c], p_vec[cat_r][o_c], rdiag)
         z_e = np.clip(x_e @ beta, -14.0, 14.0)
         pred_e = 1.0 / (1.0 + np.exp(-z_e))
         return np.where(o_e, p_e - pred_e, 0.0), o_e
@@ -768,7 +741,7 @@ def _cis_chrom_worker(task: dict[str, Any]) -> dict[str, Any]:
                 mh = (h_vec == h)
                 rmat = np.column_stack([ra[mh], rb[mh]])
                 omat = np.column_stack([oa_[mh], ob_[mh]])
-                stds.append(_std_resid_matrix(rmat, omat))
+                stds.append(standardize_residuals(rmat, omat))
                 obss.append(omat)
             return evaluate_internal_subblock_transition(stds, obss, (0,), (1,))
 
@@ -995,43 +968,54 @@ def _summarize_cis_edges(
     }
 
 
+SEEDS_FILE = Path(__file__).with_name("hierarchical_seeds.json")
+SEEDS_SHA256 = "d7c9b1bf5d3b241e746acb5ca74e44b4a61d8807981c493eb24c51c3e0cff71f"
+
+
+def load_reference_seeds(
+    path: Path, *, source: Path | None = None,
+) -> dict[tuple[str, str], list[tuple[str, list[str]]]]:
+    """Read the ordered Track B definitions without consulting classifications or scores."""
+    payload = path.read_bytes()
+    if sha256(payload).hexdigest() != SEEDS_SHA256:
+        raise ValueError("Hierarchy seed digest mismatch")
+    records = json.loads(payload)
+    if source is not None and sha256(source.read_bytes()).hexdigest() != records["source_sha256"]:
+        raise ValueError("Evolution report differs from the source of the hierarchy seeds")
+    seeds: dict[tuple[str, str], list[tuple[str, list[str]]]] = {}
+    for row in records["candidates"]:
+        scope = row["scope"]
+        tag = f"seed_{scope}_Pool{row['source_pool']}_{row['candidate']}"
+        for pool in row["use_in"]:
+            seeds.setdefault((scope, pool), []).append((tag, row["pattern_ids"]))
+    return seeds
+
+
 def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
     global _HSTATE
     t_start = time.time()
-    st = _load_real_state(args)
+    phase2_seeds = load_reference_seeds(SEEDS_FILE, source=args.evo_json)
+    data = load_catalog(args.store, args.panel_dir, args.release_dir)
+    patterns = index_patterns(data.store)
+    st = build_evolution_state(data, patterns, workers=args.workers)
     t_loaded = time.time()
 
-    # Load close_unit family IDs for catalog two-way split + store/panel references for Module H3
-    store = AtlasStore.load(args.store, load_profiles=True, load_incidences=False)
-    plan, _ = build_catalog_partition(
-        release_dir=args.release_dir,
-        roster_path=args.panel_dir / "panel.tsv",
-        markers_path=args.panel_dir / "markers.snp",
-        chroms=CHROMS,
-        expected_collection=COLLECTION,
-        review_policy="catalog_with_udg_damage",
-    )
-    packed, _, _ = load_packed_panel(args.panel_dir)
-    positions, _ = physical_regions(args.panel_dir / "markers.snp")
-    roles = plan["roles"]
-    all_entries = roles["catalog"] + roles["reference"] + roles["fit"]
-    all_rows = np.array([r[0] for r in all_entries], dtype=np.int64)
-    cat_entries = roles["catalog"]
-    cat_fams = [str(r[8]) for r in cat_entries]
+    # Split the very same catalog rows that index the fitted pattern matrices.
+    cat_idx = data.cohort.catalog
+    cat_fams = [data.cohort.members[i].family for i in cat_idx]
     cat_tr_rel, cat_va_rel = split_catalog_families_two_way(
         cat_fams,
-        st.horizon_id[:len(cat_entries)],
-        st.region_id[:len(cat_entries)],
+        st.horizon_id[cat_idx],
+        st.region_id[cat_idx],
         seed_token="hier-v1",
     )
     cat_tr_mask = np.zeros(st.n_all, dtype=bool)
     cat_va_mask = np.zeros(st.n_all, dtype=bool)
-    cat_tr_mask[cat_tr_rel] = True
-    cat_va_mask[cat_va_rel] = True
-    # Hard invariant: zero overlap between catalog_train, catalog_valid, and heldout_all
-    assert not np.any(cat_tr_mask & cat_va_mask)
-    assert not np.any(cat_tr_mask & st.is_held_all)
-    assert not np.any(cat_va_mask & st.is_held_all)
+    cat_tr_mask[cat_idx[cat_tr_rel]] = True
+    cat_va_mask[cat_idx[cat_va_rel]] = True
+    if (np.any(cat_tr_mask & cat_va_mask) or np.any(st.is_cat & st.is_held_all)
+            or not np.array_equal(cat_tr_mask | cat_va_mask, st.is_cat)):
+        raise ValueError("Hierarchy training, validation or held-out rows overlap or are incomplete")
 
     # Continuous geographic masks (Tier 2 anti-ascertainment control: panels in Global, countries in WestEurasia)
     cont_panel_masks: dict[str, np.ndarray] = {}
@@ -1043,82 +1027,19 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
         cont_group_ids[sc] = gid_arr
         cont_panel_lists[sc] = plist
 
-    # Prepare short_ld and local_combination definitions per chromosome for Module H3
-    sld_groups = defaultdict(lambda: defaultdict(list))
-    for v in store.vertices.values():
-        if v.builder == "short_ld":
-            sld_groups[v.chrom][(v.start_cm, v.end_cm)].append(v)
-    sld_by_chrom: dict[int, list[dict[str, Any]]] = {c: [] for c in CHROMS}
-    for c in CHROMS:
-        for (s_cm, e_cm), grp in sorted(sld_groups[c].items()):
-            ordered = sorted(grp, key=lambda v: v.metadata["template_rank"])
-            payloads = [store.profiles[v.profile_digest] for v in ordered]
-            sld_by_chrom[c].append({
-                "vids": [v.vertex_id for v in ordered],
-                "start_cm": float(s_cm),
-                "end_cm": float(e_cm),
-                "cols": payloads[0]["cols"],
-                "p_ref": payloads[0]["p_ref"],
-                "seq": np.stack([p["seq"] for p in payloads]),
-            })
-    lc_by_chrom: dict[int, list[dict[str, Any]]] = {c: [] for c in CHROMS}
-    for vid, v in sorted(store.vertices.items()):
-        if v.builder == "local_combination":
-            lc_by_chrom[v.chrom].append({
-                "vid": vid,
-                "parts": list(v.metadata["parts"]),
-                "search": v.metadata["support"]["search"],
-            })
-    del store
-
-    # Load catalog-nominated Phase 2 reference seeds from audits/evolution.json (pattern_ids only, no heldout info)
-    evo_json_path = Path(args.evo_json) if args.evo_json else (Path(__file__).resolve().parent / "evolution.json")
-    phase2_seeds: dict[tuple[str, str], list[tuple[str, list[str]]]] = defaultdict(list)
-    if evo_json_path.exists():
-        evo_prev = json.loads(evo_json_path.read_text())
-        tb_doss = evo_prev.get("module_e4_worked_dossiers", {}).get("track_b", {})
-        # WestEurasia Carpathian triad (shares exact 6 constituents) + Global worked seeds
-        for cell_k, target_idxs in (
-            ("WestEurasia_PoolM", (8, 5, 24)),
-            ("WestEurasia_PoolR", (2, 3, 1, 5)),
-            ("Global_PoolM", (3, 5, 6, 7, 8)),
-            ("Global_PoolR", (8, 10, 11, 7)),
-        ):
-            sc, pl_tok = cell_k.split("_")
-            pl = pl_tok[-1]
-            rows_src = list(tb_doss.get(cell_k, [])) + list(
-                evo_prev.get("module_e3_track_b_ancestry_inclusive", {}).get(cell_k, {}).get("called_constellations", [])
-            )
-            seen_i: set[int] = set()
-            for r in rows_src:
-                ci = int(r["cand_idx"])
-                if ci in target_idxs and ci not in seen_i:
-                    seen_i.add(ci)
-                    phase2_seeds[(sc, pl)].append((f"seed_{cell_k}_{ci}", list(r["pattern_ids"])))
-            # Also inject PoolR[2] into WestEurasia_PoolM so WE_M[8], WE_M[5], WE_R[2] share one DAG
-            if cell_k == "WestEurasia_PoolR":
-                for r in rows_src:
-                    if int(r["cand_idx"]) == 2:
-                        phase2_seeds[("WestEurasia", "M")].append(("seed_WestEurasia_PoolR_2", list(r["pattern_ids"])))
-                        break
-            if cell_k == "Global_PoolR":
-                for r in rows_src:
-                    if int(r["cand_idx"]) == 8:
-                        phase2_seeds[("Global", "M")].append(("seed_Global_PoolR_8", list(r["pattern_ids"])))
-                        break
-
     _HSTATE = {
         "st": st,
         "cat_tr_mask": cat_tr_mask,
         "cat_va_mask": cat_va_mask,
         "cont_panel_masks": cont_panel_masks,
         "cont_group_ids": cont_group_ids,
-        "packed": packed,
-        "all_rows": all_rows,
-        "positions": positions,
-        "sld_by_chrom": sld_by_chrom,
-        "lc_by_chrom": lc_by_chrom,
+        "packed": data.packed,
+        "all_rows": data.cohort.panel_rows,
+        "positions": data.positions,
+        "sld_by_chrom": patterns.windows,
+        "lc_by_chrom": patterns.combinations,
     }
+    del data, patterns
 
     # Pilot mode (< 30s after load) for scaling verification across all 8 bidirectional DAGs
     if args.pilot:
@@ -1126,7 +1047,7 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
         dag_tasks_p = []
         for sc in ("Global", "WestEurasia"):
             for pl in ("R", "M"):
-                elig = _eligible_pattern_cols(st, sc, pl).tolist()
+                elig = eligible_pattern_cols(st, sc, pl).tolist()
                 for md in ("raw", "pc10"):
                     dag_tasks_p.append({
                         "scope": sc, "pool": pl, "mode": md,
@@ -1201,7 +1122,7 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
     dag_tasks = []
     for sc in scopes:
         for pl in ("R", "M"):
-            elig = _eligible_pattern_cols(st, sc, pl).tolist()
+            elig = eligible_pattern_cols(st, sc, pl).tolist()
             for md in ("raw", "pc10"):
                 dag_tasks.append({
                     "scope": sc, "pool": pl, "mode": md,
@@ -1586,7 +1507,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--panel-dir", type=Path, required=True)
     ap.add_argument("--release-dir", type=Path, required=True)
     ap.add_argument("--out", type=Path, required=True)
-    ap.add_argument("--evo-json", type=Path, default=None)
+    ap.add_argument("--evo-json", type=Path, default=None,
+                    help="Optionally verify the original evolution report against the frozen seed source")
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--n-perms", type=int, default=19)
     ap.add_argument("--pilot", action="store_true")

@@ -32,15 +32,14 @@ from typing import Any
 
 import numpy as np
 
-from .evolution import (
+from .correlations import (
     CorrStats,
-    _block_signal,
-    _corr_stats,
-    _fisher_diff_z,
-    _ivw_between_blocks,
-    _ivw_pool,
-    _neff_positive,
-    _weighted_corr_stats,
+    block_signal,
+    fisher_difference_z,
+    between_block_correlations,
+    pool_correlations,
+    positive_carrier_count,
+    weighted_correlation_stats,
 )
 
 
@@ -1157,10 +1156,10 @@ def _weighted_between_blocks_matched(
     """Exact-mask region-composition-weighted IVW between-block correlation across `epochs_idx`."""
     per_t: list[CorrStats | None] = []
     for t in epochs_idx:
-        u1, m1 = _block_signal(std_rs[t], obs_list[t], s1)
-        u2, m2 = _block_signal(std_rs[t], obs_list[t], s2)
+        u1, m1 = block_signal(std_rs[t], obs_list[t], s1)
+        u2, m2 = block_signal(std_rs[t], obs_list[t], s2)
         valid = m1 & m2 & (row_weights[t] > 0.0)
-        cs = _weighted_corr_stats(u1, u2, row_weights[t], valid, min_neff=12.0)
+        cs = weighted_correlation_stats(u1, u2, row_weights[t], valid, min_neff=12.0)
         if cs is None:
             per_t.append(None)
             continue
@@ -1170,13 +1169,13 @@ def _weighted_between_blocks_matched(
         u2v = u2[valid]
         d1 = u1v - float((wv @ u1v) / max(w_sum, 1e-12))
         d2 = u2v - float((wv @ u2v) / max(w_sum, 1e-12))
-        c1 = _neff_positive(np.sqrt(np.maximum(wv, 0.0)) * d1)
-        c2 = _neff_positive(np.sqrt(np.maximum(wv, 0.0)) * d2)
+        c1 = positive_carrier_count(np.sqrt(np.maximum(wv, 0.0)) * d1)
+        c2 = positive_carrier_count(np.sqrt(np.maximum(wv, 0.0)) * d2)
         per_t.append(CorrStats(
             zeta=cs.zeta, w=cs.w, z=cs.z, n_eff=cs.n_eff,
             min_block_carriers=min(c1, c2),
         ))
-    return _ivw_pool(per_t)
+    return pool_correlations(per_t)
 
 
 def compute_region_matched_weights(
@@ -1255,15 +1254,15 @@ def evaluate_internal_subblock_transition(
     early_h = (0, 1)
     late_h = tuple(range(2, len(std_by_h)))
     if matched_weights_by_h is None:
-        be, _ = _ivw_between_blocks(std_by_h, obs_by_h, early_h, s1, s2)
-        bl, _ = _ivw_between_blocks(std_by_h, obs_by_h, late_h, s1, s2)
+        be, _ = between_block_correlations(std_by_h, obs_by_h, early_h, s1, s2)
+        bl, _ = between_block_correlations(std_by_h, obs_by_h, late_h, s1, s2)
     else:
         be = _weighted_between_blocks_matched(std_by_h, obs_by_h, matched_weights_by_h, early_h, s1, s2)
         bl = _weighted_between_blocks_matched(std_by_h, obs_by_h, matched_weights_by_h, late_h, s1, s2)
 
     early_pow = bool(be is not None and be.w >= min_pair_w and be.min_block_carriers >= min_cut_carriers)
     late_pow = bool(bl is not None and bl.w >= min_pair_w and bl.min_block_carriers >= min_cut_carriers)
-    z_diff = _fisher_diff_z(be, bl) if (early_pow and late_pow) else None
+    z_diff = fisher_difference_z(be, bl) if (early_pow and late_pow) else None
 
     if not early_pow and not late_pow:
         status = "UNPOWERED_BOTH"

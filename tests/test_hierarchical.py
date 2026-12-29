@@ -5,7 +5,7 @@ import unittest
 
 try:
     import numpy as np
-    from pattern_atlas.models import evolution as evo
+    from pattern_atlas.models import correlations
     from pattern_atlas.models import hierarchy as hier
     HAS_NUMPY = True
 except ImportError:
@@ -19,8 +19,8 @@ def _pair_mats_from_signals(
 ) -> tuple[list[np.ndarray], list[np.ndarray], list[np.ndarray]]:
     z_list, w_list, zs_list = [], [], []
     for sig, obs in zip(signals_by_h, obs_by_h, strict=True):
-        std = evo._std_resid_matrix(sig, obs)
-        zeta, w, z = evo._epoch_pair_corr_mats(std, obs, chroms)
+        std = correlations.standardize_residuals(sig, obs)
+        zeta, w, z = correlations.epoch_pair_correlations(std, obs, chroms)
         z_list.append(zeta)
         w_list.append(w)
         zs_list.append(z)
@@ -163,7 +163,7 @@ class PatternHierarchyTests(unittest.TestCase):
                 prob = np.where(reg == 1, 0.35, 0.02)
                 x[:, j] = np.where(rng.random(n) < prob, 0.92, 0.02)
             obs = np.ones((n, u), dtype=bool)
-            std = evo._std_resid_matrix(x - x.mean(axis=0), obs)
+            std = correlations.standardize_residuals(x - x.mean(axis=0), obs)
             std_by_h.append(std)
             obs_by_h.append(obs)
             reg_by_h.append(reg)
@@ -214,7 +214,7 @@ class PatternHierarchyTests(unittest.TestCase):
                 sig = x - x.mean(axis=0)
                 sigs.append(sig)
                 obss.append(obs)
-                stds.append(evo._std_resid_matrix(sig, obs))
+                stds.append(correlations.standardize_residuals(sig, obs))
             zt, w, _ = _pair_mats_from_signals(sigs, obss, chroms)
             return zt, w, stds, obss
 

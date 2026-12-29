@@ -1,14 +1,18 @@
 """Regression tests for catalog inputs and the empirical study interfaces."""
 from __future__ import annotations
 
+from hashlib import sha256
 from importlib.util import find_spec
+import json
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 from pattern_atlas.research.chronology import era_index, horizon_index
 
+AUDITS = Path(__file__).resolve().parents[1] / "audits"
 COMPUTE = all(find_spec(name) for name in (
     "numpy", "scipy", "genetic_network", "genetic_kinship", "adaptive_kinship",
 ))
@@ -124,3 +128,181 @@ class CatalogTests(unittest.TestCase):
             self.assertTrue(in_masked_region(chrom, lo - 1, hi + 1))
             self.assertFalse(in_masked_region(chrom, hi + 1, hi + 2))
             self.assertFalse(in_masked_region(1, lo, hi))
+
+    def test_template_index_preserves_rank_and_checks_the_entire_window_grid(self):
+        import numpy as np
+        from pattern_atlas.builders.inputs import CHROMS
+        from pattern_atlas.research.patterns import index_patterns
+
+        store = SimpleNamespace(vertices={}, profiles={})
+        for chrom in CHROMS:
+            for rank in (2, 1):
+                key = f"chr{chrom}-{rank}"
+                store.vertices[key] = SimpleNamespace(
+                    builder="short_ld", chrom=chrom, start_cm=0.0, end_cm=1.0,
+                    vertex_id=key, profile_digest=key, metadata={"template_rank": rank},
+                )
+                store.profiles[key] = dict(cols=np.array([1, 5]), p_ref=np.array([0.3, 0.4]),
+                                           seq=np.array([rank - 1, 1]))
+        window, = index_patterns(store).windows[1]
+        self.assertEqual(window["vids"], ["chr1-1", "chr1-2"])
+        np.testing.assert_array_equal(window["seq"], [[0, 1], [1, 1]])
+        for field in ("cols", "p_ref"):
+            with self.subTest(field=field), patch.dict(store.profiles["chr1-2"], {field: np.zeros(2)}):
+                with self.assertRaisesRegex(ValueError, "Template grid mismatch"):
+                    index_patterns(store)
+
+
+@unittest.skipUnless(COMPUTE, "Install the compute extra for empirical evolution tests")
+class EvolutionResearchTests(unittest.TestCase):
+    def test_pattern_eligibility_uses_only_observed_catalog_rows_in_scope(self):
+        import numpy as np
+        from pattern_atlas.research.evolution import eligible_pattern_cols
+
+        # Exactly 25 catalog observations in each of two periods, plus 25 held out.
+        state = SimpleNamespace(
+            is_cat=np.arange(75) < 50, horizon_id=(np.arange(75) >= 25).astype(int),
+            region_id=np.zeros(75, dtype=int), o_mat=np.ones((75, 2), dtype=bool),
+            p_mat=np.ones((75, 2)), patterns=[
+                SimpleNamespace(idx=0, in_pool_r=True, in_pool_m=True),
+                SimpleNamespace(idx=1, in_pool_r=False, in_pool_m=True),
+            ],
+        )
+        self.assertEqual(eligible_pattern_cols(state, "Global", "R").tolist(), [0])
+        self.assertEqual(eligible_pattern_cols(state, "Global", "M").tolist(), [0, 1])
+        state.region_id[49] = 1
+        self.assertFalse(eligible_pattern_cols(state, "WestEurasia", "M").size)
+        state.o_mat[49, 0] = False
+        state.p_mat[4:50, 1] = 0.0
+        self.assertFalse(eligible_pattern_cols(state, "Global", "M").size)
+
+    def test_regularization_and_observed_rows_match_the_empirical_fits(self):
+        import numpy as np
+        from pattern_atlas.research.controls import compute_horizon_residuals, fit_ridge_logistic_irls
+
+        x = np.column_stack([np.ones(32), np.arange(32) / 31., np.arange(32) % 2])
+        y = np.array([0.0, 0.1, 0.7, 1.] * 8)
+        # Coefficients from the original two audit penalty schedules.
+        for diagonal, expected in (
+            ([0., 1., 1.], [-0.5991929344806093, 0.254911639173542, 0.5341804151248187]),
+            ([1e-4, 2., 2.], [-0.4843824471479197, 0.16288879582810398, 0.40019382800359915]),
+        ):
+            beta = fit_ridge_logistic_irls(x, y, np.array(diagonal))
+            np.testing.assert_allclose(beta, expected, atol=1e-12, rtol=0)
+        state = SimpleNamespace(
+            pat_chroms=np.array([1]), cov10_by_chrom={1: x[:, 1:]},
+            o_mat=np.ones((32, 1), bool), cf_mat=(x[:, 2:3] + 1.) / 2., p_mat=y[:, None],
+        )
+        state.o_mat[8, 0] = False
+        args = state, np.arange(28), np.arange(28, 32), np.array([0])
+        fitted, obs, _, _ = compute_horizon_residuals(*args, mode="pc10")
+        self.assertFalse(obs[8, 0])
+        np.testing.assert_allclose(fitted[[0, 1, 8, 27], 0], [
+            -0.94980718219324, -0.9919597814938768, 0.0, 1.1249748670091344,
+        ], atol=1e-12, rtol=0)
+        state.p_mat[28:, 0] = 1. - state.p_mat[28:, 0]
+        state.p_mat[8, 0] = np.nan
+        np.testing.assert_array_equal(fitted, compute_horizon_residuals(*args, mode="pc10")[0])
+        with self.assertRaises(ValueError):
+            compute_horizon_residuals(*args, mode="invalid")
+
+    def test_epochs_keep_held_out_groups_and_missing_calls_separate(self):
+        import numpy as np
+        from pattern_atlas.research.evolution import (
+            build_epochs_for_constellation, build_locus_obs_for_rows, scope_horizon_rows,
+        )
+
+        state = SimpleNamespace(
+            n_all=5, horizon_id=np.array([0, 0, 0, 1, 1]), region_id=np.array([0, 0, 1, 0, 0]),
+            is_cat=np.array([True, False, False, True, False]),
+            is_held_all=np.array([False, True, True, False, True]),
+            is_fit_only=np.array([False, False, True, False, True]),
+            cov10_global=np.arange(5)[:, None],
+            patterns=[SimpleNamespace(pattern_id="chain", chrom=1, tier="local_combination",
+                                      flank_sld_idx=3, flank_cm=0.5, pi_global=0.5)],
+            two_copy_specs={"chain": {"kind": "binary"}},
+            flank_posts={(1, 3): np.arange(5)[:, None]},
+            p_mat=np.array([0.8, 0.6, np.nan, 0.7, 0.9])[:, None],
+            cf_mat=np.array([0.7, 0.9, 0., 0.8, 0.85])[:, None],
+        )
+        epochs = build_epochs_for_constellation(state, [0], "Global")
+        self.assertEqual(len(epochs), 5)
+        self.assertEqual(epochs[0].cov_disc[:, 0].tolist(), [0])
+        self.assertEqual(epochs[0].cov_rep[:, 0].tolist(), [1, 2])
+        held = epochs[0].loci_rep[0]
+        self.assertEqual(held.observed_mask.tolist(), [True, False])
+        np.testing.assert_array_equal(held.ratio_mat[1], np.ones((2, 2)))
+        self.assertFalse(epochs[4].loci_rep[0].observed_mask.size)
+        strict = build_epochs_for_constellation(state, [0], "Global", rep_split="fit_only")
+        self.assertEqual(strict[0].cov_rep[:, 0].tolist(), [2])
+        self.assertEqual(scope_horizon_rows(state, "WestEurasia", "held_all")[0].tolist(), [1])
+        perm = build_locus_obs_for_rows(state, 0, np.array([1, 2]), {1: np.array([1, 0])})
+        self.assertEqual(perm.observed_mask.tolist(), [False, True])
+        self.assertEqual(perm.flank_post[:, 0].tolist(), [2, 1])
+        with self.assertRaises(ValueError):
+            build_epochs_for_constellation(state, [0], "Global", rep_split="cat")
+        with self.assertRaises(ValueError):
+            scope_horizon_rows(state, "Global", "misspelled")
+
+    def test_frozen_thresholds_and_catalog_identity(self):
+        from dataclasses import asdict
+        from pattern_atlas.research.evolution import FROZEN_THRESHOLDS
+        from pattern_atlas.research.inputs import catalog_pins
+
+        for name in ("recognition", "biographies", "evolution", "evolution_benchmark",
+                     "evolution_benchmark_patch", "evolution_calibration"):
+            report = json.loads((AUDITS / f"{name}.json").read_bytes())
+            self.assertEqual(report["pins"], catalog_pins())
+            if name in ("evolution", "evolution_calibration"):
+                self.assertEqual(report["frozen_thresholds"], asdict(FROZEN_THRESHOLDS))
+
+    def test_seed_file_requires_intact_identity_and_preserves_both_destinations(self):
+        from audits.hierarchical import SEEDS_FILE, load_reference_seeds
+
+        seeds = load_reference_seeds(SEEDS_FILE, source=AUDITS / "evolution.json")
+        self.assertEqual(sum(map(len, seeds.values())), 18)
+        self.assertEqual(len({tag for group in seeds.values() for tag, _ in group}), 16)
+        with TemporaryDirectory() as root:
+            bad = Path(root) / "seeds.json"
+            with self.assertRaises(FileNotFoundError):
+                load_reference_seeds(bad)
+            bad.write_bytes(b"{}")
+            with self.assertRaisesRegex(ValueError, "seed digest"):
+                load_reference_seeds(bad)
+            with self.assertRaisesRegex(ValueError, "Evolution report"):
+                load_reference_seeds(SEEDS_FILE, source=bad)
+
+
+class SeedProvenanceTests(unittest.TestCase):
+    def test_ordered_reference_definitions_match_both_original_reports(self):
+        raw = (AUDITS / "evolution.json").read_bytes()
+        source = json.loads(raw)
+        records = json.loads((AUDITS / "hierarchical_seeds.json").read_bytes())
+        self.assertEqual(sha256(raw).hexdigest(), records["source_sha256"])
+        results = json.loads((AUDITS / "hierarchical.json").read_bytes())["module_h1_self_nesting_dags"]
+        expected = {}
+        for cell, indices in (
+            ("WestEurasia_PoolM", (8, 5, 24)), ("WestEurasia_PoolR", (2, 3, 1, 5)),
+            ("Global_PoolM", (3, 5, 6, 7, 8)), ("Global_PoolR", (8, 10, 11, 7)),
+        ):
+            dossiers = source["module_e4_worked_dossiers"]["track_b"][cell]
+            called = source["module_e3_track_b_ancestry_inclusive"][cell]["called_constellations"]
+            for row in dossiers + called:
+                if row["cand_idx"] in indices:
+                    key = f"seed_{cell}_{row['cand_idx']}"
+                    self.assertEqual(expected.setdefault(key, row["pattern_ids"]), row["pattern_ids"])
+        self.assertEqual(len(expected), 16)
+        actual = {}
+        destinations = {}
+        for row in records["candidates"]:
+            self.assertEqual(set(row), {"scope", "source_pool", "candidate", "use_in", "pattern_ids"})
+            tag = f"seed_{row['scope']}_Pool{row['source_pool']}_{row['candidate']}"
+            actual[tag] = row["pattern_ids"]
+            for pool in row["use_in"]:
+                cell = f"{row['scope']}_Pool{pool}_TrackB"
+                destinations[cell, tag] = sorted(row["pattern_ids"])
+        self.assertEqual(list(actual.items()), list(expected.items()))
+        archived = {(cell, node["source_tag"]): sorted(node["pattern_ids"])
+                    for cell, graph in results.items() for node in graph["nodes"]
+                    if node["source_tag"].startswith("seed_")}
+        self.assertEqual(destinations, archived)

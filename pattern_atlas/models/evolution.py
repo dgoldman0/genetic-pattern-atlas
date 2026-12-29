@@ -20,6 +20,11 @@ from typing import Any
 import numpy as np
 from scipy.optimize import minimize
 
+from .correlations import (
+    CorrStats, between_block_correlations, block_signal, correlation_stats,
+    epoch_pair_correlations, fisher_difference_z, pool_correlations,
+    standardize_residuals, weighted_correlation_stats,
+)
 from .recognition import TwoCopyModel, two_copy_posterior
 
 _EPS = 1e-8
@@ -174,17 +179,6 @@ class EpochSummary:
     pair_zeta_rep: np.ndarray | None = None    # (U, U) exact-mask pairwise Fisher-z effect size
     pair_w_rep: np.ndarray | None = None       # (U, U) exact-mask inverse-variance weights (n_v-3)
     pair_z_rep: np.ndarray | None = None       # (U, U) exact-mask pairwise z-scores
-
-
-@dataclass(frozen=True)
-class CorrStats:
-    """Exact-mask Fisher-z correlation sufficient statistics (`None` when underpowered)."""
-
-    zeta: float     # atanh(r), sample-size-invariant correlation effect size
-    w: float        # inverse variance = n_eff - 3 (> 0)
-    z: float        # zeta * sqrt(w)
-    n_eff: float    # observed joint count n_v or Kish effective carrier count
-    min_block_carriers: float = 0.0  # min Kish effective positive-carrier count across the two signals
 
 
 @dataclass(frozen=True)
@@ -1720,8 +1714,8 @@ def summarize_epoch(
         obs_state_disc = np.hstack([
             np.repeat(loc.observed_mask[:, None], loc.n_states - 1, axis=1) for loc in loci_d
         ])
-        std_resid_disc = _std_resid_matrix(resid_disc, obs_state_disc)
-        pair_zeta_disc, pair_w_disc, pair_z_disc = _epoch_pair_corr_mats(std_resid_disc, obs_state_disc, state_chroms)
+        std_resid_disc = standardize_residuals(resid_disc, obs_state_disc)
+        pair_zeta_disc, pair_w_disc, pair_z_disc = epoch_pair_correlations(std_resid_disc, obs_state_disc, state_chroms)
         disc_prep = (resid_disc, packed_disc, state_valid, state_chroms)
         bundle = (
             adj_fits, adj_b_d, adj_mb, disc_prep,
@@ -1878,8 +1872,8 @@ def summarize_epoch(
     )
 
     # Precompute cached replication standardized residuals and exact-mask pairwise Fisher-z matrices once
-    std_resid_rep = _std_resid_matrix(resid_rep, obs_state_rep)
-    pair_zeta_rep, pair_w_rep, pair_z_rep = _epoch_pair_corr_mats(std_resid_rep, obs_state_rep, state_chroms)
+    std_resid_rep = standardize_residuals(resid_rep, obs_state_rep)
+    pair_zeta_rep, pair_w_rep, pair_z_rep = epoch_pair_correlations(std_resid_rep, obs_state_rep, state_chroms)
 
     return EpochSummary(
         epoch=ep.epoch,
@@ -2006,211 +2000,8 @@ def _cross_module_coupling_stats(
         ws = float(wv.sum())
         wsq = float((wv * wv).sum())
         neff_mask = (ws * ws / wsq) if (ws > 1e-6 and wsq > 1e-9) else 0.0
-        return _weighted_corr_stats(sig0, sig1, carrier_weights, valid), neff_mask
-    return _corr_stats(sig0, sig1, valid), float(valid.sum())
-
-
-def _neff_positive(centered: np.ndarray) -> float:
-    """Kish effective count of positive-residual carriers (exact k for binary k-of-N rare indicators)."""
-    pos = np.maximum(centered, 0.0)
-    s = float(pos.sum())
-    sq = float((pos * pos).sum())
-    return float((s * s) / sq) if (s > 1e-9 and sq > 1e-12) else 0.0
-
-
-def _corr_stats(
-    x: np.ndarray,
-    y: np.ndarray,
-    valid: np.ndarray,
-    *,
-    min_n: int = 12,
-) -> CorrStats | None:
-    """Exact-mask Fisher-z correlation sufficient statistics; returns `None` when underpowered."""
-    n_v = int(valid.sum())
-    if n_v < min_n:
-        return None
-    xv = x[valid]
-    yv = y[valid]
-    dx = xv - xv.mean()
-    dy = yv - yv.mean()
-    vx = float(dx @ dx)
-    vy = float(dy @ dy)
-    if vx < 1e-12 or vy < 1e-12:
-        return None
-    r_raw = float(dx @ dy) / math.sqrt(vx * vy)
-    r = -0.995 if r_raw < -0.995 else (0.995 if r_raw > 0.995 else r_raw)
-    zeta = float(math.atanh(r))
-    w = float(max(n_v - 3, 1))
-    min_car = min(_neff_positive(dx), _neff_positive(dy))
-    return CorrStats(
-        zeta=zeta,
-        w=w,
-        z=float(zeta * math.sqrt(w)),
-        n_eff=float(n_v),
-        min_block_carriers=float(min_car),
-    )
-
-
-def _weighted_corr_stats(
-    x: np.ndarray,
-    y: np.ndarray,
-    weights: np.ndarray,
-    valid: np.ndarray,
-    *,
-    min_neff: float = 10.0,
-) -> CorrStats | None:
-    """Carrier-weighted Fisher-z stats with Kish effective sample size; returns `None` when underpowered."""
-    wv = np.where(valid, np.clip(weights, 0.0, 3.0), 0.0)
-    w_sum = float(wv.sum())
-    w_sq = float((wv * wv).sum())
-    if w_sum < 1e-6 or w_sq < 1e-9:
-        return None
-    n_eff = (w_sum * w_sum) / w_sq
-    if n_eff < min_neff:
-        return None
-    mx = float((wv @ x) / w_sum)
-    my = float((wv @ y) / w_sum)
-    dx = x - mx
-    dy = y - my
-    vx = float(wv @ (dx * dx))
-    vy = float(wv @ (dy * dy))
-    if vx < 1e-12 or vy < 1e-12:
-        return None
-    r_raw = float(wv @ (dx * dy)) / math.sqrt(vx * vy)
-    r = -0.995 if r_raw < -0.995 else (0.995 if r_raw > 0.995 else r_raw)
-    zeta = float(math.atanh(r))
-    w = float(max(n_eff - 3.0, 1.0))
-    return CorrStats(zeta=zeta, w=w, z=float(zeta * math.sqrt(w)), n_eff=float(n_eff))
-
-
-def _ivw_pool(per_t: list[CorrStats | None]) -> CorrStats | None:
-    """Inverse-variance-weighted pooled Fisher-z effect size across observed epochs."""
-    vals = [s for s in per_t if s is not None and s.w > 0.0]
-    if not vals:
-        return None
-    w_tot = float(sum(s.w for s in vals))
-    if w_tot <= 0.0:
-        return None
-    zeta_p = float(sum(s.w * s.zeta for s in vals) / w_tot)
-    n_eff_tot = float(sum(s.n_eff for s in vals))
-    car_tot = float(sum(s.min_block_carriers for s in vals))
-    return CorrStats(
-        zeta=zeta_p,
-        w=w_tot,
-        z=float(zeta_p * math.sqrt(w_tot)),
-        n_eff=n_eff_tot,
-        min_block_carriers=car_tot,
-    )
-
-
-def _fisher_diff_z(early: CorrStats | None, late: CorrStats | None) -> float | None:
-    """Two-sample Fisher-z test of effect-size change `(zeta_late - zeta_early) / SE`."""
-    if early is None or late is None or early.w <= 0.0 or late.w <= 0.0:
-        return None
-    se = math.sqrt((1.0 / early.w) + (1.0 / late.w))
-    return float((late.zeta - early.zeta) / se)
-
-
-def _std_resid_matrix(
-    resid: np.ndarray,
-    obs: np.ndarray,
-    *,
-    min_sd: float = 0.02,
-    min_max_abs: float = 0.15,
-    min_pos_count: int = 3,
-    min_pos_val: float = 0.10,
-) -> np.ndarray:
-    """Standardize each observed state residual column with genuine carrier variation.
-
-    Columns lacking actual carrier variance (e.g., 0-carrier rare loci whose tiny residual
-    spread `sd ~ 0.002` reflects only sequencing-depth prior shrinkage) are left at `0.0`
-    so missingness depth cannot be inflated into unit-variance spurious correlations.
-    """
-    out = np.zeros_like(resid, dtype=np.float64)
-    for j in range(resid.shape[1]):
-        m = obs[:, j]
-        if int(m.sum()) < 10:
-            continue
-        col = resid[m, j]
-        centered = col - float(col.mean())
-        sd = float(centered.std())
-        if (
-            sd >= min_sd
-            and float(np.abs(centered).max()) >= min_max_abs
-            and int((centered >= min_pos_val).sum()) >= min_pos_count
-        ):
-            out[m, j] = centered / sd
-    return out
-
-
-def _epoch_pair_corr_mats(
-    std_r: np.ndarray,
-    obs: np.ndarray,
-    chroms: np.ndarray,
-    *,
-    min_n: int = 12,
-) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """Exact-mask vectorized cross-chromosome pairwise `(zeta, w, z)` matrices `(U, U)`.
-
-    Preserves exact pairwise missing-data masks (`obs[:, i] & obs[:, j]`) via BLAS
-    matrix products (`M^T M`, `X^T M`, `X2^T M`, `X^T X`) with zero within-chrom entries.
-    """
-    u = std_r.shape[1]
-    if u == 0:
-        empty = np.zeros((0, 0), dtype=np.float64)
-        return empty, empty, empty
-    m_f = obs.astype(np.float64, copy=False)
-    x = np.where(obs, std_r, 0.0)
-    x2 = x * x
-
-    n_ij = m_f.T @ m_f
-    sx = x.T @ m_f
-    sy = sx.T
-    sxx = x2.T @ m_f
-    syy = sxx.T
-    sxy = x.T @ x
-
-    n_safe = np.maximum(n_ij, 1.0)
-    vx = sxx - (sx * sx) / n_safe
-    vy = syy - (sy * sy) / n_safe
-    cov = sxy - (sx * sy) / n_safe
-    diff_chr = chroms[:, None] != chroms[None, :]
-    valid = diff_chr & (n_ij >= float(min_n)) & (vx > 1e-12) & (vy > 1e-12)
-
-    denom = np.sqrt(np.where(valid, vx * vy, 1.0))
-    r = np.where(valid, np.clip(cov / denom, -0.995, 0.995), 0.0)
-    zeta = np.where(valid, np.arctanh(r), 0.0)
-    w = np.where(valid, np.maximum(n_ij - 3.0, 1.0), 0.0)
-    z = zeta * np.sqrt(w)
-    # Enforce exact symmetry and zero diagonal
-    zeta = 0.5 * (zeta + zeta.T)
-    w = 0.5 * (w + w.T)
-    z = 0.5 * (z + z.T)
-    np.fill_diagonal(zeta, 0.0)
-    np.fill_diagonal(w, 0.0)
-    np.fill_diagonal(z, 0.0)
-    return zeta, w, z
-
-
-def _block_signal(std_r: np.ndarray, obs: np.ndarray, cols: tuple[int, ...]) -> tuple[np.ndarray, np.ndarray]:
-    """Composite standardized residual sum strictly over carrier-active columns.
-
-    Zeroed columns (lacking genuine carrier variance in `_std_resid_matrix`) are excluded
-    from both the signal sum and the observation mask so non-carrier observations at
-    inactive rare loci cannot fabricate powered zero-correlation cuts. Multi-locus blocks
-    require at least half of their constituent loci to be active in the epoch.
-    """
-    n = std_r.shape[0]
-    act_cols = [c for c in cols if bool(np.any(std_r[:, c] != 0.0))]
-    min_active = 1 if len(cols) <= 1 else max(1, (len(cols) + 1) // 2)
-    if len(act_cols) < min_active:
-        return np.zeros(n, dtype=np.float64), np.zeros(n, dtype=bool)
-    if len(act_cols) == 1:
-        c = act_cols[0]
-        return std_r[:, c], obs[:, c]
-    sub_r = std_r[:, act_cols]
-    sub_o = obs[:, act_cols]
-    return sub_r.sum(axis=1), sub_o.any(axis=1)
+        return weighted_correlation_stats(sig0, sig1, carrier_weights, valid), neff_mask
+    return correlation_stats(sig0, sig1, valid), float(valid.sum())
 
 
 def _ivw_pair_z_mat(
@@ -2253,22 +2044,6 @@ def _ivw_within_block(
     return float(np.mean(pair_zs)), float(min_w)
 
 
-def _ivw_between_blocks(
-    std_rs: list[np.ndarray],
-    obs_list: list[np.ndarray],
-    epochs_idx: tuple[int, ...],
-    s1: tuple[int, ...],
-    s2: tuple[int, ...],
-) -> tuple[CorrStats | None, list[CorrStats | None]]:
-    """Exact-mask within-epoch IVW pooled block-to-block correlation stats across `epochs_idx`."""
-    per_t: list[CorrStats | None] = []
-    for t in epochs_idx:
-        u1, m1 = _block_signal(std_rs[t], obs_list[t], s1)
-        u2, m2 = _block_signal(std_rs[t], obs_list[t], s2)
-        per_t.append(_corr_stats(u1, u2, m1 & m2))
-    return _ivw_pool(per_t), per_t
-
-
 def _ivw_branch_excl(
     std_rs: list[np.ndarray],
     obs_list: list[np.ndarray],
@@ -2280,12 +2055,12 @@ def _ivw_branch_excl(
     """Exact-mask within-epoch IVW carrier-weighted exclusivity stats between `p1` and `p2`."""
     per_t: list[CorrStats | None] = []
     for t in epochs_idx:
-        u_sh, m_sh = _block_signal(std_rs[t], obs_list[t], a_sh)
-        u1, m1 = _block_signal(std_rs[t], obs_list[t], p1)
-        u2, m2 = _block_signal(std_rs[t], obs_list[t], p2)
+        u_sh, m_sh = block_signal(std_rs[t], obs_list[t], a_sh)
+        u1, m1 = block_signal(std_rs[t], obs_list[t], p1)
+        u2, m2 = block_signal(std_rs[t], obs_list[t], p2)
         w_car = np.where(m_sh, np.clip(u_sh, 0.0, 3.0), 0.0)
-        per_t.append(_weighted_corr_stats(u1, u2, w_car, m_sh & m1 & m2))
-    return _ivw_pool(per_t)
+        per_t.append(weighted_correlation_stats(u1, u2, w_car, m_sh & m1 & m2))
+    return pool_correlations(per_t)
 
 
 def _select_distinct_chrom_states(score_vec: np.ndarray, chroms: np.ndarray, max_m: int, min_score: float) -> list[int]:
@@ -2332,16 +2107,16 @@ def _extract_cached_pair_views(
         od = s.obs_state_disc
         or_ = s.obs_state_rep
         assert od is not None and or_ is not None and s.resid_disc is not None and s.resid_rep is not None
-        sd = s.std_resid_disc if s.std_resid_disc is not None else _std_resid_matrix(s.resid_disc, od)
-        sr = s.std_resid_rep if s.std_resid_rep is not None else _std_resid_matrix(s.resid_rep, or_)
+        sd = s.std_resid_disc if s.std_resid_disc is not None else standardize_residuals(s.resid_disc, od)
+        sr = s.std_resid_rep if s.std_resid_rep is not None else standardize_residuals(s.resid_rep, or_)
         if s.pair_zeta_disc is not None and s.pair_w_disc is not None:
             zd, wd = s.pair_zeta_disc, s.pair_w_disc
         else:
-            zd, wd, _ = _epoch_pair_corr_mats(sd, od, chroms)
+            zd, wd, _ = epoch_pair_correlations(sd, od, chroms)
         if s.pair_zeta_rep is not None and s.pair_w_rep is not None:
             zr, wr = s.pair_zeta_rep, s.pair_w_rep
         else:
-            zr, wr, _ = _epoch_pair_corr_mats(sr, or_, chroms)
+            zr, wr, _ = epoch_pair_correlations(sr, or_, chroms)
         std_d.append(sd)
         std_r.append(sr)
         obs_d.append(od)
@@ -2354,7 +2129,7 @@ def _extract_cached_pair_views(
 
 
 class _CrossEpochDiscMemo:
-    """Bit-preserving discovery memo for transposed `_block_signal` and IVW block stats."""
+    """Bit-preserving discovery memo for transposed `block_signal` and IVW block stats."""
 
     __slots__ = (
         "std_t",
@@ -2426,8 +2201,8 @@ class _CrossEpochDiscMemo:
         for t in epochs_idx:
             u1, m1 = self.block_signal(t, s1)
             u2, m2 = self.block_signal(t, s2)
-            per_t.append(_corr_stats(u1, u2, m1 & m2))
-        res = (_ivw_pool(per_t), per_t)
+            per_t.append(correlation_stats(u1, u2, m1 & m2))
+        res = (pool_correlations(per_t), per_t)
         self.between_cache[key] = res
         return res
 
@@ -2447,8 +2222,8 @@ class _CrossEpochDiscMemo:
             u1, m1 = self.block_signal(t, p1)
             u2, m2 = self.block_signal(t, p2)
             w_car = np.where(m_sh, np.clip(u_sh, 0.0, 3.0), 0.0)
-            per_t.append(_weighted_corr_stats(u1, u2, w_car, m_sh & m1 & m2))
-        res = _ivw_pool(per_t)
+            per_t.append(weighted_correlation_stats(u1, u2, w_car, m_sh & m1 & m2))
+        res = pool_correlations(per_t)
         self.branch_excl_cache[key] = res
         return res
 
@@ -2498,7 +2273,7 @@ def _nominate_cross_epoch_fusion(
                 return None
             if bl_d.z < 2.5 or bl_d.zeta <= 0.0 or be_d.zeta > 0.35 * bl_d.zeta:
                 return None
-            z_diff_d = _fisher_diff_z(be_d, bl_d)
+            z_diff_d = fisher_difference_z(be_d, bl_d)
             if z_diff_d is None or z_diff_d < 1.8:
                 return None
             return float(min(w1[0], w2[0], z_diff_d))
@@ -2539,9 +2314,9 @@ def _nominate_cross_epoch_fusion(
     # Strictly evaluate frozen discovery bipartition on held-out replication
     w1_r = _ivw_within_block(zeta_r, w_r, (0, 1), s1_star)
     w2_r = _ivw_within_block(zeta_r, w_r, (0, 1), s2_star)
-    be_r, be_r_list = _ivw_between_blocks(std_r, obs_r, (0, 1), s1_star, s2_star)
-    bl_r, _ = _ivw_between_blocks(std_r, obs_r, (2, 3, 4), s1_star, s2_star)
-    z_diff_r = _fisher_diff_z(be_r, bl_r)
+    be_r, be_r_list = between_block_correlations(std_r, obs_r, (0, 1), s1_star, s2_star)
+    bl_r, _ = between_block_correlations(std_r, obs_r, (2, 3, 4), s1_star, s2_star)
+    z_diff_r = fisher_difference_z(be_r, bl_r)
     return {
         "s1_size": len(s1_star),
         "s2_size": len(s2_star),
@@ -2685,7 +2460,7 @@ def _nominate_cross_epoch_branching(
                     att1_e_d, _ = memo.ivw_between((0, 1), a_sh, p1)
                     if att1_e_d is None or att1_e_d.w < 60.0:
                         continue
-                    z_da1_d = _fisher_diff_z(att1_e_d, att1_l_d)
+                    z_da1_d = fisher_difference_z(att1_e_d, att1_l_d)
                     rem = [k for k in range(m_p) if k not in p1_idx]
                     for sz2 in range(1, min(3, len(rem)) + 1):
                         if sz2 < sz1:
@@ -2708,8 +2483,8 @@ def _nominate_cross_epoch_branching(
                                 continue
 
                             ex_e_d = memo.ivw_branch_excl((0, 1), a_sh, p1, p2)
-                            z_da2_d = _fisher_diff_z(att2_e_d, att2_l_d)
-                            z_dex_d = _fisher_diff_z(ex_e_d, ex_l_d) if (ex_e_d is not None and ex_e_d.w >= 18.0) else None
+                            z_da2_d = fisher_difference_z(att2_e_d, att2_l_d)
+                            z_dex_d = fisher_difference_z(ex_e_d, ex_l_d) if (ex_e_d is not None and ex_e_d.w >= 18.0) else None
 
                             # Reject if branches were already mutually exclusive in early epochs
                             if ex_e_d is not None and ex_e_d.w >= 18.0:
@@ -2750,16 +2525,16 @@ def _nominate_cross_epoch_branching(
     _, anc_star, sh_star, p1_star, p2_star = best_disc
     # Strictly evaluate frozen discovery tripartition on held-out replication
     anc_r = _ivw_within_block(zeta_r, w_r, (0, 1), anc_star)
-    att1_l_r, _ = _ivw_between_blocks(std_r, obs_r, (2, 3, 4), sh_star, p1_star)
-    att2_l_r, _ = _ivw_between_blocks(std_r, obs_r, (2, 3, 4), sh_star, p2_star)
-    att1_e_r, _ = _ivw_between_blocks(std_r, obs_r, (0, 1), sh_star, p1_star)
-    att2_e_r, _ = _ivw_between_blocks(std_r, obs_r, (0, 1), sh_star, p2_star)
-    p12_l_r, _ = _ivw_between_blocks(std_r, obs_r, (2, 3, 4), p1_star, p2_star)
+    att1_l_r, _ = between_block_correlations(std_r, obs_r, (2, 3, 4), sh_star, p1_star)
+    att2_l_r, _ = between_block_correlations(std_r, obs_r, (2, 3, 4), sh_star, p2_star)
+    att1_e_r, _ = between_block_correlations(std_r, obs_r, (0, 1), sh_star, p1_star)
+    att2_e_r, _ = between_block_correlations(std_r, obs_r, (0, 1), sh_star, p2_star)
+    p12_l_r, _ = between_block_correlations(std_r, obs_r, (2, 3, 4), p1_star, p2_star)
     ex_l_r = _ivw_branch_excl(std_r, obs_r, (2, 3, 4), sh_star, p1_star, p2_star)
     ex_e_r = _ivw_branch_excl(std_r, obs_r, (0, 1), sh_star, p1_star, p2_star)
-    z_da1_r = _fisher_diff_z(att1_e_r, att1_l_r)
-    z_da2_r = _fisher_diff_z(att2_e_r, att2_l_r)
-    z_dex_r = _fisher_diff_z(ex_e_r, ex_l_r)
+    z_da1_r = fisher_difference_z(att1_e_r, att1_l_r)
+    z_da2_r = fisher_difference_z(att2_e_r, att2_l_r)
+    z_dex_r = fisher_difference_z(ex_e_r, ex_l_r)
     return {
         "sh_size": len(sh_star),
         "p1_size": len(p1_star),
@@ -3042,9 +2817,9 @@ def _probe_fusion_refutation(
     if chosen is None:
         return None
     _, _, s1_star, s2_star = chosen
-    be_r, _ = _ivw_between_blocks(std_r, obs_r, (0, 1), s1_star, s2_star)
-    bl_r, _ = _ivw_between_blocks(std_r, obs_r, (2, 3, 4), s1_star, s2_star)
-    z_diff_r = _fisher_diff_z(be_r, bl_r)
+    be_r, _ = between_block_correlations(std_r, obs_r, (0, 1), s1_star, s2_star)
+    bl_r, _ = between_block_correlations(std_r, obs_r, (2, 3, 4), s1_star, s2_star)
+    z_diff_r = fisher_difference_z(be_r, bl_r)
     return {
         "s1_size": len(s1_star),
         "s2_size": len(s2_star),
@@ -3132,8 +2907,8 @@ def _probe_branching_refutation(
     _, sh_star, p1_star, p2_star = best_disc
     ex_l_r = _ivw_branch_excl(std_r, obs_r, (2, 3, 4), sh_star, p1_star, p2_star)
     ex_e_r = _ivw_branch_excl(std_r, obs_r, (0, 1), sh_star, p1_star, p2_star)
-    z_dex_r = _fisher_diff_z(ex_e_r, ex_l_r)
-    p12_l_r, _ = _ivw_between_blocks(std_r, obs_r, (2, 3, 4), p1_star, p2_star)
+    z_dex_r = fisher_difference_z(ex_e_r, ex_l_r)
+    p12_l_r, _ = between_block_correlations(std_r, obs_r, (2, 3, 4), p1_star, p2_star)
     return {
         "sh_size": len(sh_star),
         "p1_size": len(p1_star),
@@ -3298,7 +3073,7 @@ def classify_evolution(
         late_cs, _ = _cross_module_coupling_stats(
             sums[t_last], epochs[t_last].loci_rep, m_e0, m_e1, min_priv_w=thresholds.theta_active_w
         )
-        z_em_fuse = _fisher_diff_z(early_cs, late_cs)
+        z_em_fuse = fisher_difference_z(early_cs, late_cs)
         early_kappa = math.tanh(early_cs.zeta) if early_cs is not None else None
         late_kappa = math.tanh(late_cs.zeta) if late_cs is not None else None
         kappa_jump = (late_kappa - early_kappa) if (early_kappa is not None and late_kappa is not None) else None
@@ -3349,7 +3124,7 @@ def classify_evolution(
             sums[t_l2], epochs[t_l2].loci_rep, m_b0, m_b1,
             carrier_weights=m_b0.post_rep + m_b1.post_rep, min_priv_w=thresholds.theta_active_w,
         )
-        z_em_ex = _fisher_diff_z(early_ex, late_ex)
+        z_em_ex = fisher_difference_z(early_ex, late_ex)
         early_unobs = (early_ex is None and early_neff_mask < 10.0)
         early_already_excl = (
             early_ex is not None

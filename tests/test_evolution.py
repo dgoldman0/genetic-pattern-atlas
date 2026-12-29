@@ -5,6 +5,7 @@ import unittest
 
 try:
     import numpy as np
+    from pattern_atlas.models import correlations
     from pattern_atlas.models import evolution as evo
     from pattern_atlas.models import recognition as rec
     HAS_NUMPY = True
@@ -428,8 +429,8 @@ class EvolutionModelTests(unittest.TestCase):
         obs[160:, 1] = True  # exact zero joint observation between 0 and 1
         chroms = np.array([1, 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], dtype=np.int64)
 
-        std_r = evo._std_resid_matrix(raw, obs)
-        zeta_m, w_m, z_m = evo._epoch_pair_corr_mats(std_r, obs, chroms)
+        std_r = correlations.standardize_residuals(raw, obs)
+        zeta_m, w_m, z_m = correlations.epoch_pair_correlations(std_r, obs, chroms)
         for i in range(u):
             for j in range(u):
                 if i == j or chroms[i] == chroms[j]:
@@ -437,7 +438,7 @@ class EvolutionModelTests(unittest.TestCase):
                     self.assertEqual(w_m[i, j], 0.0)
                     self.assertEqual(z_m[i, j], 0.0)
                     continue
-                cs = evo._corr_stats(std_r[:, i], std_r[:, j], obs[:, i] & obs[:, j])
+                cs = correlations.correlation_stats(std_r[:, i], std_r[:, j], obs[:, i] & obs[:, j])
                 if cs is None:
                     self.assertEqual(w_m[i, j], 0.0)
                     self.assertEqual(z_m[i, j], 0.0)
@@ -573,7 +574,7 @@ class EvolutionModelTests(unittest.TestCase):
 
     def test_zero_carrier_depth_shrinkage_produces_zero_pair_corr(self):
         # Two 0-carrier rare loci whose tiny residuals (~0.001..0.009) correlate purely
-        # through genome-wide sequencing depth must stay 0.0 under _std_resid_matrix
+        # through genome-wide sequencing depth must stay 0.0 after standardizing residuals
         rng = np.random.default_rng(601)
         n = 800
         depth = rng.uniform(0.1, 1.0, size=n)
@@ -583,9 +584,9 @@ class EvolutionModelTests(unittest.TestCase):
         resid = np.column_stack([p_a - p_a.mean(), p_b - p_b.mean()])
         obs = np.ones((n, 2), dtype=bool)
         chroms = np.array([1, 2], dtype=np.int64)
-        std_r = evo._std_resid_matrix(resid, obs)
+        std_r = correlations.standardize_residuals(resid, obs)
         self.assertTrue(np.all(std_r == 0.0))
-        zeta_m, w_m, z_m = evo._epoch_pair_corr_mats(std_r, obs, chroms)
+        zeta_m, w_m, z_m = correlations.epoch_pair_correlations(std_r, obs, chroms)
         self.assertEqual(float(z_m[0, 1]), 0.0)
         self.assertEqual(float(w_m[0, 1]), 0.0)
 
