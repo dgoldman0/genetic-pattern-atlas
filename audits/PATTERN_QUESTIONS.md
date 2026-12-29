@@ -22,6 +22,10 @@ Single-SNP allele trajectories blend together chromosomes that recombined millen
 - **Geographic spread and confinement:** How do geographic span and pairwise spatial distance among carriers evolve with haplotype length (`rare_pair` cluster vs. `local_combination` vs. `ibd_clade`) and with calendar age?
 - **Held-out replication of temporal trajectories:** Every temporal trend, earliest-era boundary, and geographic range discovered on `catalog` must replicate on independent held-out `fit` + `reference` nuclear families rather than relying on in-sample catalog carriers.
 
+### Proposed follow-up on persistent branches
+
+[How long can an autosomal pattern retain distinguishable branches?](AUTOSOMAL_BRANCHES_DESIGN.md) The chromosome 10 example recurs across millennia. Several combinations in the Carpathian family share eleven local constituents but register in just one period. The proposed study asks whether two variants of the **same** core can each predict hidden markers in samples separated by a millennium. It starts with linked patterns, then tests longer combinations and associations across chromosomes. It draws on the competing haplotypes in tracks 3 and 4. Those studies retain their own questions about selection and admixture.
+
 ## 2. Unsupervised outlier-to-source discovery
 
 Supervised regional screening requires naming a candidate donor and background population beforehand. Because every rare cluster and `local_combination` carries an empirical distribution across all 45 ancient panels and eras, the atlas supports reverse lookup without a pre-specified donor: given a burial or cemetery, identify carried multi-marker patterns whose copy-aware posterior is high in that burial yet near zero in its matched local/temporal neighborhood, then retrieve the ancient horizons where those exact patterns recur. Controls must separate genuine carried haplotypes (`>= 2` minor calls or strong cluster posterior across transversions) from single-marker sequencing errors and assay-specific artifacts.
