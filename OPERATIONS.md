@@ -35,6 +35,43 @@ Run multi-chromosome builds on a compute host with sufficient RAM and local NVMe
   pattern-atlas verify "$PRIMARY/store"
   ```
 
+### Timing the shared Atlas calculations
+
+The [branch census and scan](audits/AUTOSOMAL_BRANCHES_DESIGN.md) use the [verified catalog inputs](#replaying-catalog-studies). The comparison below measures the shared calculations introduced in `269b01d` against Atlas revision `a762865`, using Python 3.13.18, NumPy 2.5.5 and an AMD Ryzen AI Max+ 395. Both versions ran concurrently with one worker each and one numerical thread per worker. Other jobs shared the host. Each pair of reports matched byte for byte. The timings cover one paired run per check. They do not establish the runtime of a full 22-chromosome search.
+
+| Check in `audits.autosomal_branches_scan` | Baseline | Shared calculations | Reduction in elapsed time |
+| --- | ---: | ---: | ---: |
+| Chromosome 22 pilot (`--chroms 22`) | 178.29 s | 172.41 s | 3.3% |
+| Cross-chromosome comparison (`--scale3-only`) | 135.92 s | 90.07 s | 33.7% |
+
+To repeat a pair, use the same catalog, panel and release for both source trees. Set `STORE`, `PANEL` and `RELEASE` to the verified directories and `OUT` to a fresh JSON file for each run. For the second check replace `--chroms 22` with `--scale3-only`. Compare the JSON files with `cmp` and use the elapsed seconds printed by each command. The time per worker excludes the preparation shared by workers.
+
+```sh
+nice -n 10 python3 -B -m audits.autosomal_branches_scan \
+  --store "$STORE" --panel-dir "$PANEL" --release-dir "$RELEASE" \
+  --biographies-json audits/biographies.json --hierarchical-json audits/hierarchical.json \
+  --workers 1 --chroms 22 --out "$OUT"
+```
+
+The 22-chromosome schedule divides the local work into 69 pieces. The baseline projects ancestry once per piece and repeats 11 projections in each of three periods at the end. Sharing the scores and coverage takes 24.3 MiB for 13,152 people and reduces 102 single-chromosome projections to 22. The separate model that excludes all tested chromosomes together still requires its own fit and projection. A comparison of preparation alone across all 69 pieces found identical covariates, marker frequencies, interval assignments and required draws. Selecting columns before unpacking reduced the total from 562,932 to 311,485 columns across workers, counting repeats.
+
+The shared two-copy fitter reuses observation masks across iterations. In four alternating runs on one CPU thread, the median time for 126 synthetic fits fell from 324 to 281 milliseconds. The branch search already reused masks. Its median time for 252 synthetic searches fell from 2.71 to 2.59 seconds with identical results, including 68 nominations.
+
+The synthetic comparison used `simulate_synthetic_interval` with seeds 755400 through 755483. It cycled through all seven scenarios, changing the marker count after each cycle through 15, 24, 27 and 36 markers. Each branch had frequency 0.15 and the background minor allele frequency was 0.02. For zero-based interval index `i`, the three rotations of discovery fold `i % 5` each retained 10 to 24 visible markers for 310 people. The fitter comparison used every other rotation in the resulting sequence, starting with the first.
+
+### Accelerator measurements
+
+The CPU remains the default for the visible-marker screen. A Radeon 8060S test timed the three matrix products used to count observed and minor calls on synthetic 310-person by 24-marker intervals. Both devices received the same single-precision binary masks and returned identical counts. The GPU times include both transfers. The medians below cover nine rounds per batch size, with eight repetitions per round.
+
+| Intervals per batch | One CPU thread | GPU |
+| ---: | ---: | ---: |
+| 1 | 12.52 µs | 80.74 µs |
+| 16 | 154.52 µs | 195.37 µs |
+| 128 | 1,259.23 µs | 450.46 µs |
+| 512 | 4,055.37 µs | 1,681.43 µs |
+
+The scan currently screens one interval at a time using double precision. The batch measurement excludes gathering intervals, constructing masks, fitting and scoring. A separate double-precision test with 820 rows and 2,048 columns produced differences up to 2.39 × 10⁻¹² between CPU and GPU products. Any change to that path needs a check of downstream rankings and decisions. There is no Atlas timing for the neural processing unit.
+
 ## Release and archive layout
 
 Large row-level stores, `profiles.npz` arrays, and compressed study trial tables stay outside Git history. Git tracks code, schemas, documentation, manifests, input pins, and compact summary tables.
