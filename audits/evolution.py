@@ -748,23 +748,42 @@ def _fit_ridge_logistic_irls(
     y: np.ndarray,
     ridge_diag: np.ndarray,
     *,
-    max_iter: int = 6,
+    max_iter: int = 12,
 ) -> np.ndarray:
-    """Fast exact ridge Newton-IRLS logistic fit for soft target `y in [0, 1]`."""
+    """Exact monotone-convergent damped Newton-IRLS ridge logistic fit for soft `y in [0, 1]`."""
     y_c = np.clip(y, 1e-5, 1.0 - 1e-5)
     p0 = float(np.clip(y_c.mean(), 1e-4, 1.0 - 1e-4))
     beta = np.zeros(x.shape[1], dtype=np.float64)
     beta[0] = math.log(p0 / (1.0 - p0))
+
+    def _nll(b: np.ndarray) -> float:
+        eta = x @ b
+        # Numerically stable log(1 + exp(eta)) - y * eta
+        ll = np.logaddexp(0.0, eta) - y_c * eta
+        return float(ll.sum() + 0.5 * float(np.dot(ridge_diag * b, b)))
+
+    cur_loss = _nll(beta)
     for _ in range(max_iter):
-        eta = np.clip(x @ beta, -14.0, 14.0)
+        eta = np.clip(x @ beta, -20.0, 20.0)
         mu = 1.0 / (1.0 + np.exp(-eta))
-        w = np.clip(mu * (1.0 - mu), 1e-4, 0.25)
+        w = np.clip(mu * (1.0 - mu), 1e-5, 0.25)
         h_mat = (x * w[:, None]).T @ x
         h_mat[np.diag_indices_from(h_mat)] += ridge_diag
         grad = x.T @ (y_c - mu) - ridge_diag * beta
         step = np.linalg.solve(h_mat, grad)
-        beta += step
-        if float(np.max(np.abs(step))) < 1e-3:
+        # Backtracking line search guarantees monotone decrease of the strictly convex objective
+        alpha = 1.0
+        accepted = False
+        for _ in range(10):
+            cand = beta + alpha * step
+            cand_loss = _nll(cand)
+            if cand_loss <= cur_loss + 1e-9:
+                beta = cand
+                cur_loss = cand_loss
+                accepted = True
+                break
+            alpha *= 0.5
+        if not accepted or float(np.max(np.abs(alpha * step))) < 1e-4:
             break
     return beta
 
