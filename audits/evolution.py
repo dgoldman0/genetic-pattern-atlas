@@ -44,12 +44,14 @@ from pattern_atlas.builders.partition import build_catalog_partition
 from pattern_atlas.builders.populate import CHROMS, COLLECTION, GRID, PINS, check_partition, representative_rows
 from pattern_atlas.models.baselines import build_pc_strata, fit_loco_pca_suite, permute_within_strata, project_pca_ridge
 from pattern_atlas.models.evolution import (
+    DEFAULT_EVIDENCE_CALIBRATOR,
     EpochData,
     EvolutionCall,
     LocusObservation,
     TrackerThresholds,
     _epoch_pair_corr_mats,
     _std_resid_matrix,
+    apply_phase1_empirical_gate,
     classify_evolution,
     locus_obs_from_binary_posterior,
     locus_obs_from_two_copy,
@@ -1363,17 +1365,6 @@ def _build_epochs_for_constellation(
     return epochs
 
 
-def _apply_phase1_gate_to_call(call: EvolutionCall, pool: str, sums_active_loci_max: int) -> tuple[str, str]:
-    """Enforce Phase 1 abstain-only gates (`H5b` excluded on unphased 1240K; breadth floor check)."""
-    lab, sub = call.label, call.subtype
-    if sub == "H5b":
-        return "ABSTAIN", "ABSTAIN_PHASE_LIMITED_H5B"
-    min_l = 4 if pool == "R" else 6
-    if lab in ("H1", "H2", "H3", "H4", "H5") and sums_active_loci_max < min_l:
-        return lab, f"{sub}_LOW_BREADTH"
-    return lab, sub
-
-
 def _direct_carrier_audit(
     st: RealAtlasState,
     pat_cols: list[int],
@@ -1450,7 +1441,8 @@ def _eval_constellation_worker(task: dict[str, Any]) -> dict[str, Any]:
     )
     active_by_epoch = [list(s.modules[0].active_loci) if s.modules else [] for s in sums]
     max_act = max((len(a) for a in active_by_epoch), default=0)
-    gated_label, gated_subtype = _apply_phase1_gate_to_call(call, pool, max_act)
+    min_breadth = 4 if pool == "R" else 6
+    gated_label, gated_subtype, gated_ev = apply_phase1_empirical_gate(call, min_breadth=min_breadth)
 
     rec: dict[str, Any] = {
         "track": track,
@@ -1484,25 +1476,56 @@ def _eval_constellation_worker(task: dict[str, Any]) -> dict[str, Any]:
         "active_by_epoch": active_by_epoch,
         "diagnostics": call.diagnostics,
     }
-    if call.evidence is not None:
-        ev = call.evidence
+    if gated_ev is not None:
+        ex = gated_ev.existence
+        hist = gated_ev.history
         rec["evidence"] = {
-            "epistemic_state": ev.epistemic_state,
-            "observation_envelope": ev.observation_envelope,
-            "calibrated_posteriors": ev.calibrated_posteriors,
-            "plausible_histories": list(ev.plausible_histories),
-            "principal_competitor": ev.principal_competitor,
-            "missing_discriminators": list(ev.missing_discriminators),
-            "narrative": ev.narrative,
-            "histories": {
-                hk: {
-                    "support": hv.support,
-                    "contradiction": hv.contradiction,
-                    "observability": hv.observability,
-                    "reasons": list(hv.reasons),
-                }
-                for hk, hv in ev.histories.items()
+            "existence": {
+                "baseline_mode": ex.baseline_mode,
+                "call": ex.call,
+                "epistemic_state": ex.epistemic_state,
+                "confidence": ex.confidence,
+                "p_present": ex.p_present,
+                "temporal_span": ex.temporal_span,
+                "active_epochs": list(ex.active_epochs),
+                "strong_epochs": list(ex.strong_epochs),
+                "max_dll_active": ex.max_dll_active,
+                "min_active_dll": ex.min_active_dll,
+                "sum_pos_dll_active": ex.sum_pos_dll_active,
+                "max_dll_raw": ex.max_dll_raw,
+                "max_active_breadth": ex.max_active_breadth,
+                "out_of_envelope_high_snr": ex.out_of_envelope_high_snr,
+                "per_epoch": [asdict(ep_r) for ep_r in ex.per_epoch],
+                "reasons": list(ex.reasons),
+                "narrative": ex.narrative,
             },
+            "history": {
+                "call": hist.call,
+                "subtype": hist.subtype,
+                "epistemic_state": hist.epistemic_state,
+                "evaluable": hist.evaluable,
+                "unresolved_reason": hist.unresolved_reason,
+                "confidence": hist.confidence,
+                "calibrated_posteriors": hist.calibrated_posteriors,
+                "plausible_histories": list(hist.plausible_histories),
+                "principal_competitor": hist.principal_competitor,
+                "competitor_refutation": hist.competitor_refutation,
+                "missing_discriminators": list(hist.missing_discriminators),
+                "calibration_source": hist.calibration_source,
+                "out_of_envelope_high_snr": hist.out_of_envelope_high_snr,
+                "narrative": hist.narrative,
+                "histories": {
+                    hk: {
+                        "support": hv.support,
+                        "contradiction": hv.contradiction,
+                        "observability": hv.observability,
+                        "reasons": list(hv.reasons),
+                    }
+                    for hk, hv in hist.histories.items()
+                },
+            },
+            "observation_envelope": gated_ev.observation_envelope,
+            "narrative": gated_ev.narrative,
         }
 
     # For real Track A/B calls (H1..H5) AND active unresolved trajectories (max_dll >= 10), run:
@@ -1676,15 +1699,48 @@ def _summarize_track_records(rows: list[dict[str, Any]]) -> dict[str, Any]:
         for r in h_rows
         if r.get("sensitivity_and_decomposition", {}).get("frac_explained_by_pc20p") is not None
     ]
-    ep_counts = dict(sorted(Counter(
-        r.get("evidence", {}).get("epistemic_state", "INSUFFICIENT_EVIDENCE") for r in rows
+    ex_call_counts = dict(sorted(Counter(
+        r.get("evidence", {}).get("existence", {}).get("call", "UNRESOLVED") for r in rows
+    ).items()))
+    ex_state_counts = dict(sorted(Counter(
+        r.get("evidence", {}).get("existence", {}).get("epistemic_state", "INSUFFICIENT_EVIDENCE") for r in rows
+    ).items()))
+    ex_present_strong = sum(
+        1 for r in rows
+        if r.get("evidence", {}).get("existence", {}).get("call") == "PRESENT"
+        and r.get("evidence", {}).get("existence", {}).get("epistemic_state") == "STRONG_EVIDENCE"
+    )
+    ex_single_epoch_strong = sum(
+        1 for r in rows
+        if r.get("evidence", {}).get("existence", {}).get("call") == "PRESENT"
+        and r.get("evidence", {}).get("existence", {}).get("epistemic_state") == "STRONG_EVIDENCE"
+        and r.get("evidence", {}).get("existence", {}).get("temporal_span") == "single_epoch"
+    )
+    ex_null_strong = sum(
+        1 for r in rows
+        if r.get("evidence", {}).get("existence", {}).get("call") == "NULL_ANCESTRY"
+        and r.get("evidence", {}).get("existence", {}).get("epistemic_state") == "STRONG_EVIDENCE"
+    )
+    hist_state_counts = dict(sorted(Counter(
+        r.get("evidence", {}).get("history", {}).get("epistemic_state", "INSUFFICIENT_EVIDENCE") for r in rows
+    ).items()))
+    hist_unres_counts = dict(sorted(Counter(
+        r.get("evidence", {}).get("history", {}).get("unresolved_reason")
+        for r in rows
+        if r.get("evidence", {}).get("history", {}).get("unresolved_reason") is not None
     ).items()))
     return {
         "n_nominated": len(rows),
         "n_called_h1_h5": len(h_rows),
         "label_counts": lab_counts,
         "subtype_counts": sub_counts,
-        "epistemic_state_counts": ep_counts,
+        "existence_call_counts": ex_call_counts,
+        "existence_state_counts": ex_state_counts,
+        "existence_present_strong": ex_present_strong,
+        "existence_single_epoch_strong": ex_single_epoch_strong,
+        "existence_null_strong": ex_null_strong,
+        "history_state_counts": hist_state_counts,
+        "history_unresolved_reason_counts": hist_unres_counts,
         "pc20p_surviving_h1_h5": len(pc20_surv),
         "pc20p_same_label": len(pc20_same),
         "fit_only_surviving_h1_h5": len(fit_pos),
@@ -1694,7 +1750,7 @@ def _summarize_track_records(rows: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
-def _select_worked_dossiers(rows: list[dict[str, Any]], max_per_label: int = 3) -> list[dict[str, Any]]:
+def _select_worked_dossiers(rows: list[dict[str, Any]], max_per_label: int = 3, *, track: str = "A") -> list[dict[str, Any]]:
     """Select representative top dossiers per called regime plus top unresolved active biographies."""
     h_rows = [r for r in rows if r["label"] in ("H1", "H2", "H3", "H4", "H5") and "dossier" in r]
     by_lab: dict[str, list[dict[str, Any]]] = defaultdict(list)
@@ -1703,11 +1759,18 @@ def _select_worked_dossiers(rows: list[dict[str, Any]], max_per_label: int = 3) 
     chosen: list[dict[str, Any]] = []
     for lab in ("H1", "H2", "H3", "H4", "H5"):
         grp = by_lab.get(lab, [])
-        grp.sort(key=lambda r: (
-            -round(float(r["sensitivity_and_decomposition"]["sum_dll_pc20p"]), 4),
-            -round(float(r["sum_dll_adj"]), 4),
-            tuple(r["pattern_ids"]),
-        ))
+        if track == "B":
+            grp.sort(key=lambda r: (
+                -round(float(r["sum_dll_adj"]), 4),
+                -round(float(r["sensitivity_and_decomposition"]["sum_dll_pc20p"]), 4),
+                tuple(r["pattern_ids"]),
+            ))
+        else:
+            grp.sort(key=lambda r: (
+                -round(float(r["sensitivity_and_decomposition"]["sum_dll_pc20p"]), 4),
+                -round(float(r["sum_dll_adj"]), 4),
+                tuple(r["pattern_ids"]),
+            ))
         chosen.extend(grp[:max_per_label])
     # Also include up to 2 top active unresolved (ABSTAIN) biographies showing where discrimination stalls
     unres = [r for r in rows if r["label"] == "ABSTAIN" and "dossier" in r]
@@ -1908,17 +1971,33 @@ def run_empirical_evolution(args: argparse.Namespace) -> dict[str, Any]:
 
             def _ledger_entry(r: dict[str, Any]) -> dict[str, Any]:
                 ev = r.get("evidence", {})
+                ex = ev.get("existence", {})
+                hist = ev.get("history", {})
+                cr = hist.get("competitor_refutation", {})
                 sd = r.get("sensitivity_and_decomposition")
                 return {
                     "cand_idx": r["cand_idx"],
                     "source": r["source"],
                     "label": r["label"],
                     "subtype": r["subtype"],
-                    "epistemic_state": ev.get("epistemic_state"),
-                    "principal_competitor": ev.get("principal_competitor"),
-                    "plausible_histories": ev.get("plausible_histories"),
-                    "calibrated_posteriors": ev.get("calibrated_posteriors"),
-                    "missing_discriminators": ev.get("missing_discriminators"),
+                    "existence_call": ex.get("call"),
+                    "existence_state": ex.get("epistemic_state"),
+                    "existence_confidence": ex.get("confidence"),
+                    "p_present": ex.get("p_present"),
+                    "temporal_span": ex.get("temporal_span"),
+                    "strong_epochs": ex.get("strong_epochs"),
+                    "history_call": hist.get("call"),
+                    "history_state": hist.get("epistemic_state"),
+                    "history_confidence": hist.get("confidence"),
+                    "history_evaluable": hist.get("evaluable"),
+                    "unresolved_reason": hist.get("unresolved_reason"),
+                    "principal_competitor": hist.get("principal_competitor"),
+                    "plausible_histories": hist.get("plausible_histories"),
+                    "calibrated_posteriors": hist.get("calibrated_posteriors"),
+                    "h3_actively_refuted": cr.get("h3_actively_refuted"),
+                    "h2_actively_refuted": cr.get("h2_actively_refuted"),
+                    "out_of_envelope_high_snr": hist.get("out_of_envelope_high_snr"),
+                    "missing_discriminators": hist.get("missing_discriminators"),
                     "epoch_k": r["epoch_k"],
                     "epoch_dll_raw": r["epoch_dll_raw"],
                     "epoch_dll_adj": r["epoch_dll_adj"],
@@ -1948,8 +2027,8 @@ def run_empirical_evolution(args: argparse.Namespace) -> dict[str, Any]:
                 ],
                 "plausible_history_ledger": [_ledger_entry(r) for r in rows_b],
             }
-            module_e4_dossiers["track_a"][cell] = _select_worked_dossiers(rows_a, max_per_label=3)
-            module_e4_dossiers["track_b"][cell] = _select_worked_dossiers(rows_b, max_per_label=2)
+            module_e4_dossiers["track_a"][cell] = _select_worked_dossiers(rows_a, max_per_label=3, track="A")
+            module_e4_dossiers["track_b"][cell] = _select_worked_dossiers(rows_b, max_per_label=3, track="B")
 
     rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
     payload = {
@@ -1968,6 +2047,9 @@ def run_empirical_evolution(args: argparse.Namespace) -> dict[str, Any]:
             "panel_npz": PINS["catalog"]["panel.npz"],
         },
         "frozen_thresholds": asdict(FROZEN_THRESHOLDS),
+        "evidence_calibrator_provenance": (
+            DEFAULT_EVIDENCE_CALIBRATOR.provenance if DEFAULT_EVIDENCE_CALIBRATOR is not None else None
+        ),
         "roster_horizons": {
             sc: {
                 "horizons": [h[0] for h in HORIZONS],

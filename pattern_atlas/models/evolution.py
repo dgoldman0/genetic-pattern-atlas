@@ -188,10 +188,12 @@ class CorrStats:
 
 @dataclass(frozen=True)
 class CrossEpochCache:
-    """Threshold-independent cross-epoch Fusion/Branching nominations and replication stats."""
+    """Threshold-independent cross-epoch Fusion/Branching nominations and refutation probes."""
 
     fusion: dict[str, Any] | None = None
     branching: dict[str, Any] | None = None
+    fusion_refute: dict[str, Any] | None = None
+    branching_refute: dict[str, Any] | None = None
 
 
 def rethreshold_epoch_summary(s: EpochSummary, thresholds: TrackerThresholds) -> EpochSummary:
@@ -290,17 +292,145 @@ class HistoryEvidence:
 
 
 @dataclass(frozen=True)
-class EvolutionEvidence:
-    """Full competing-history evidence ledger, epistemic state, and calibrated posteriors."""
+class EpochExistenceRecord:
+    """Per-epoch held-out manifestation record for a multi-chromosome constellation."""
 
-    epistemic_state: str             # STRONG_EVIDENCE | WEAK_EVIDENCE | CONFLICTING_EVIDENCE | INSUFFICIENT_EVIDENCE
-    histories: dict[str, HistoryEvidence]
-    observation_envelope: dict[str, Any]
-    calibrated_posteriors: dict[str, float]
+    epoch: int
+    dll_raw: float
+    dll_adj: float
+    k_selected: int
+    active_loci: int
+    eff_carriers: float
+    state: str                       # "strong" | "weak" | "absent" | "unpowered"
+
+
+@dataclass(frozen=True)
+class PatternExistenceEvidence:
+    """Axis 1: Independent confidence in whether a multi-chromosome pattern exists."""
+
+    baseline_mode: str               # "pc_adjusted" | "ancestry_inclusive"
+    call: str                        # "PRESENT" | "NULL_ANCESTRY" | "UNRESOLVED"
+    epistemic_state: str             # "STRONG_EVIDENCE" | "WEAK_EVIDENCE" | "INSUFFICIENT_EVIDENCE"
+    confidence: float                # calibrated P(call) in [0, 1]
+    p_present: float                 # calibrated P(pattern exists above active baseline)
+    temporal_span: str               # "none" | "single_epoch" | "multi_epoch" | "all_epochs"
+    active_epochs: tuple[int, ...]
+    strong_epochs: tuple[int, ...]
+    max_dll_active: float
+    min_active_dll: float
+    sum_pos_dll_active: float
+    max_dll_raw: float
+    max_active_breadth: int
+    out_of_envelope_high_snr: bool
+    per_epoch: tuple[EpochExistenceRecord, ...]
+    reasons: tuple[str, ...] = ()
+    narrative: str = ""
+
+
+@dataclass(frozen=True)
+class EvolutionHistoryEvidence:
+    """Axis 2: Independent confidence in evolutionary history given pattern manifestation."""
+
+    call: str                        # "H1" | "H2" | "H3" | "H4" | "H5" | "UNRESOLVED"
+    subtype: str
+    epistemic_state: str             # "STRONG_EVIDENCE" | "WEAK_EVIDENCE" | "CONFLICTING_EVIDENCE" | "INSUFFICIENT_EVIDENCE"
+    evaluable: bool                  # False when no active pattern, null-explained, single-epoch, or phase-gated
+    unresolved_reason: str | None
+    confidence: float | None         # calibrated P(call) when evaluable and called in H1..H5
+    calibrated_posteriors: dict[str, float]  # over {H1, H2, H3, H4, H5, N2_gap} when evaluable, else {}
     plausible_histories: tuple[str, ...]
     principal_competitor: str | None
+    histories: dict[str, HistoryEvidence]
+    competitor_refutation: dict[str, Any]
     missing_discriminators: tuple[str, ...]
+    calibration_source: str          # "continuous_calibrator" | "phase1_table_fallback"
+    out_of_envelope_high_snr: bool
+    narrative: str = ""
+
+
+@dataclass(frozen=True)
+class EvolutionEvidence:
+    """Decoupled two-axis evidential ledger: Pattern Existence (Axis 1) and History (Axis 2)."""
+
+    existence: PatternExistenceEvidence
+    history: EvolutionHistoryEvidence
+    observation_envelope: dict[str, Any]
+    existence_features: dict[str, float]
+    history_features: dict[str, float]
     narrative: str
+
+
+@dataclass(frozen=True)
+class EvidenceCalibrator:
+    """Out-of-sample calibrated continuous probability models for Existence and History."""
+
+    existence_feature_names: tuple[str, ...]
+    existence_intercept: float
+    existence_weights: tuple[float, ...]
+    existence_temp: float
+    history_classes: tuple[str, ...]
+    history_feature_names: tuple[str, ...]
+    history_feature_means: tuple[float, ...]
+    history_feature_stds: tuple[float, ...]
+    history_intercept: tuple[float, ...]
+    history_weights: tuple[tuple[float, ...], ...]
+    history_temp: float
+    provenance: dict[str, Any] = field(default_factory=dict)
+
+    def predict_existence(self, feats: dict[str, float]) -> float:
+        """Calibrated probability that a multi-chromosome pattern exists above the active baseline."""
+        x = np.array([float(feats[k]) for k in self.existence_feature_names], dtype=np.float64)
+        w = np.asarray(self.existence_weights, dtype=np.float64)
+        logit = (float(self.existence_intercept) + float(x @ w)) / max(float(self.existence_temp), 1e-6)
+        logit = float(np.clip(logit, -30.0, 30.0))
+        return float(1.0 / (1.0 + math.exp(-logit)))
+
+    def predict_history(self, feats: dict[str, float]) -> dict[str, float]:
+        """Calibrated posterior distribution over evolutionary histories `{H1..H5, N2_gap}`."""
+        x = np.array([float(feats[k]) for k in self.history_feature_names], dtype=np.float64)
+        mu = np.asarray(self.history_feature_means, dtype=np.float64)
+        sd = np.asarray(self.history_feature_stds, dtype=np.float64)
+        xs = (x - mu) / np.maximum(sd, 1e-3)
+        w = np.asarray(self.history_weights, dtype=np.float64)   # (K, D)
+        b = np.asarray(self.history_intercept, dtype=np.float64)  # (K,)
+        logits = (w @ xs + b) / max(float(self.history_temp), 1e-6)
+        logits = logits - float(np.max(logits))
+        ex = np.exp(np.clip(logits, -40.0, 0.0))
+        probs = ex / max(float(ex.sum()), _LOG_EPS)
+        return {c: round(float(p), 4) for c, p in zip(self.history_classes, probs, strict=True)}
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "existence_feature_names": list(self.existence_feature_names),
+            "existence_intercept": round(float(self.existence_intercept), 6),
+            "existence_weights": [round(float(v), 6) for v in self.existence_weights],
+            "existence_temp": round(float(self.existence_temp), 6),
+            "history_classes": list(self.history_classes),
+            "history_feature_names": list(self.history_feature_names),
+            "history_feature_means": [round(float(v), 6) for v in self.history_feature_means],
+            "history_feature_stds": [round(float(v), 6) for v in self.history_feature_stds],
+            "history_intercept": [round(float(v), 6) for v in self.history_intercept],
+            "history_weights": [[round(float(v), 6) for v in row] for row in self.history_weights],
+            "history_temp": round(float(self.history_temp), 6),
+            "provenance": self.provenance,
+        }
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> EvidenceCalibrator:
+        return cls(
+            existence_feature_names=tuple(d["existence_feature_names"]),
+            existence_intercept=float(d["existence_intercept"]),
+            existence_weights=tuple(float(v) for v in d["existence_weights"]),
+            existence_temp=float(d["existence_temp"]),
+            history_classes=tuple(d["history_classes"]),
+            history_feature_names=tuple(d["history_feature_names"]),
+            history_feature_means=tuple(float(v) for v in d["history_feature_means"]),
+            history_feature_stds=tuple(float(v) for v in d["history_feature_stds"]),
+            history_intercept=tuple(float(v) for v in d["history_intercept"]),
+            history_weights=tuple(tuple(float(v) for v in row) for row in d["history_weights"]),
+            history_temp=float(d["history_temp"]),
+            provenance=dict(d.get("provenance", {})),
+        )
 
 
 @dataclass(frozen=True)
@@ -2365,14 +2495,165 @@ def _score_branching_from_cache(
     return 0.0, diag
 
 
+def _probe_fusion_refutation(
+    views: tuple[
+        np.ndarray,
+        list[np.ndarray], list[np.ndarray],
+        list[np.ndarray], list[np.ndarray],
+        list[np.ndarray], list[np.ndarray],
+        list[np.ndarray], list[np.ndarray],
+    ],
+) -> dict[str, Any] | None:
+    """Discovery-selected weakest early cut evaluated on replication to test anti-Fusion (`H3`).
+
+    Finds the balanced distinct-chromosome bipartition with the lowest early between-block
+    coupling on discovery (giving `H3` fusion its strongest shot), then freezes that cut and
+    evaluates held-out early/late between-block coupling and Fisher-z change. If even this
+    weakest cut is already strongly coupled in early epochs, `H3` fusion is observably refuted.
+    """
+    chroms, std_d, std_r, obs_d, obs_r, zeta_d, w_d, _, _ = views
+    z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
+    z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
+    pos_deg_late = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
+    cand = _select_distinct_chrom_states(pos_deg_late, chroms, max_m=8, min_score=0.8)
+    if len(cand) < 4:
+        pos_deg_all = pos_deg_late + np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
+        cand = _select_distinct_chrom_states(pos_deg_all, chroms, max_m=8, min_score=0.4)
+    if len(cand) < 4:
+        return None
+
+    m = len(cand)
+    if m <= 5:
+        sz_list = (2,)
+    elif m == 6:
+        sz_list = (2, 3)
+    elif m == 7:
+        sz_list = (3,)
+    else:
+        sz_list = (4,)
+
+    best_late_ok: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
+    best_any: tuple[float, float, tuple[int, ...], tuple[int, ...]] | None = None
+    for sz in sz_list:
+        for s1_idx in combinations(range(m), sz):
+            if 2 * sz == m and s1_idx[0] != 0:
+                continue
+            s1 = tuple(cand[i] for i in s1_idx)
+            s2 = tuple(cand[i] for i in range(m) if i not in s1_idx)
+            be_d, _ = _ivw_between_blocks(std_d, obs_d, (0, 1), s1, s2)
+            bl_d, _ = _ivw_between_blocks(std_d, obs_d, (2, 3, 4), s1, s2)
+            if be_d is None or bl_d is None or be_d.w < 60.0 or bl_d.w < 60.0:
+                continue
+            key = (be_d.z, be_d.zeta / max(abs(bl_d.zeta), 1e-4))
+            if bl_d.z >= 1.5:
+                if best_late_ok is None or key < (best_late_ok[0], best_late_ok[1]):
+                    best_late_ok = (key[0], key[1], s1, s2)
+            if best_any is None or key < (best_any[0], best_any[1]):
+                best_any = (key[0], key[1], s1, s2)
+
+    chosen = best_late_ok if best_late_ok is not None else best_any
+    if chosen is None:
+        return None
+    _, _, s1_star, s2_star = chosen
+    be_r, _ = _ivw_between_blocks(std_r, obs_r, (0, 1), s1_star, s2_star)
+    bl_r, _ = _ivw_between_blocks(std_r, obs_r, (2, 3, 4), s1_star, s2_star)
+    z_diff_r = _fisher_diff_z(be_r, bl_r)
+    return {
+        "s1_size": len(s1_star),
+        "s2_size": len(s2_star),
+        "be_r": be_r,
+        "bl_r": bl_r,
+        "z_diff_r": z_diff_r,
+    }
+
+
+def _probe_branching_refutation(
+    views: tuple[
+        np.ndarray,
+        list[np.ndarray], list[np.ndarray],
+        list[np.ndarray], list[np.ndarray],
+        list[np.ndarray], list[np.ndarray],
+        list[np.ndarray], list[np.ndarray],
+    ],
+) -> dict[str, Any] | None:
+    """Discovery-selected most-branching-like tripartition evaluated on replication (`H2a` probe).
+
+    Searches balanced late tripartitions `(a_sh, p1, p2)` on discovery for the most negative
+    late carrier-weighted exclusivity (giving `H2a` branching its strongest shot), then evaluates
+    that frozen tripartition on held-out replication (`ex_l_r`, `ex_e_r`, `z_dex_r`, `p12_l_r`).
+    """
+    chroms, std_d, std_r, obs_d, obs_r, zeta_d, w_d, _, _ = views
+    z_early_d = _ivw_pair_z_mat(zeta_d, w_d, (0, 1))
+    z_late_d = _ivw_pair_z_mat(zeta_d, w_d, (2, 3, 4))
+    deg_e = np.maximum(0.0, z_early_d - 1.0).sum(axis=1)
+    deg_l = np.maximum(0.0, z_late_d - 1.0).sum(axis=1)
+
+    anc_pool = _select_distinct_chrom_states(deg_e, chroms, max_m=6, min_score=0.8)
+    if len(anc_pool) < 2:
+        anc_pool = _select_distinct_chrom_states(deg_l, chroms, max_m=6, min_score=0.8)
+    if len(anc_pool) < 2:
+        return None
+    shared_cands = [i for i in anc_pool if float(deg_l[i]) >= 0.5]
+    if not shared_cands:
+        shared_cands = list(anc_pool[:2])
+    shared_cands.sort(key=lambda i: -(float(deg_e[i]) + float(deg_l[i])))
+    shared_cands = shared_cands[:3]
+
+    sh_sets: list[tuple[int, ...]] = [(i,) for i in shared_cands[:2]]
+    if len(shared_cands) >= 2:
+        sh_sets.append((shared_cands[0], shared_cands[1]))
+
+    best_disc: tuple[float, tuple[int, ...], tuple[int, ...], tuple[int, ...]] | None = None
+    for a_sh in sh_sets:
+        sh_chroms = {int(chroms[i]) for i in a_sh}
+        att_scores = np.array([
+            float(np.mean([z_late_d[a, j] for a in a_sh])) if int(chroms[j]) not in sh_chroms else -10.0
+            for j in range(len(chroms))
+        ])
+        priv_cands = _select_distinct_chrom_states(att_scores, chroms, max_m=6, min_score=0.5)
+        if len(priv_cands) < 2:
+            continue
+        m_p = len(priv_cands)
+        sz1 = max(1, m_p // 2)
+        for p1_idx in combinations(range(m_p), sz1):
+            if 2 * sz1 == m_p and p1_idx[0] != 0:
+                continue
+            p1 = tuple(priv_cands[k] for k in p1_idx)
+            p2 = tuple(priv_cands[k] for k in range(m_p) if k not in p1_idx)
+            ex_l_d = _ivw_branch_excl(std_d, obs_d, (2, 3, 4), a_sh, p1, p2)
+            if ex_l_d is None or ex_l_d.w < 15.0:
+                continue
+            if best_disc is None or ex_l_d.z < best_disc[0]:
+                best_disc = (ex_l_d.z, a_sh, p1, p2)
+
+    if best_disc is None:
+        return None
+    _, sh_star, p1_star, p2_star = best_disc
+    ex_l_r = _ivw_branch_excl(std_r, obs_r, (2, 3, 4), sh_star, p1_star, p2_star)
+    ex_e_r = _ivw_branch_excl(std_r, obs_r, (0, 1), sh_star, p1_star, p2_star)
+    z_dex_r = _fisher_diff_z(ex_e_r, ex_l_r)
+    p12_l_r, _ = _ivw_between_blocks(std_r, obs_r, (2, 3, 4), p1_star, p2_star)
+    return {
+        "sh_size": len(sh_star),
+        "p1_size": len(p1_star),
+        "p2_size": len(p2_star),
+        "ex_l_r": ex_l_r,
+        "ex_e_r": ex_e_r,
+        "z_dex_r": z_dex_r,
+        "p12_l_r": p12_l_r,
+    }
+
+
 def prepare_cross_epoch_cache(sums: list[EpochSummary]) -> CrossEpochCache:
-    """Precompute threshold-independent cross-epoch Fusion/Branching candidates and stats once."""
+    """Precompute threshold-independent cross-epoch Fusion/Branching candidates and refutation probes."""
     views = _extract_cached_pair_views(sums)
     if views is None:
-        return CrossEpochCache(fusion=None, branching=None)
+        return CrossEpochCache(fusion=None, branching=None, fusion_refute=None, branching_refute=None)
     return CrossEpochCache(
         fusion=_nominate_cross_epoch_fusion(views),
         branching=_nominate_cross_epoch_branching(views),
+        fusion_refute=_probe_fusion_refutation(views),
+        branching_refute=_probe_branching_refutation(views),
     )
 
 
@@ -2387,6 +2668,7 @@ def classify_evolution(
     seed_token: str = "evolution",
     precomputed_summaries: list[EpochSummary] | None = None,
     cross_epoch_cache: CrossEpochCache | None = None,
+    calibrator: EvidenceCalibrator | None = None,
 ) -> EvolutionCall:
     """Blinded end-to-end evolutionary-history classification across `T = 5` epochs."""
     t_len = len(epochs)
@@ -2658,10 +2940,14 @@ def classify_evolution(
         )
 
     # E. Exact frozen Phase 1 decision tree selecting primary (label, subtype, scores, diagnostics)
+    baseline_mode = "pc_adjusted" if use_covariates else "ancestry_inclusive"
+    active_calibrator = calibrator if calibrator is not None else DEFAULT_EVIDENCE_CALIBRATOR
+
     def _finish(lab: str, sub: str, scs: dict[str, float], diag: dict[str, Any]) -> EvolutionCall:
         ev = _build_evolution_evidence(
             label=lab,
             subtype=sub,
+            baseline_mode=baseline_mode,
             epochs=epochs,
             sums=sums,
             thresholds=thresholds,
@@ -2685,6 +2971,7 @@ def classify_evolution(
             fuse_diag=fuse_diag,
             branch_diag=branch_diag,
             ce_cache=ce_cache,
+            calibrator=active_calibrator,
         )
         return _make_call(
             lab, sub, scs, epoch_k, dll_raw, dll_adj,
@@ -2943,10 +3230,581 @@ def calibrate_plausible_histories(
     return env_key, post
 
 
+EXISTENCE_FEATURE_NAMES: tuple[str, ...] = (
+    "log1p_max_dll",
+    "log1p_sum_pos_dll",
+    "n_active_frac",
+    "breadth_norm",
+    "strong_epoch_frac",
+)
+
+HISTORY_CALIBRATION_CLASSES: tuple[str, ...] = ("H1", "H2", "H3", "H4", "H5", "N2_gap")
+
+HISTORY_FEATURE_NAMES: tuple[str, ...] = (
+    "call_h1",
+    "call_h2",
+    "call_h3",
+    "call_h4",
+    "call_h5",
+    "call_h1a",
+    "breadth_norm",
+    "is_rare_tier",
+    "log_min_act_dll",
+    "log_sum_act_dll",
+    "n_active_frac",
+    "h1_score_clip",
+    "ep_js",
+    "ep_jl",
+    "ep_iso",
+    "min_step_jl",
+    "fuse_score_clip",
+    "early_cut_z_clip",
+    "fuse_z_diff_clip",
+    "branch_score_clip",
+    "late_excl_neg_z_clip",
+    "early_excl_neg_z_clip",
+    "excl_shift_neg_z_clip",
+    "has_gap",
+    "mid_pres_clip",
+    "mid_eff_clip",
+    "flank_llr_clip",
+)
+
+# Frozen Phase 1 simulation-calibrated continuous evidence models (verified byte-identical
+# across 16w/12w in audits/evolution_calibration.json, strictly fit on split_half=0 and
+# validated out-of-sample on unseen split_half=1).
+DEFAULT_EVIDENCE_CALIBRATOR: EvidenceCalibrator | None = EvidenceCalibrator(
+    existence_feature_names=EXISTENCE_FEATURE_NAMES,
+    existence_intercept=-8.516547,
+    existence_weights=(1.776085, 1.110499, 2.946983, 0.0, 3.00645),
+    existence_temp=1.0,
+    history_classes=HISTORY_CALIBRATION_CLASSES,
+    history_feature_names=HISTORY_FEATURE_NAMES,
+    history_feature_means=(
+        0.219839, 0.088472, 0.116622, 0.144772, 0.112601, 0.144772,
+        0.567136, 0.252011, 0.680786, 0.866271, 0.776139, 0.22974,
+        0.463623, 0.502314, 0.910061, 0.19365, 0.171069, 0.403582,
+        0.975546, 0.126398, -0.174128, -0.096131, -0.016398, 0.537534,
+        0.270059, 0.289454, -0.014999,
+    ),
+    history_feature_stds=(
+        0.414138, 0.28398, 0.320969, 0.351871, 0.316104, 0.351871,
+        0.229637, 0.434167, 0.200421, 0.146471, 0.192679, 0.326031,
+        0.252309, 0.250881, 0.111395, 0.238241, 0.489946, 0.692306,
+        0.919124, 0.424469, 0.672108, 0.340625, 0.386839, 0.498589,
+        0.423749, 0.392402, 0.422961,
+    ),
+    history_intercept=(1.685925, 0.229308, -0.411413, -1.199578, 0.380025, -0.684267),
+    history_weights=(
+        (
+            0.641948, -0.260197, -0.310692, -0.135597, 0.018674, -0.685774,
+            -0.116362, 0.107874, -0.01324, 0.06467, 0.562919, 1.283642,
+            -1.133233, 0.742466, 0.290575, 0.381275, -0.331239, 0.144815,
+            -0.673416, -0.222354, -0.071726, -0.186407, -0.111757, 0.450979,
+            -0.110711, 0.235911, 3.213331,
+        ),
+        (
+            -0.088142, 0.434933, 0.131155, -0.691233, -0.23824, 0.464904,
+            0.105178, -0.131734, 0.485297, -0.556521, 1.224321, -0.647647,
+            -0.103558, -0.645984, -0.212126, -0.242055, 0.035524, -0.099722,
+            0.372759, 0.283803, 1.113913, 0.178672, 0.609003, -1.277394,
+            0.352873, 0.072464, -0.007901,
+        ),
+        (
+            0.009071, -0.081838, 0.518497, 0.45189, -0.222775, 0.562142,
+            -0.228048, -0.358596, -1.696519, -0.123912, 0.827558, -0.170172,
+            0.835283, 0.126994, -0.317712, 0.46973, 0.533138, -0.363292,
+            1.373143, 0.004465, -0.510374, -0.210978, -0.17809, -0.808333,
+            0.339467, -0.021891, 0.146317,
+        ),
+        (
+            -0.027895, -0.0009, -0.04624, 0.978392, 0.302696, -0.032726,
+            0.279698, 0.080736, -0.009926, 0.220336, -1.30949, -0.032518,
+            0.68841, 0.411899, 0.108815, -0.448743, -0.033454, 0.349666,
+            -0.379945, 0.039706, -0.049017, -0.043389, -0.392099, -0.810342,
+            1.230476, 0.111327, -1.742064,
+        ),
+        (
+            -0.276373, -0.086891, -0.208593, -0.12671, 0.502677, -0.216508,
+            -0.170954, 0.290175, 0.460006, 0.662269, -0.619302, -0.314957,
+            -0.477486, -0.650955, 0.237871, 0.102303, -0.150355, -0.264119,
+            0.002969, -0.101659, 0.099273, 0.353045, 0.123516, 1.250815,
+            -0.928703, 0.108081, -2.402732,
+        ),
+        (
+            -0.258609, -0.005108, -0.084126, -0.476742, -0.363033, -0.092038,
+            0.130487, 0.011545, 0.774381, -0.266842, -0.686007, -0.118348,
+            0.190585, 0.01558, -0.107423, -0.262509, -0.053614, 0.232652,
+            -0.69551, -0.003962, -0.582069, -0.090944, -0.050572, 1.194275,
+            -0.883402, -0.505892, 0.793049,
+        ),
+    ),
+    history_temp=1.0,
+    provenance={
+        "existence_cv_nll": 0.08515,
+        "existence_l2": 0.0001,
+        "existence_temp": 1.0,
+        "history_cv_nll_raw": 0.45658,
+        "history_cv_nll_temp": 0.45658,
+        "history_l2": 0.002,
+        "history_temp": 1.0,
+        "n_train_existence": 960,
+        "n_train_existence_neg": 128,
+        "n_train_existence_pos": 832,
+        "n_train_history": 746,
+        "train_history_class_counts": {"H1": 180, "H2": 128, "H3": 127, "H4": 123, "H5": 126, "N2_gap": 62},
+        "calibration_artifact_sha256": "b69d6415ef5993553ac2bc2d6206af2975d57dde94d73c102696f159f012a619",
+        "oos_existence_brier": 0.01639,
+        "oos_n1a_strong_present": "0/128",
+        "oos_n1b_strong_present": "0/64",
+        "oos_history_ece": 0.0172,
+        "oos_history_brier_balanced": 0.23872,
+        "oos_history_strong_ge85_precision": "413/416",
+        "oos_h1_strong_ge85_precision": "98/99",
+    },
+)
+
+
+def _stratified_kfold_indices(y: np.ndarray, n_folds: int, seed_token: str) -> list[np.ndarray]:
+    """Deterministic stratified K-fold validation index splits."""
+    rng = np.random.default_rng(_seed_int(seed_token))
+    folds: list[list[int]] = [[] for _ in range(n_folds)]
+    for cls in sorted(set(int(v) for v in y.tolist())):
+        idx = np.where(y == cls)[0]
+        perm = rng.permutation(idx)
+        for pos, row_i in enumerate(perm.tolist()):
+            folds[pos % n_folds].append(row_i)
+    return [np.array(sorted(f), dtype=np.int64) for f in folds]
+
+
+def _fit_binary_monotone_logistic(
+    x: np.ndarray,
+    y: np.ndarray,
+    sample_w: np.ndarray,
+    *,
+    l2_reg: float,
+) -> tuple[float, np.ndarray]:
+    """Fit weighted L2-regularized binary logistic regression with non-negative feature weights."""
+    d = x.shape[1]
+    w_sum = max(float(sample_w.sum()), 1.0)
+    sw = sample_w / w_sum
+
+    def _obj(params: np.ndarray) -> tuple[float, np.ndarray]:
+        b0 = float(params[0])
+        w = params[1:]
+        z = np.clip(b0 + x @ w, -30.0, 30.0)
+        p = 1.0 / (1.0 + np.exp(-z))
+        # Stable binary cross-entropy: log(1 + exp(z)) - y*z
+        nll = float((sw * (np.logaddexp(0.0, z) - y * z)).sum()) + 0.5 * l2_reg * float(w @ w)
+        diff = sw * (p - y)
+        g_b0 = float(diff.sum())
+        g_w = x.T @ diff + l2_reg * w
+        return nll, np.concatenate([[g_b0], g_w])
+
+    bounds = [(None, None)] + [(0.0, None)] * d
+    res = minimize(_obj, np.zeros(d + 1, dtype=np.float64), method="L-BFGS-B", jac=True, bounds=bounds)
+    return float(res.x[0]), res.x[1:].astype(np.float64, copy=True)
+
+
+def _fit_multinomial_logistic(
+    x: np.ndarray,
+    y: np.ndarray,
+    sample_w: np.ndarray,
+    n_classes: int,
+    *,
+    l2_reg: float,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Fit weighted L2-regularized multinomial logistic regression via L-BFGS-B."""
+    n, d = x.shape
+    sw = sample_w / max(float(sample_w.sum()), 1.0)
+    y_oh = np.zeros((n, n_classes), dtype=np.float64)
+    y_oh[np.arange(n), y] = 1.0
+
+    def _obj(params: np.ndarray) -> tuple[float, np.ndarray]:
+        mat = params.reshape(n_classes, d + 1)
+        b = mat[:, 0]
+        w = mat[:, 1:]
+        logits = x @ w.T + b[None, :]
+        mx = logits.max(axis=1, keepdims=True)
+        ex = np.exp(np.clip(logits - mx, -40.0, 0.0))
+        probs = ex / np.maximum(ex.sum(axis=1, keepdims=True), _LOG_EPS)
+        log_p = (logits - mx) - np.log(np.maximum(ex.sum(axis=1, keepdims=True), _LOG_EPS))
+        nll = -float((sw[:, None] * y_oh * log_p).sum()) + 0.5 * l2_reg * float((w * w).sum())
+        diff = sw[:, None] * (probs - y_oh)
+        g_b = diff.sum(axis=0)
+        g_w = diff.T @ x + l2_reg * w
+        grad = np.hstack([g_b[:, None], g_w])
+        return nll, grad.ravel()
+
+    res = minimize(
+        _obj,
+        np.zeros(n_classes * (d + 1), dtype=np.float64),
+        method="L-BFGS-B",
+        jac=True,
+        options={"maxiter": 400, "ftol": 1e-10},
+    )
+    mat = res.x.reshape(n_classes, d + 1)
+    return mat[:, 0].astype(np.float64, copy=True), mat[:, 1:].astype(np.float64, copy=True)
+
+
+def _fit_temperature_binary(logits: np.ndarray, y: np.ndarray, sample_w: np.ndarray) -> float:
+    """Fit out-of-fold temperature `T >= 1.0` minimizing weighted binary NLL."""
+    sw = sample_w / max(float(sample_w.sum()), 1.0)
+
+    def _obj(t_arr: np.ndarray) -> float:
+        t = float(t_arr[0])
+        z = np.clip(logits / t, -30.0, 30.0)
+        return float((sw * (np.logaddexp(0.0, z) - y * z)).sum())
+
+    res = minimize(_obj, np.array([1.0], dtype=np.float64), method="L-BFGS-B", bounds=[(1.0, 10.0)])
+    return float(res.x[0])
+
+
+def _fit_temperature_multinomial(logits: np.ndarray, y: np.ndarray, sample_w: np.ndarray) -> float:
+    """Fit out-of-fold temperature `T >= 1.0` minimizing weighted multinomial NLL."""
+    n, k = logits.shape
+    sw = sample_w / max(float(sample_w.sum()), 1.0)
+    y_oh = np.zeros((n, k), dtype=np.float64)
+    y_oh[np.arange(n), y] = 1.0
+
+    def _obj(t_arr: np.ndarray) -> float:
+        t = float(t_arr[0])
+        sc = logits / t
+        mx = sc.max(axis=1, keepdims=True)
+        ex = np.exp(np.clip(sc - mx, -40.0, 0.0))
+        log_p = (sc - mx) - np.log(np.maximum(ex.sum(axis=1, keepdims=True), _LOG_EPS))
+        return -float((sw[:, None] * y_oh * log_p).sum())
+
+    res = minimize(_obj, np.array([1.0], dtype=np.float64), method="L-BFGS-B", bounds=[(1.0, 10.0)])
+    return float(res.x[0])
+
+
+def _true_history_target(regime: str, subtype: str) -> str | None:
+    """Map Phase 1 simulation `(regime, subtype)` to the 6-class history target."""
+    if regime in ("H1", "H2", "H3", "H4", "H5"):
+        return regime
+    if regime == "N2":
+        return "H1" if subtype == "N2b" else "N2_gap"
+    return None
+
+
+def fit_evidence_calibrator(
+    train_records: list[dict[str, Any]],
+    *,
+    seed_token: str = "evo-cal-v1",
+) -> tuple[EvidenceCalibrator, dict[str, Any]]:
+    """Fit monotone Existence + regularized multinomial History calibrators strictly on Phase 1 train split.
+
+    Each record must contain `regime`, `subtype`, `existence_features`, `history_features`, and `history_evaluable`.
+    Uses 5-fold stratified CV for L2 regularization and out-of-fold temperature scaling (`T >= 1.0`)
+    with balanced class weights so unequal simulation replicate counts never bias Bayesian priors.
+    """
+    # 1. Axis 1: Binary monotone Existence calibrator (H1..H5, N2, H_pulse vs N1)
+    ex_rows = [r for r in train_records if r["regime"] in ("H1", "H2", "H3", "H4", "H5", "N2", "H_pulse", "N1")]
+    x_ex = np.array(
+        [[float(r["existence_features"][k]) for k in EXISTENCE_FEATURE_NAMES] for r in ex_rows],
+        dtype=np.float64,
+    )
+    y_ex = np.array([0.0 if r["regime"] == "N1" else 1.0 for r in ex_rows], dtype=np.float64)
+    n_pos = max(float((y_ex == 1.0).sum()), 1.0)
+    n_neg = max(float((y_ex == 0.0).sum()), 1.0)
+    w_ex = np.where(y_ex == 1.0, 0.5 / n_pos, 0.5 / n_neg)
+
+    folds_ex = _stratified_kfold_indices(y_ex.astype(np.int64), 5, f"{seed_token}|ex")
+    best_ex_lam = 1e-2
+    best_ex_nll = math.inf
+    best_ex_oof = np.zeros(len(y_ex), dtype=np.float64)
+    for lam in (1e-4, 1e-3, 1e-2, 5e-2, 2e-1):
+        oof = np.zeros(len(y_ex), dtype=np.float64)
+        for val_idx in folds_ex:
+            tr_mask = np.ones(len(y_ex), dtype=bool)
+            tr_mask[val_idx] = False
+            b0, w = _fit_binary_monotone_logistic(x_ex[tr_mask], y_ex[tr_mask], w_ex[tr_mask], l2_reg=lam)
+            oof[val_idx] = b0 + x_ex[val_idx] @ w
+        z = np.clip(oof, -30.0, 30.0)
+        cv_nll = float(((w_ex / w_ex.sum()) * (np.logaddexp(0.0, z) - y_ex * z)).sum())
+        if cv_nll < best_ex_nll:
+            best_ex_nll = cv_nll
+            best_ex_lam = lam
+            best_ex_oof = oof
+    ex_temp = _fit_temperature_binary(best_ex_oof, y_ex, w_ex)
+    ex_b0, ex_w = _fit_binary_monotone_logistic(x_ex, y_ex, w_ex, l2_reg=best_ex_lam)
+
+    # 2. Axis 2: 6-class regularized multinomial History calibrator on evaluable records
+    cls_to_i = {c: i for i, c in enumerate(HISTORY_CALIBRATION_CLASSES)}
+    h_rows = []
+    h_targets = []
+    for r in train_records:
+        if not r.get("history_evaluable", False):
+            continue
+        tgt = _true_history_target(str(r["regime"]), str(r.get("subtype", "")))
+        if tgt is not None:
+            h_rows.append(r)
+            h_targets.append(cls_to_i[tgt])
+    if len(h_rows) < 30:
+        raise ValueError(f"Insufficient evaluable history training rows ({len(h_rows)})")
+
+    x_h_raw = np.array(
+        [[float(r["history_features"][k]) for k in HISTORY_FEATURE_NAMES] for r in h_rows],
+        dtype=np.float64,
+    )
+    y_h = np.array(h_targets, dtype=np.int64)
+    n_cls = len(HISTORY_CALIBRATION_CLASSES)
+    # Equal class prior weights across all present classes
+    cls_counts = np.bincount(y_h, minlength=n_cls).astype(np.float64)
+    w_h = np.array([1.0 / max(cls_counts[c], 1.0) for c in y_h.tolist()], dtype=np.float64)
+    w_h /= float(w_h.sum())
+
+    mu_h = x_h_raw.mean(axis=0)
+    sd_h = np.maximum(x_h_raw.std(axis=0), 1e-3)
+    x_h = (x_h_raw - mu_h) / sd_h
+
+    folds_h = _stratified_kfold_indices(y_h, 5, f"{seed_token}|hist")
+    best_h_lam = 1e-2
+    best_h_nll = math.inf
+    best_h_oof = np.zeros((len(y_h), n_cls), dtype=np.float64)
+    for lam in (1e-4, 5e-4, 2e-3, 1e-2, 5e-2, 2e-1):
+        oof = np.zeros((len(y_h), n_cls), dtype=np.float64)
+        for val_idx in folds_h:
+            tr_mask = np.ones(len(y_h), dtype=bool)
+            tr_mask[val_idx] = False
+            b_f, w_f = _fit_multinomial_logistic(x_h[tr_mask], y_h[tr_mask], w_h[tr_mask], n_cls, l2_reg=lam)
+            oof[val_idx] = x_h[val_idx] @ w_f.T + b_f[None, :]
+        mx = oof.max(axis=1, keepdims=True)
+        ex = np.exp(np.clip(oof - mx, -40.0, 0.0))
+        log_p = (oof - mx) - np.log(np.maximum(ex.sum(axis=1, keepdims=True), _LOG_EPS))
+        cv_nll = -float((w_h * log_p[np.arange(len(y_h)), y_h]).sum())
+        if cv_nll < best_h_nll:
+            best_h_nll = cv_nll
+            best_h_lam = lam
+            best_h_oof = oof
+    h_temp = _fit_temperature_multinomial(best_h_oof, y_h, w_h)
+    h_b, h_w = _fit_multinomial_logistic(x_h, y_h, w_h, n_cls, l2_reg=best_h_lam)
+
+    # Compute out-of-fold calibrated NLL on train split for provenance
+    sc_oof = best_h_oof / h_temp
+    mx_o = sc_oof.max(axis=1, keepdims=True)
+    ex_o = np.exp(np.clip(sc_oof - mx_o, -40.0, 0.0))
+    log_po = (sc_oof - mx_o) - np.log(np.maximum(ex_o.sum(axis=1, keepdims=True), _LOG_EPS))
+    cal_oof_nll = -float((w_h * log_po[np.arange(len(y_h)), y_h]).sum())
+
+    diag = {
+        "n_train_existence": len(ex_rows),
+        "n_train_existence_pos": int(n_pos),
+        "n_train_existence_neg": int(n_neg),
+        "existence_l2": best_ex_lam,
+        "existence_cv_nll": round(best_ex_nll, 5),
+        "existence_temp": round(ex_temp, 4),
+        "n_train_history": len(h_rows),
+        "train_history_class_counts": {c: int(cls_counts[i]) for i, c in enumerate(HISTORY_CALIBRATION_CLASSES)},
+        "history_l2": best_h_lam,
+        "history_cv_nll_raw": round(best_h_nll, 5),
+        "history_cv_nll_temp": round(cal_oof_nll, 5),
+        "history_temp": round(h_temp, 4),
+    }
+    cal = EvidenceCalibrator(
+        existence_feature_names=EXISTENCE_FEATURE_NAMES,
+        existence_intercept=float(ex_b0),
+        existence_weights=tuple(float(v) for v in ex_w.tolist()),
+        existence_temp=float(ex_temp),
+        history_classes=HISTORY_CALIBRATION_CLASSES,
+        history_feature_names=HISTORY_FEATURE_NAMES,
+        history_feature_means=tuple(float(v) for v in mu_h.tolist()),
+        history_feature_stds=tuple(float(v) for v in sd_h.tolist()),
+        history_intercept=tuple(float(v) for v in h_b.tolist()),
+        history_weights=tuple(tuple(float(v) for v in row.tolist()) for row in h_w),
+        history_temp=float(h_temp),
+        provenance=diag,
+    )
+    return cal, diag
+
+
+def evaluate_evidence_calibrator(
+    calibrator: EvidenceCalibrator,
+    eval_records: list[dict[str, Any]],
+) -> dict[str, Any]:
+    """Strict out-of-sample evaluation of Existence and History calibration vs. static lookup tables."""
+    # 1. Axis 1 Existence evaluation
+    ex_rows = [r for r in eval_records if r["regime"] in ("H1", "H2", "H3", "H4", "H5", "N2", "H_pulse", "N1")]
+    ex_brier = 0.0
+    ex_nll = 0.0
+    n1_total = 0
+    n1_strong_present = 0
+    n1_weak_present = 0
+    pulse_total = 0
+    pulse_strong_present = 0
+    pulse_hist_unresolved = 0
+    pos_total = 0
+    pos_strong_present = 0
+    if ex_rows:
+        y_ex = np.array([0.0 if r["regime"] == "N1" else 1.0 for r in ex_rows], dtype=np.float64)
+        n_pos = max(float((y_ex == 1.0).sum()), 1.0)
+        n_neg = max(float((y_ex == 0.0).sum()), 1.0)
+        w_ex = np.where(y_ex == 1.0, 0.5 / n_pos, 0.5 / n_neg)
+        p_ex = np.array([calibrator.predict_existence(r["existence_features"]) for r in ex_rows], dtype=np.float64)
+        p_clip = np.clip(p_ex, 1e-6, 1.0 - 1e-6)
+        ex_brier = float((w_ex * ((p_ex - y_ex) ** 2)).sum())
+        ex_nll = -float((w_ex * (y_ex * np.log(p_clip) + (1.0 - y_ex) * np.log(1.0 - p_clip))).sum())
+        for r, pr in zip(ex_rows, p_ex.tolist(), strict=True):
+            n_act = int(round(5.0 * float(r["existence_features"]["n_active_frac"])))
+            strong_ep = int(round(5.0 * float(r["existence_features"]["strong_epoch_frac"])))
+            sum_pos = math.expm1(float(r["existence_features"]["log1p_sum_pos_dll"]))
+            br = int(round(12.0 * float(r["existence_features"]["breadth_norm"])))
+            is_strong = (n_act >= 1 and pr >= 0.85 and (strong_ep >= 1 or (sum_pos >= 20.0 and br >= 4)))
+            if r["regime"] == "N1":
+                n1_total += 1
+                if is_strong:
+                    n1_strong_present += 1
+                elif n_act >= 1:
+                    n1_weak_present += 1
+            elif r["regime"] == "H_pulse":
+                pulse_total += 1
+                if is_strong:
+                    pulse_strong_present += 1
+                if not r.get("history_evaluable", False):
+                    pulse_hist_unresolved += 1
+            else:
+                pos_total += 1
+                if is_strong:
+                    pos_strong_present += 1
+
+    # 2. Axis 2 History evaluation (continuous calibrator vs. legacy static table on identical rows)
+    cls_to_i = {c: i for i, c in enumerate(HISTORY_CALIBRATION_CLASSES)}
+    n_cls = len(HISTORY_CALIBRATION_CLASSES)
+    h_rows = []
+    h_targets = []
+    for r in eval_records:
+        if not r.get("history_evaluable", False):
+            continue
+        tgt = _true_history_target(str(r["regime"]), str(r.get("subtype", "")))
+        if tgt is not None:
+            h_rows.append(r)
+            h_targets.append(cls_to_i[tgt])
+
+    def _score_probs(prob_dicts: list[dict[str, float]], rows: list[dict[str, Any]], tgts: list[int]) -> dict[str, Any]:
+        if not rows:
+            return {"n": 0}
+        y_arr = np.array(tgts, dtype=np.int64)
+        p_mat = np.array(
+            [[float(pd.get(c, 0.0)) for c in HISTORY_CALIBRATION_CLASSES] for pd in prob_dicts],
+            dtype=np.float64,
+        )
+        p_mat = p_mat / np.maximum(p_mat.sum(axis=1, keepdims=True), 1e-12)
+        y_oh = np.zeros((len(rows), n_cls), dtype=np.float64)
+        y_oh[np.arange(len(rows)), y_arr] = 1.0
+
+        # Unweighted & class-balanced NLL and multi-class Brier
+        p_clip = np.clip(p_mat, 1e-6, 1.0)
+        nll_vec = -np.log(p_clip[np.arange(len(rows)), y_arr])
+        brier_vec = ((p_mat - y_oh) ** 2).sum(axis=1)
+        cls_cnt = np.bincount(y_arr, minlength=n_cls).astype(np.float64)
+        w_bal = np.array([1.0 / max(cls_cnt[c], 1.0) for c in tgts], dtype=np.float64)
+        w_bal /= float(w_bal.sum())
+
+        # Reliability / ECE on called H1..H5 probability of primary call
+        called_pairs: list[tuple[float, int, str, str]] = []
+        for r, pd, yi in zip(rows, prob_dicts, tgts, strict=True):
+            lab = str(r["call_label"])
+            if lab in ("H1", "H2", "H3", "H4", "H5"):
+                p_call = float(pd.get(lab, 0.0))
+                ok = int(HISTORY_CALIBRATION_CLASSES[yi] == lab)
+                called_pairs.append((p_call, ok, lab, str(r.get("subtype", ""))))
+
+        ece = 0.0
+        bins_out = []
+        if called_pairs:
+            edges = (0.0, 0.50, 0.70, 0.85, 0.93, 1.01)
+            tot_c = len(called_pairs)
+            for lo, hi in zip(edges[:-1], edges[1:]):
+                sub = [(p, ok) for p, ok, _, _ in called_pairs if lo <= p < hi]
+                if not sub:
+                    continue
+                mean_p = sum(p for p, _ in sub) / len(sub)
+                acc = sum(ok for _, ok in sub) / len(sub)
+                ece += (len(sub) / tot_c) * abs(acc - mean_p)
+                bins_out.append({
+                    "bin": f"[{lo:.2f},{min(hi, 1.0):.2f})",
+                    "n": len(sub),
+                    "correct": sum(ok for _, ok in sub),
+                    "mean_conf": round(mean_p, 4),
+                    "emp_acc": round(acc, 4),
+                })
+
+        # Strong (>= 0.85) vs Weak (< 0.85) precision overall and per called label
+        by_lab: dict[str, dict[str, Any]] = {}
+        for lab in ("H1", "H2", "H3", "H4", "H5"):
+            sub_l = [(p, ok) for p, ok, cl, _ in called_pairs if cl == lab]
+            st_l = [(p, ok) for p, ok in sub_l if p >= 0.85]
+            wk_l = [(p, ok) for p, ok in sub_l if p < 0.85]
+            by_lab[lab] = {
+                "called_n": len(sub_l),
+                "called_correct": sum(ok for _, ok in sub_l),
+                "strong_ge85_n": len(st_l),
+                "strong_ge85_correct": sum(ok for _, ok in st_l),
+                "strong_ge85_precision": round(sum(ok for _, ok in st_l) / len(st_l), 4) if st_l else None,
+                "weak_lt85_n": len(wk_l),
+                "weak_lt85_correct": sum(ok for _, ok in wk_l),
+                "weak_lt85_precision": round(sum(ok for _, ok in wk_l) / len(wk_l), 4) if wk_l else None,
+                "max_conf": round(max((p for p, _ in sub_l), default=0.0), 4),
+                "min_conf": round(min((p for p, _ in sub_l), default=0.0), 4),
+            }
+        st_all = [(p, ok) for p, ok, _, _ in called_pairs if p >= 0.85]
+        wk_all = [(p, ok) for p, ok, _, _ in called_pairs if p < 0.85]
+        return {
+            "n_evaluable": len(rows),
+            "n_called_h1_h5": len(called_pairs),
+            "nll_unweighted": round(float(nll_vec.mean()), 5),
+            "nll_balanced": round(float((w_bal * nll_vec).sum()), 5),
+            "brier_unweighted": round(float(brier_vec.mean()), 5),
+            "brier_balanced": round(float((w_bal * brier_vec).sum()), 5),
+            "called_ece": round(float(ece), 4),
+            "strong_ge85_total": len(st_all),
+            "strong_ge85_correct": sum(ok for _, ok in st_all),
+            "strong_ge85_precision": round(sum(ok for _, ok in st_all) / len(st_all), 4) if st_all else None,
+            "weak_lt85_total": len(wk_all),
+            "weak_lt85_correct": sum(ok for _, ok in wk_all),
+            "weak_lt85_precision": round(sum(ok for _, ok in wk_all) / len(wk_all), 4) if wk_all else None,
+            "reliability_bins": bins_out,
+            "by_called_label": by_lab,
+        }
+
+    cal_probs = [calibrator.predict_history(r["history_features"]) for r in h_rows]
+    # Legacy static table baseline (renormalized over the same 6 history classes for apples-to-apples comparison)
+    tab_probs = []
+    for r in h_rows:
+        _, raw_p = calibrate_plausible_histories(
+            str(r["call_label"]),
+            breadth_l=int(r.get("breadth_l", 4)),
+            tier_mix=str(r.get("tier_mix", "Mixed")),
+        )
+        sub_p = {c: float(raw_p.get(c, 0.0)) for c in HISTORY_CALIBRATION_CLASSES}
+        s = sum(sub_p.values())
+        tab_probs.append({c: v / max(s, 1e-12) for c, v in sub_p.items()})
+
+    return {
+        "existence": {
+            "n_eval": len(ex_rows),
+            "brier_balanced": round(ex_brier, 5),
+            "nll_balanced": round(ex_nll, 5),
+            "n1_total": n1_total,
+            "n1_strong_present": n1_strong_present,
+            "n1_weak_present": n1_weak_present,
+            "pulse_total": pulse_total,
+            "pulse_strong_present": pulse_strong_present,
+            "pulse_history_unresolved": pulse_hist_unresolved,
+            "multi_epoch_pos_total": pos_total,
+            "multi_epoch_pos_strong_present": pos_strong_present,
+        },
+        "history_continuous": _score_probs(cal_probs, h_rows, h_targets),
+        "history_legacy_table": _score_probs(tab_probs, h_rows, h_targets),
+    }
+
+
 def _build_evolution_evidence(
     *,
     label: str,
     subtype: str,
+    baseline_mode: str,
     epochs: list[EpochData],
     sums: list[EpochSummary],
     thresholds: TrackerThresholds,
@@ -2970,8 +3828,9 @@ def _build_evolution_evidence(
     fuse_diag: dict[str, Any],
     branch_diag: dict[str, Any],
     ce_cache: CrossEpochCache,
+    calibrator: EvidenceCalibrator | None = None,
 ) -> EvolutionEvidence:
-    """Assemble full non-discarding competing-history evidence, epistemic state, and narrative."""
+    """Assemble decoupled Pattern Existence (Axis 1) and Evolutionary History (Axis 2) evidence."""
     # 1. Characterize observation envelope from actual replicated active loci
     active_locus_sets = [s.modules[0].active_loci for s in sums if s.modules]
     breadth_l = max((len(a) for a in active_locus_sets), default=0)
@@ -2992,16 +3851,204 @@ def _build_evolution_evidence(
     else:
         tier_mix = "Mixed"
 
+    # Per-epoch existence records (Axis 1)
+    strong_dll_floor = max(3.0 * thresholds.theta_adj, 15.0)
+    per_epoch_recs: list[EpochExistenceRecord] = []
+    strong_epochs: list[int] = []
+    for t, s in enumerate(sums):
+        act_t = s.modules[0].active_loci if s.modules else ()
+        n_act_t = len(act_t)
+        dll_eff = float(s.total_dll_adj_k1)
+        # Expected carrier mass across active loci (or top observed loci)
+        idx_for_eff = act_t if act_t else tuple(range(len(s.eff_carriers_rep)))
+        eff_vals = [float(np.max(s.eff_carriers_rep[i])) for i in idx_for_eff if len(s.eff_carriers_rep[i]) > 0]
+        med_eff_t = float(np.median(eff_vals)) if eff_vals else 0.0
+        if s.k_selected >= 1 and dll_eff >= strong_dll_floor and n_act_t >= 4:
+            st_t = "strong"
+            strong_epochs.append(t)
+        elif s.k_selected >= 1:
+            st_t = "weak"
+        elif (baseline_mode == "pc_adjusted" and s.total_dll_raw_k1 >= thresholds.theta_raw) or med_eff_t >= thresholds.theta_eff_mid:
+            st_t = "absent"
+        else:
+            st_t = "unpowered"
+        per_epoch_recs.append(EpochExistenceRecord(
+            epoch=t,
+            dll_raw=round(float(s.total_dll_raw_k1), 4),
+            dll_adj=round(dll_eff, 4),
+            k_selected=int(s.k_selected),
+            active_loci=n_act_t,
+            eff_carriers=round(med_eff_t, 2),
+            state=st_t,
+        ))
+
+    dll_active_vals = [float(s.total_dll_adj_k1) for s in sums]
+    max_dll_active = max(dll_active_vals) if dll_active_vals else 0.0
+    sum_pos_dll_active = sum(max(0.0, v) for v in dll_active_vals)
+    min_active_dll = min((float(sums[t].total_dll_adj_k1) for t in active_epochs), default=0.0)
+    out_of_env = bool(max_dll_active > 250.0 or sum_pos_dll_active > 600.0 or breadth_l > 12)
+
+    if len(active_epochs) == 0:
+        temporal_span = "none"
+    elif len(active_epochs) == 1:
+        temporal_span = "single_epoch"
+    elif len(active_epochs) == len(sums):
+        temporal_span = "all_epochs"
+    else:
+        temporal_span = "multi_epoch"
+
+    exist_feats: dict[str, float] = {
+        "log1p_max_dll": round(min(math.log1p(max(0.0, max_dll_active)), math.log1p(250.0)), 6),
+        "log1p_sum_pos_dll": round(min(math.log1p(max(0.0, sum_pos_dll_active)), math.log1p(600.0)), 6),
+        "n_active_frac": round(len(active_epochs) / float(len(sums)), 6),
+        "breadth_norm": round(min(float(breadth_l), 12.0) / 12.0, 6),
+        "strong_epoch_frac": round(len(strong_epochs) / float(len(sums)), 6),
+    }
+
+    if calibrator is not None:
+        p_present = calibrator.predict_existence(exist_feats)
+    else:
+        # Smooth monotone analytical fallback when no fitted calibrator is supplied
+        z_fb = 0.45 * (max_dll_active - thresholds.theta_adj) + 0.12 * max(0.0, sum_pos_dll_active - thresholds.theta_adj)
+        p_present = float(1.0 / (1.0 + math.exp(-float(np.clip(z_fb, -20.0, 20.0)))))
+
+    ex_reasons: list[str] = []
+    if len(active_epochs) >= 1:
+        ex_call = "PRESENT"
+        ex_conf = p_present
+        if p_present >= 0.85 and (len(strong_epochs) >= 1 or (sum_pos_dll_active >= 20.0 and breadth_l >= 4)):
+            ex_state = "STRONG_EVIDENCE"
+        else:
+            ex_state = "WEAK_EVIDENCE"
+        ep_tag = ", ".join(f"H{t}" for t in active_epochs)
+        ex_reasons.append(
+            f"replicated multi-chromosome association in {ep_tag} "
+            f"(max_dll={max_dll_active:.1f}, sum_pos_dll={sum_pos_dll_active:.1f}, L={breadth_l})"
+        )
+        if temporal_span == "single_epoch":
+            ex_reasons.append(f"confined to single horizon H{active_epochs[0]}")
+        if out_of_env:
+            ex_reasons.append("signal strength exceeds Phase 1 simulation envelope (saturated calibration features)")
+    elif baseline_mode == "pc_adjusted" and max_raw >= thresholds.theta_raw:
+        ex_call = "NULL_ANCESTRY"
+        ex_conf = 1.0 - p_present
+        ex_state = "STRONG_EVIDENCE" if (ex_conf >= 0.85 and max_dll_active < 0.75 * thresholds.theta_adj) else "WEAK_EVIDENCE"
+        ex_reasons.append(
+            f"raw cohesion (max_raw={max_raw:.1f}) collapses under PC baseline (max_adj={max_dll_active:.1f} < {thresholds.theta_adj})"
+        )
+    else:
+        ex_call = "UNRESOLVED"
+        ex_conf = p_present
+        ex_state = "INSUFFICIENT_EVIDENCE"
+        ex_reasons.append(f"no epoch cleared module threshold (max_dll={max_dll_active:.1f}, max_raw={max_raw:.1f})")
+
+    base_txt = "beyond PC baseline" if baseline_mode == "pc_adjusted" else "ancestry-inclusive"
+    if ex_call == "PRESENT":
+        ep_tag = ", ".join(f"H{t}" for t in active_epochs)
+        ex_narr = (
+            f"{'Strong' if ex_state == 'STRONG_EVIDENCE' else 'Weak'} evidence that a multi-chromosome pattern "
+            f"exists ({base_txt}) in {ep_tag} (P={ex_conf:.2f}, max_dll={max_dll_active:.1f}, L={breadth_l})."
+        )
+    elif ex_call == "NULL_ANCESTRY":
+        ex_narr = (
+            f"{'Strong' if ex_state == 'STRONG_EVIDENCE' else 'Weak'} evidence that raw cohesion "
+            f"(max_raw={max_raw:.1f}) is explained by smooth PC ancestry (P_null={ex_conf:.2f}, max_adj={max_dll_active:.1f})."
+        )
+    else:
+        ex_narr = f"Insufficient evidence for a multi-chromosome association ({base_txt}; max_dll={max_dll_active:.1f})."
+
+    existence_ev = PatternExistenceEvidence(
+        baseline_mode=baseline_mode,
+        call=ex_call,
+        epistemic_state=ex_state,
+        confidence=round(float(ex_conf), 4),
+        p_present=round(float(p_present), 4),
+        temporal_span=temporal_span,
+        active_epochs=tuple(active_epochs),
+        strong_epochs=tuple(strong_epochs),
+        max_dll_active=round(float(max_dll_active), 4),
+        min_active_dll=round(float(min_active_dll), 4),
+        sum_pos_dll_active=round(float(sum_pos_dll_active), 4),
+        max_dll_raw=round(float(max_raw), 4),
+        max_active_breadth=breadth_l,
+        out_of_envelope_high_snr=out_of_env,
+        per_epoch=tuple(per_epoch_recs),
+        reasons=tuple(ex_reasons),
+        narrative=ex_narr,
+    )
+
+    # 2. Active competitor-refutation diagnostics (even when no fusion/branching candidate nominated)
     f_cand = ce_cache.fusion
     b_cand = ce_cache.branching
-    w_fuse_e = None if (f_cand is None or f_cand["be_r"] is None) else round(float(f_cand["be_r"].w), 1)
-    w_fuse_l = None if (f_cand is None or f_cand["bl_r"] is None) else round(float(f_cand["bl_r"].w), 1)
-    w_excl_l = None if (b_cand is None or b_cand["ex_l_r"] is None) else round(float(b_cand["ex_l_r"].w), 1)
-    w_excl_e = None if (b_cand is None or b_cand["ex_e_r"] is None) else round(float(b_cand["ex_e_r"].w), 1)
-    flank_avail = any(loc.flank_post is not None for loc in loci_ref)
+    f_probe = ce_cache.fusion_refute
+    b_probe = ce_cache.branching_refute
 
-    env_key, cal_post = calibrate_plausible_histories(label, breadth_l=breadth_l, tier_mix=tier_mix)
+    # Pick fusion stats from active fusion candidate when fusion was detected/nominated, else weakest early cut probe
+    f_use = f_cand if (f_cand is not None and (fuse_score > 0.0 or f_probe is None)) else f_probe
+    be_r = None if f_use is None else f_use.get("be_r")
+    bl_r = None if f_use is None else f_use.get("bl_r")
+    z_fuse_diff = None if f_use is None else f_use.get("z_diff_r")
+
+    b_use = b_cand if (b_cand is not None and (branch_score > 0.0 or b_probe is None)) else b_probe
+    ex_l_r = None if b_use is None else b_use.get("ex_l_r")
+    ex_e_r = None if b_use is None else b_use.get("ex_e_r")
+    z_excl_diff = None if b_use is None else b_use.get("z_dex_r")
+    p12_l_r = None if b_use is None else b_use.get("p12_l_r")
+
+    w_fuse_e = None if be_r is None else round(float(be_r.w), 1)
+    w_fuse_l = None if bl_r is None else round(float(bl_r.w), 1)
+    w_excl_l = None if ex_l_r is None else round(float(ex_l_r.w), 1)
+    w_excl_e = None if ex_e_r is None else round(float(ex_e_r.w), 1)
+
+    early_cut_powered = bool(be_r is not None and be_r.w >= thresholds.min_pair_w)
+    late_cut_powered = bool(bl_r is not None and bl_r.w >= thresholds.min_pair_w)
+    late_excl_powered = bool(ex_l_r is not None and ex_l_r.w >= thresholds.min_excl_w)
+    early_excl_powered = bool(ex_e_r is not None and ex_e_r.w >= thresholds.min_excl_w)
+
+    h3_actively_refuted = bool(
+        fuse_score == 0.0
+        and early_cut_powered
+        and be_r is not None
+        and be_r.z >= 2.0
+        and (z_fuse_diff is None or z_fuse_diff < thresholds.theta_pair_jump)
+    )
+    h2_static_early = bool(
+        early_excl_powered
+        and late_excl_powered
+        and ex_e_r is not None
+        and ex_l_r is not None
+        and ex_e_r.z <= -1.5
+        and (z_excl_diff is None or z_excl_diff > -1.2)
+    )
+    h2_non_exclusive = bool(
+        branch_score == 0.0
+        and late_excl_powered
+        and ex_l_r is not None
+        and ex_l_r.z > -1.2
+        and (p12_l_r is None or p12_l_r.z > 0.5)
+    )
+    h2_actively_refuted = bool(branch_score == 0.0 and (h2_static_early or h2_non_exclusive))
+
+    comp_refute: dict[str, Any] = {
+        "early_cut_z": None if be_r is None else round(float(be_r.z), 3),
+        "early_cut_w": w_fuse_e,
+        "late_cut_z": None if bl_r is None else round(float(bl_r.z), 3),
+        "late_cut_w": w_fuse_l,
+        "fuse_z_diff": None if z_fuse_diff is None else round(float(z_fuse_diff), 3),
+        "h3_actively_refuted": h3_actively_refuted,
+        "late_excl_z": None if ex_l_r is None else round(float(ex_l_r.z), 3),
+        "late_excl_w": w_excl_l,
+        "early_excl_z": None if ex_e_r is None else round(float(ex_e_r.z), 3),
+        "early_excl_w": w_excl_e,
+        "excl_z_diff": None if z_excl_diff is None else round(float(z_excl_diff), 3),
+        "late_p12_z": None if p12_l_r is None else round(float(p12_l_r.z), 3),
+        "h2_actively_refuted": h2_actively_refuted,
+    }
+
+    flank_avail = any(loc.flank_post is not None for loc in loci_ref)
+    env_key, table_post_all = calibrate_plausible_histories(label, breadth_l=breadth_l, tier_mix=tier_mix)
     obs_env: dict[str, Any] = {
+        "baseline_mode": baseline_mode,
         "calibration_envelope": env_key,
         "breadth_l_active": breadth_l,
         "n_rare_or_lc_active": n_rare_lc if union_act else 0,
@@ -3014,25 +4061,63 @@ def _build_evolution_evidence(
         "w_excl_late": w_excl_l,
         "mid_eff_carriers": None if mid_eff is None else round(float(mid_eff), 2),
         "flank_available": flank_avail,
+        "out_of_envelope_high_snr": out_of_env,
+    }
+
+    # Continuous bounded History feature vector (27 features)
+    if len(active_epochs) >= 2 and not mid_epochs_inactive:
+        t_lo, t_hi = active_epochs[0], active_epochs[-1]
+        min_step_jl_val = min(step_jl[t] for t in range(t_lo, t_hi))
+    else:
+        min_step_jl_val = 0.0
+
+    hist_feats: dict[str, float] = {
+        "call_h1": 1.0 if label == "H1" else 0.0,
+        "call_h2": 1.0 if label == "H2" else 0.0,
+        "call_h3": 1.0 if label == "H3" else 0.0,
+        "call_h4": 1.0 if label == "H4" else 0.0,
+        "call_h5": 1.0 if label == "H5" else 0.0,
+        "call_h1a": 1.0 if (label == "H1" and subtype == "H1a") else 0.0,
+        "breadth_norm": round(min(float(breadth_l), 12.0) / 12.0, 6),
+        "is_rare_tier": 1.0 if tier_mix == "Rare" else 0.0,
+        "log_min_act_dll": round(min(math.log1p(max(0.0, min_active_dll)) / math.log1p(100.0), 1.5), 6),
+        "log_sum_act_dll": round(min(math.log1p(max(0.0, sum_pos_dll_active)) / math.log1p(400.0), 1.5), 6),
+        "n_active_frac": round(len(active_epochs) / float(len(sums)), 6),
+        "h1_score_clip": round(min(max(float(h1_score), 0.0), 1.5), 6),
+        "ep_js": round(float(np.clip(ep_js, 0.0, 1.0)), 6),
+        "ep_jl": round(float(np.clip(ep_jl, 0.0, 1.0)), 6),
+        "ep_iso": round(float(np.clip(ep_iso, 0.0, 1.0)), 6),
+        "min_step_jl": round(float(np.clip(min_step_jl_val, 0.0, 1.0)), 6),
+        "fuse_score_clip": round(min(max(float(fuse_score), 0.0), 2.0), 6),
+        "early_cut_z_clip": round(float(np.clip(be_r.z / 4.0, -1.0, 2.5)), 6) if (early_cut_powered and be_r is not None) else 0.0,
+        "fuse_z_diff_clip": round(float(np.clip(z_fuse_diff / 4.0, -1.5, 2.5)), 6) if (early_cut_powered and late_cut_powered and z_fuse_diff is not None) else 0.0,
+        "branch_score_clip": round(min(max(float(branch_score), 0.0), 2.0), 6),
+        "late_excl_neg_z_clip": round(float(np.clip(-ex_l_r.z / 4.0, -1.5, 2.5)), 6) if (late_excl_powered and ex_l_r is not None) else 0.0,
+        "early_excl_neg_z_clip": round(float(np.clip(-ex_e_r.z / 4.0, -1.5, 2.5)), 6) if (early_excl_powered and ex_e_r is not None) else 0.0,
+        "excl_shift_neg_z_clip": round(float(np.clip(-z_excl_diff / 4.0, -1.5, 2.5)), 6) if (early_excl_powered and late_excl_powered and z_excl_diff is not None) else 0.0,
+        "has_gap": 1.0 if len(mid_epochs_inactive) >= 1 else 0.0,
+        "mid_pres_clip": round(float(np.clip(mid_pres or 0.0, 0.0, 1.5)), 6),
+        "mid_eff_clip": round(min(math.log1p(max(0.0, mid_eff or 0.0)) / math.log1p(30.0), 1.5), 6),
+        "flank_llr_clip": round(float(np.clip((flank_llr or 0.0) / 4.0, -2.0, 2.0)), 6),
     }
 
     missing: list[str] = []
     if len(active_epochs) == 0:
-        missing.append("no epoch cleared PC-adjusted module threshold")
-    elif len(active_epochs) == 1:
-        missing.append(f"only 1 active epoch (H{active_epochs[0]}); insufficient temporal span")
+        missing.append("no epoch cleared module threshold")
+    elif len(active_epochs) == 1 and label == "ABSTAIN":
+        missing.append(f"single-epoch manifestation in H{active_epochs[0]}; pre-H{active_epochs[0]} origin and post-H{active_epochs[0]} fate unresolved")
     if breadth_l > 0 and breadth_l < 4:
         missing.append(f"active breadth L={breadth_l} is below Phase 1 L3 floor (L>=4)")
     if len(mid_epochs_inactive) >= 1 and (mid_eff is None or mid_eff < thresholds.theta_eff_mid):
         missing.append(f"sparse intermediate carrier power (min eff={0.0 if mid_eff is None else round(mid_eff, 1)} < {thresholds.theta_eff_mid})")
     if len(mid_epochs_inactive) >= 1 and flank_llr is None:
         missing.append("no informative cis-flank markers across intermediate valley")
-    if f_cand is not None and (w_fuse_e is None or w_fuse_e < thresholds.min_pair_w):
-        missing.append(f"insufficient early joint power for Fusion test (W_early={w_fuse_e} < {thresholds.min_pair_w})")
-    if b_cand is not None and (w_excl_l is None or w_excl_l < thresholds.min_excl_w):
-        missing.append(f"insufficient late carrier power for Branching exclusivity (W_excl={w_excl_l} < {thresholds.min_excl_w})")
+    if len(active_epochs) >= 2 and not early_cut_powered:
+        missing.append(f"insufficient early joint power for Fusion refutation (W_early={w_fuse_e} < {thresholds.min_pair_w})")
+    if len(active_epochs) >= 2 and not late_excl_powered:
+        missing.append(f"insufficient late carrier power for Branching refutation (W_excl={w_excl_l} < {thresholds.min_excl_w})")
 
-    # 2. Per-history non-discarded support, contradiction, and observability
+    # 3. Per-history non-discarded support, contradiction, and observability (Axis 2: H1..H5)
     histories: dict[str, HistoryEvidence] = {}
 
     # H1 (Continuous descent)
@@ -3070,16 +4155,19 @@ def _build_evolution_evidence(
     h2_reas: list[str] = []
     if branch_score > 0.0:
         h2_reas.append(f"branching shift detected (score={branch_score:.2f})")
-    if branch_diag.get("early_already_excl"):
+    if branch_diag.get("early_already_excl") or h2_static_early:
         h2_con = max(h2_con, 1.0)
-        h2_reas.append("branches already mutually exclusive in early periods")
-    elif b_cand is not None and b_cand["ex_e_r"] is not None and b_cand["ex_e_r"].w >= thresholds.min_excl_w and b_cand["ex_e_r"].z <= -1.5:
+        z_txt = "" if ex_e_r is None else f" (z_early={ex_e_r.z:.2f}, z_diff={0.0 if z_excl_diff is None else z_excl_diff:.2f})"
+        h2_reas.append(f"pre-existing early exclusivity contradicts new late branching{z_txt}")
+    elif h2_non_exclusive and ex_l_r is not None:
         h2_con = max(h2_con, 1.0)
-        h2_reas.append(f"pre-existing early exclusivity (z={b_cand['ex_e_r'].z:.2f})")
+        h2_reas.append(
+            f"most-exclusive late tripartition shows non-exclusive co-occurrence (z_excl={ex_l_r.z:.2f}, W={ex_l_r.w:.0f})"
+        )
     if fuse_score > 0.0:
         h2_con = max(h2_con, 0.8)
     h2_obs = (
-        "powered" if (branch_score > 0.0 or (w_excl_l is not None and w_excl_l >= thresholds.min_excl_w))
+        "powered" if (branch_score > 0.0 or late_excl_powered)
         else ("partial" if len(active_epochs) >= 2 else "insufficient")
     )
     histories["H2"] = HistoryEvidence("H2", round(h2_sup, 3), round(h2_con, 3), h2_obs, tuple(h2_reas))
@@ -3091,14 +4179,16 @@ def _build_evolution_evidence(
     if fuse_score > 0.0:
         z_df = fuse_diag.get("z_diff_r") or fuse_diag.get("z_em_fuse")
         h3_reas.append(f"early-to-late coupling jump detected (z_diff={z_df})")
-    if f_cand is not None and f_cand["be_r"] is not None and f_cand["be_r"].w >= thresholds.min_pair_w and f_cand["be_r"].z >= 2.0:
-        h3_con = max(h3_con, 1.0)
-        h3_reas.append(f"strong early cross-block coupling (z={f_cand['be_r'].z:.2f}) contradicts fusion")
+    if h3_actively_refuted and be_r is not None:
+        h3_con = max(h3_con, min(2.0, be_r.z / 2.0))
+        h3_reas.append(
+            f"weakest early bipartition already strongly coupled (z_early={be_r.z:.2f}, W={be_r.w:.0f}) contradicting fusion"
+        )
     elif len(active_epochs) >= 4 and ep_js >= 0.60 and fuse_score == 0.0 and not mid_epochs_inactive:
         h3_con = max(h3_con, 0.6)
         h3_reas.append("stable intact composition from H0 through H4")
     h3_obs = (
-        "powered" if (fuse_score > 0.0 or (w_fuse_e is not None and w_fuse_e >= thresholds.min_pair_w and w_fuse_l is not None and w_fuse_l >= thresholds.min_pair_w))
+        "powered" if (fuse_score > 0.0 or (early_cut_powered and late_cut_powered))
         else ("partial" if len(active_epochs) >= 2 else "insufficient")
     )
     histories["H3"] = HistoryEvidence("H3", round(h3_sup, 3), round(h3_con, 3), h3_obs, tuple(h3_reas))
@@ -3142,100 +4232,194 @@ def _build_evolution_evidence(
     h5_obs = "powered" if len(active_epochs) >= 2 else "insufficient"
     histories["H5"] = HistoryEvidence("H5", round(h5_sup, 3), round(h5_con, 3), h5_obs, tuple(h5_reas))
 
-    # N1 (Smooth macro-ancestry null)
-    max_adj = max(s.total_dll_adj_k1 for s in sums)
-    n1_sup = 0.0
-    n1_con = 0.0
-    n1_reas: list[str] = []
-    if len(active_epochs) == 0 and max_raw >= thresholds.theta_raw:
-        n1_sup = min(2.0, max_raw / max(thresholds.theta_raw, 1.0))
-        n1_reas.append(f"raw cohesion (max_raw={max_raw:.2f}) collapses under PC baseline (max_adj={max_adj:.2f})")
-    elif len(active_epochs) >= 1:
-        n1_con = min(2.0, max_adj / max(thresholds.theta_adj, 1.0))
-        n1_reas.append(f"{len(active_epochs)} epoch(s) clear PC-adjusted threshold (max_adj={max_adj:.2f})")
-    n1_obs = "powered" if (max_raw >= thresholds.theta_raw or len(active_epochs) >= 1) else "insufficient"
-    histories["N1"] = HistoryEvidence("N1", round(n1_sup, 3), round(n1_con, 3), n1_obs, tuple(n1_reas))
-
-    # 3. Determine epistemic_state across Codex's four categories
-    valley_conflict = (
-        h4_sup >= 1.0 and flank_llr is not None and flank_llr >= thresholds.theta_flank_cont
-    )
-    h2_h3_conflict = (branch_score > 0.0 and fuse_score > 0.0)
-    borderline_h3_vs_h1 = (
-        label == "H3"
-        and h1_score >= 0.40
-        and ep_js >= 0.50
-        and (
-            (fuse_diag.get("z_diff_r") is not None and float(fuse_diag["z_diff_r"]) < thresholds.theta_pair_jump + 0.8)
-            or (fuse_diag.get("z_bet_early_r") is not None and float(fuse_diag["z_bet_early_r"]) > 0.6)
-        )
-    )
-    borderline_h2_vs_h1 = (
-        label == "H2"
-        and h1_score >= 0.40
-        and ep_js >= 0.50
-        and branch_diag.get("z_excl_late_r") is not None
-        and float(branch_diag["z_excl_late_r"]) > -(thresholds.theta_br_excl + 0.8)
-    )
-    ambig_conflict = (
-        subtype == "ABSTAIN_AMBIGUOUS"
-        and sum(1 for h in ("H1", "H2", "H3", "H4", "H5") if histories[h].support >= 0.5) >= 2
-    )
-
-    top_post = cal_post.get(label, 0.0)
-    ranked_post = sorted(cal_post.items(), key=lambda kv: (-kv[1], kv[0]))
-    plausible = tuple(r for r, p in ranked_post if p >= 0.10 or (r in histories and histories[r].support >= 0.85))
-    competitors = [r for r, _ in ranked_post if r != label and not (label == "ABSTAIN" and r == "N2_gap")]
-    principal_comp = competitors[0] if competitors else None
-
-    if valley_conflict or h2_h3_conflict or borderline_h3_vs_h1 or borderline_h2_vs_h1 or ambig_conflict:
-        ep_state = "CONFLICTING_EVIDENCE"
-    elif label == "ABSTAIN" or (label != "N1" and len(active_epochs) <= 1 and fuse_score == 0.0 and branch_score == 0.0):
-        ep_state = "INSUFFICIENT_EVIDENCE"
-    elif label == "N1":
-        ep_state = "STRONG_EVIDENCE" if (top_post >= 0.85 and max_adj < 0.75 * thresholds.theta_adj) else "WEAK_EVIDENCE"
-    elif top_post >= 0.85 and breadth_l >= 4:
-        ep_state = "STRONG_EVIDENCE"
+    # 4. Axis 2 Evolutionary History assessment (strictly separated from Axis 1 Existence)
+    if ex_call == "NULL_ANCESTRY":
+        hist_evaluable = False
+        unres_reason: str | None = "explained_by_null_baseline"
+        hist_call = "UNRESOLVED"
+    elif ex_call == "UNRESOLVED":
+        hist_evaluable = False
+        unres_reason = "no_active_pattern"
+        hist_call = "UNRESOLVED"
+    elif len(active_epochs) == 1 and label == "ABSTAIN":
+        hist_evaluable = False
+        unres_reason = "single_epoch_manifestation"
+        hist_call = "UNRESOLVED"
     else:
-        ep_state = "WEAK_EVIDENCE"
+        hist_evaluable = True
+        hist_call = label if label in ("H1", "H2", "H3", "H4", "H5") else "UNRESOLVED"
+        if hist_call == "UNRESOLVED":
+            unres_reason = "unpowered_gap" if subtype == "ABSTAIN_GAP" else "ambiguous_history"
+        else:
+            unres_reason = None
 
-    # 4. Concise factual narrative summarizing support, conflict, and missing discriminators
-    ep_names = [f"H{t}" for t in active_epochs]
-    if ep_state == "INSUFFICIENT_EVIDENCE":
-        act_txt = f"Active module(s) observed in {', '.join(ep_names)}" if ep_names else "No epoch cleared the adjusted cohesion threshold"
-        miss_txt = "; ".join(missing[:2]) if missing else "discriminating transitions are unpowered"
-        narrative = f"{act_txt} ({subtype}). Insufficient evidence to separate competing histories ({miss_txt})."
-    elif ep_state == "CONFLICTING_EVIDENCE":
-        act_h = [h for h in ("H1", "H2", "H3", "H4", "H5") if histories[h].support >= 0.5]
-        narrative = (
-            f"Primary call {label} ({subtype}) under {env_key}, with conflicting observables actively supporting "
-            f"{' vs. '.join(act_h) if act_h else f'{label} vs. {principal_comp}'}. "
-            f"Calibrated posterior places P({label})={top_post:.2f} with principal competitor {principal_comp} "
-            f"(P={cal_post.get(principal_comp or '', 0.0):.2f})."
-        )
-    elif ep_state == "STRONG_EVIDENCE":
-        narrative = (
-            f"Strong evidence for {label} ({subtype}) across {', '.join(ep_names) if ep_names else 'all epochs'} "
-            f"under {env_key} (calibrated P({label})={top_post:.2f}; principal competitor {principal_comp} "
-            f"at P={cal_post.get(principal_comp or '', 0.0):.2f})."
-        )
+    if not hist_evaluable:
+        cal_post: dict[str, float] = {}
+        cal_src = "continuous_calibrator" if calibrator is not None else "phase1_table_fallback"
+        plausible: tuple[str, ...] = ()
+        principal_comp: str | None = None
+        hist_state = "INSUFFICIENT_EVIDENCE"
+        hist_conf: float | None = None
+        if unres_reason == "single_epoch_manifestation":
+            h_ep = active_epochs[0]
+            hist_narr = (
+                f"Evolutionary history unresolved: pattern manifests only in H{h_ep}; "
+                f"origins before H{h_ep} and subsequent fate are unresolvable from a single period."
+            )
+        elif unres_reason == "explained_by_null_baseline":
+            hist_narr = "Evolutionary history not applicable: raw multi-chromosome cohesion is explained by smooth PC ancestry."
+        else:
+            hist_narr = "Evolutionary history unresolved: no replicated multi-chromosome pattern detected."
     else:
-        narrative = (
-            f"Weak evidence favoring {label} ({subtype}) under {env_key} (calibrated P({label})={top_post:.2f}); "
-            f"principal unrefuted competitor is {principal_comp} (P={cal_post.get(principal_comp or '', 0.0):.2f})"
-            + (f" ({missing[0]})." if missing else ".")
+        if calibrator is not None:
+            cal_post = calibrator.predict_history(hist_feats)
+            cal_src = "continuous_calibrator"
+        else:
+            sub_p = {c: float(table_post_all.get(c, 0.0)) for c in HISTORY_CALIBRATION_CLASSES}
+            s_tot = max(sum(sub_p.values()), 1e-12)
+            cal_post = {c: round(v / s_tot, 4) for c, v in sub_p.items()}
+            cal_src = "phase1_table_fallback"
+
+        valley_conflict = (
+            h4_sup >= 1.0 and flank_llr is not None and flank_llr >= thresholds.theta_flank_cont
+        )
+        h2_h3_conflict = (branch_score > 0.0 and fuse_score > 0.0)
+        borderline_h3_vs_h1 = (
+            label == "H3"
+            and h1_score >= 0.40
+            and ep_js >= 0.50
+            and (
+                (fuse_diag.get("z_diff_r") is not None and float(fuse_diag["z_diff_r"]) < thresholds.theta_pair_jump + 0.8)
+                or (fuse_diag.get("z_bet_early_r") is not None and float(fuse_diag["z_bet_early_r"]) > 0.6)
+            )
+        )
+        borderline_h2_vs_h1 = (
+            label == "H2"
+            and h1_score >= 0.40
+            and ep_js >= 0.50
+            and branch_diag.get("z_excl_late_r") is not None
+            and float(branch_diag["z_excl_late_r"]) > -(thresholds.theta_br_excl + 0.8)
+        )
+        ambig_conflict = (
+            subtype == "ABSTAIN_AMBIGUOUS"
+            and sum(1 for h in ("H1", "H2", "H3", "H4", "H5") if histories[h].support >= 0.5) >= 2
         )
 
-    return EvolutionEvidence(
-        epistemic_state=ep_state,
-        histories=histories,
-        observation_envelope=obs_env,
+        top_post = cal_post.get(hist_call, 0.0) if hist_call in cal_post else 0.0
+        ranked_post = sorted(cal_post.items(), key=lambda kv: (-kv[1], kv[0]))
+        plausible = tuple(r for r, p in ranked_post if p >= 0.10 or (r in histories and histories[r].support >= 0.85))
+        competitors = [r for r, _ in ranked_post if r != hist_call and not (hist_call == "UNRESOLVED" and r == "N2_gap")]
+        principal_comp = competitors[0] if competitors else None
+
+        if valley_conflict or h2_h3_conflict or borderline_h3_vs_h1 or borderline_h2_vs_h1 or ambig_conflict:
+            hist_state = "CONFLICTING_EVIDENCE"
+        elif hist_call == "UNRESOLVED":
+            hist_state = "INSUFFICIENT_EVIDENCE"
+        elif top_post >= 0.85 and breadth_l >= 4 and ex_state == "STRONG_EVIDENCE":
+            hist_state = "STRONG_EVIDENCE"
+        else:
+            hist_state = "WEAK_EVIDENCE"
+        hist_conf = round(float(top_post), 4) if hist_call in ("H1", "H2", "H3", "H4", "H5") else None
+
+        ep_names = [f"H{t}" for t in active_epochs]
+        if hist_state == "INSUFFICIENT_EVIDENCE":
+            miss_txt = "; ".join(missing[:2]) if missing else "discriminating transitions are unpowered"
+            hist_narr = f"History unresolved ({subtype}); competing trajectories remain open ({miss_txt})."
+        elif hist_state == "CONFLICTING_EVIDENCE":
+            act_h = [h for h in ("H1", "H2", "H3", "H4", "H5") if histories[h].support >= 0.5]
+            hist_narr = (
+                f"Conflicting observables for {hist_call} ({subtype}), actively supporting "
+                f"{' vs. '.join(act_h) if act_h else f'{hist_call} vs. {principal_comp}'} "
+                f"(P({hist_call})={top_post:.2f}, principal competitor {principal_comp} at P={cal_post.get(principal_comp or '', 0.0):.2f})."
+            )
+        elif hist_state == "STRONG_EVIDENCE":
+            hist_narr = (
+                f"Strong evidence for {hist_call} ({subtype}) across {', '.join(ep_names)} "
+                f"(calibrated P({hist_call})={top_post:.2f}; principal competitor {principal_comp} "
+                f"at P={cal_post.get(principal_comp or '', 0.0):.2f})."
+            )
+        else:
+            hist_narr = (
+                f"Weak evidence favoring {hist_call} ({subtype}) (calibrated P({hist_call})={top_post:.2f}; "
+                f"principal competitor {principal_comp} at P={cal_post.get(principal_comp or '', 0.0):.2f})"
+                + (f" ({missing[0]})." if missing else ".")
+            )
+
+    history_ev = EvolutionHistoryEvidence(
+        call=hist_call,
+        subtype=subtype,
+        epistemic_state=hist_state,
+        evaluable=hist_evaluable,
+        unresolved_reason=unres_reason,
+        confidence=hist_conf,
         calibrated_posteriors=cal_post,
         plausible_histories=plausible,
         principal_competitor=principal_comp,
+        histories=histories,
+        competitor_refutation=comp_refute,
         missing_discriminators=tuple(missing),
-        narrative=narrative,
+        calibration_source=cal_src,
+        out_of_envelope_high_snr=out_of_env,
+        narrative=hist_narr,
     )
+
+    return EvolutionEvidence(
+        existence=existence_ev,
+        history=history_ev,
+        observation_envelope=obs_env,
+        existence_features=exist_feats,
+        history_features=hist_feats,
+        narrative=f"Existence: {ex_narr} History: {hist_narr}",
+    )
+
+
+def apply_phase1_empirical_gate(
+    call: EvolutionCall,
+    *,
+    min_breadth: int = 4,
+) -> tuple[str, str, EvolutionEvidence | None]:
+    """Apply Phase 1 abstain-only empirical gates while keeping Existence and History consistent.
+
+    On unphased 1240K data, orthogonal-flank `H5b` calls are gated to `ABSTAIN_PHASE_LIMITED_H5B`:
+    Axis 1 (`existence`) stays intact while Axis 2 (`history`) is updated cleanly to
+    `INSUFFICIENT_EVIDENCE` (`phase_limited_h5b`) without discarding the underlying `H5` evidence record.
+    """
+    lab, sub = call.label, call.subtype
+    ev = call.evidence
+    if sub == "H5b":
+        lab, sub = "ABSTAIN", "ABSTAIN_PHASE_LIMITED_H5B"
+        if ev is not None:
+            h_old = ev.history
+            h_new = EvolutionHistoryEvidence(
+                call="UNRESOLVED",
+                subtype=sub,
+                epistemic_state="INSUFFICIENT_EVIDENCE",
+                evaluable=False,
+                unresolved_reason="phase_limited_h5b",
+                confidence=None,
+                calibrated_posteriors={},
+                plausible_histories=(),
+                principal_competitor=h_old.principal_competitor,
+                histories=h_old.histories,
+                competitor_refutation=h_old.competitor_refutation,
+                missing_discriminators=tuple(list(h_old.missing_discriminators) + ["phased diploid cis-flanks required for H5b"]),
+                calibration_source=h_old.calibration_source,
+                out_of_envelope_high_snr=h_old.out_of_envelope_high_snr,
+                narrative="Evolutionary history gated as phase-limited (H5b requires phased diploid cis-flanks on 1240K data).",
+            )
+            ev = EvolutionEvidence(
+                existence=ev.existence,
+                history=h_new,
+                observation_envelope=ev.observation_envelope,
+                existence_features=ev.existence_features,
+                history_features=ev.history_features,
+                narrative=f"Existence: {ev.existence.narrative} History: {h_new.narrative}",
+            )
+        return lab, sub, ev
+
+    if lab in ("H1", "H2", "H3", "H4", "H5") and ev is not None and ev.existence.max_active_breadth < min_breadth:
+        sub = f"{sub}_LOW_BREADTH"
+    return lab, sub, ev
 
 
 def _make_call(

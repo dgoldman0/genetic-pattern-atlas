@@ -156,9 +156,28 @@ On the unseen `evo-bench-v2` `M1_L3` split, `EvolutionTracker` beats `HardBinary
 
 **Updated Phase 2 empirical gate:** Across `L3` ancient sparsity, the patched detector lifts macro F1 by `+0.14` to `+0.25` without inflating empirical `N1b` false histories (`0/64` on both `v1` and `v2`) or weakening `N2a` abstention (`32/32` on `v1`, `31/32` on `v2`, `16/16` on `Mixed_L6` and `Rare_L4`). Aggregate `Mixed L = 4` precision (`76.5%`) still sits below `90%` because `16/64` `H3` and `8/64` `H2a` trials fall back into `H1` when one parent relies on common `short_ld` windows. By contrast, **rare-anchored `L >= 4` (`Rare_L4`) and broad `L >= 6` (`Mixed_L6`) constellations** achieve `80.5–89.1%` overall precision—including `29/30` (`96.7%`) on `H2a` (`Mixed_L6`), `29/30` (`96.7%`) on `H3` (`Rare_L4`), and `31/34` (`91.2%`) on `H4a` (`Rare_L4`)—defining the concrete operating envelope for Phase 2 empirical evaluation on `atlas-catalog` (with `Tier S2`, `H5b`, and `L <= 3` remaining strictly abstain-only on unphased 1240K data).
 
+## Decoupled existence and history confidence calibration
+
+Static lookup over the small-`n` Phase 1 confusion tables (`n = 32` per regime in `Mixed_L6`, `n = 16` for `N2_gap`) conflates two distinct inferences—whether a multi-chromosome pattern exists in one or more periods versus which evolutionary trajectory generated it—and caps smoothed `Mixed_L6` continuity posteriors at `76.18%` regardless of signal strength or active competitor refutation. To resolve both limits without altering the frozen Phase 1 classification tree, `pattern_atlas/models/evolution.py` separates **Axis 1 (Pattern Existence)** from **Axis 2 (Evolutionary History)**, adds discovery-selected held-out refutation probes for Fusion (weakest early balanced bipartition cut) and Branching (most exclusive late tripartition), and fits two bounded, regularized continuous calibrators strictly on the disjoint Phase 1 Calibration half (`split_half = 0`, `n = 960` replicates across `Mixed_L4`, `Rare_L4`, `Mixed_L6`, and `Mixed_L10`, including intact `H1_intact`, static parallel `H1_static_k2`, and single-epoch `H_pulse` controls; `5`-fold CV L2 and temperature scaling).
+
+Evaluating the frozen calibrator strictly out-of-sample on the unseen Evaluation half (`split_half = 1`, `960` simulated replicates plus `64` empirical `N1b` permutations, archived in [evolution_calibration.json](evolution_calibration.json), SHA-256 `b69d6415ef5993553ac2bc2d6206af2975d57dde94d73c102696f159f012a619`, verified byte-identical across `16`-worker `458.7 s` and `12`-worker `562.1 s` runs) yields:
+
+| Out-of-sample metric (`split_half = 1`, `L3`) | Continuous calibrator | Legacy static table |
+|---|---:|---:|
+| Axis 1 Existence balanced Brier / NLL (`n = 960`) | **`0.0164`** / **`0.0661`** | `—` |
+| Axis 1 `N1a` / `N1b` false `STRONG_EVIDENCE` existence | **`0/128`** / **`0/64`** | `—` |
+| Axis 1 single-epoch `H_pulse` strong existence (`k/64`) | **`55/64`** (`51/64` history unresolved) | `—` |
+| Axis 2 History balanced NLL / Brier (`n = 749` evaluable) | **`0.5244`** / **`0.2387`** | `0.9490` / `0.4367` |
+| Axis 2 called ECE (`n = 514` called `H1–H5`) | **`0.0172`** | `0.1061` |
+| Axis 2 `STRONG_EVIDENCE` (`P >= 0.85`) empirical precision | **`413/416` (`99.3%`)** | `87/89` (`97.8%`) |
+| ↳ `H1` `STRONG_EVIDENCE` (`P >= 0.85`) empirical precision | **`98/99` (`99.0%`)** | `0/0` (`—`, max `0.776`) |
+| ↳ `WEAK_EVIDENCE` (`P < 0.85`) empirical precision | `34/98` (`34.7%`; `37/38` false `H1` caught `< 0.85`) | `360/425` (`84.7%`) |
+
+Every reliability bin tracks observed accuracy closely (`[0.00, 0.50)`: mean `0.192` vs. `12/69` [`0.174`]; `[0.50, 0.70)`: `0.576` vs. `7/12` [`0.583`]; `[0.70, 0.85)`: `0.781` vs. `15/17` [`0.882`]; `[0.85, 0.93)`: `0.898` vs. `29/29` [`1.000`]; `[0.93, 1.00)`: `0.985` vs. `384/387` [`0.992`]). On unseen `H1_intact` and `H1_static_k2` replicates, median calibrated `P(H1)` reaches `0.964` and `0.967`, while false `H1` calls from true `H2–H5` sit at median `P(H1) = 0.147` (`1/38` above `0.85`). All continuous SNR features saturate at the Phase 1 upper envelope (`max_dll = 250`, `sum_pos_dll = 600`, `L = 12`) and explicitly raise `out_of_envelope_high_snr = true` whenever real constellations exceed simulated SNR.
+
 ## Verification and reproduction
 
-Two independent runs on the pinned Linux compute environment (Python `3.13.18`, NumPy `2.5.5`, Discovery `0.4.1`/`0.8.5`/`0.2.5`, `OPENBLAS_NUM_THREADS=1`) with `--workers 16` (`851.2 s`, `7,014.2 MiB` peak RSS) and `--workers 12` (`1,046.7 s`, `7,014.8 MiB` peak RSS) produced byte-identical v1 JSON reports (`cmp` exit `0`, `57,013` bytes, SHA-256 `d303a56be1397084d82a5acbf1571a2c4d8bbe8137503a2eed7a5e5eafe0b24c`). The post-v1 `--patch-eval` runs (`--workers 16`, `731.6 s`, `7,018.6 MiB`; `--workers 12`, `900.4 s`, `7,019.7 MiB`) likewise produced byte-identical JSON reports (`cmp` exit `0`, `34,679` bytes, SHA-256 `075f968f851ca288a698b59f53683d9f537ad5e1f212d2e2e5f6512b6551c8f7`).
+Two independent runs on the pinned Linux compute environment (Python `3.13.18`, NumPy `2.5.5`, Discovery `0.4.1`/`0.8.5`/`0.2.5`, `OPENBLAS_NUM_THREADS=1`) with `--workers 16` (`851.2 s`, `7,014.2 MiB` peak RSS) and `--workers 12` (`1,046.7 s`, `7,014.8 MiB` peak RSS) produced byte-identical v1 JSON reports (`cmp` exit `0`, `57,013` bytes, SHA-256 `d303a56be1397084d82a5acbf1571a2c4d8bbe8137503a2eed7a5e5eafe0b24c`). The post-v1 `--patch-eval` runs (`--workers 16`, `731.6 s`, `7,018.6 MiB`; `--workers 12`, `900.4 s`, `7,019.7 MiB`) likewise produced byte-identical JSON reports (`cmp` exit `0`, `34,679` bytes, SHA-256 `075f968f851ca288a698b59f53683d9f537ad5e1f212d2e2e5f6512b6551c8f7`), and the `--calibrate-evidence` runs (`--workers 16`, `458.7 s`, `7,015.0 MiB`; `--workers 12`, `562.1 s`, `7,013.3 MiB`) produced byte-identical canonical JSON calibration reports (`25,265` bytes, SHA-256 `b69d6415ef5993553ac2bc2d6206af2975d57dde94d73c102696f159f012a619`).
 
 ```sh
 set -eu
@@ -189,4 +208,16 @@ nice -n 15 python3 -B -W error -m audits.evolution_benchmark --patch-eval \
   --out work/evolution-patch-repeat.json --workers 12
 cmp work/evolution-patch-primary.json work/evolution-patch-repeat.json
 cmp audits/evolution_benchmark_patch.json work/evolution-patch-primary.json
+
+# Decoupled Existence/History continuous calibration (split_half=0 fit, split_half=1 eval)
+nice -n 15 python3 -B -W error -m audits.evolution_benchmark --calibrate-evidence \
+  --store work/archives/atlas-catalog/store \
+  --panel-dir "$PANEL" --release-dir "$RELEASE" \
+  --out work/evolution-cal-primary.json --workers 16
+nice -n 15 python3 -B -W error -m audits.evolution_benchmark --calibrate-evidence \
+  --store work/archives/atlas-catalog/store \
+  --panel-dir "$PANEL" --release-dir "$RELEASE" \
+  --out work/evolution-cal-repeat.json --workers 12
+cmp work/evolution-cal-primary.json work/evolution-cal-repeat.json
+cmp audits/evolution_calibration.json work/evolution-cal-primary.json
 ```

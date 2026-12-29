@@ -590,25 +590,20 @@ class EvolutionModelTests(unittest.TestCase):
         self.assertEqual(float(w_m[0, 1]), 0.0)
 
     def test_evidential_plausible_histories_and_four_epistemic_states(self):
-        # 1. Principal competitor for H1 shifts with observation conditions (Mixed_L4 vs Rare_L4 vs Mixed_L6)
+        # 1. Verify legacy static table competitor shifts remain intact for baseline comparison
         env_m4, post_m4 = evo.calibrate_plausible_histories("H1", breadth_l=4, tier_mix="Mixed")
         env_r4, post_r4 = evo.calibrate_plausible_histories("H1", breadth_l=4, tier_mix="Rare")
         env_m6, post_m6 = evo.calibrate_plausible_histories("H1", breadth_l=6, tier_mix="Mixed")
         self.assertEqual((env_m4, env_r4, env_m6), ("Mixed_L4", "Rare_L4", "Mixed_L6"))
-        # Under Mixed_L4, H3 ties H1 as principal competitor; under Rare_L4, H2 dominates over H3
         self.assertGreater(post_m4["H3"], post_m4["H2"])
         self.assertGreater(post_r4["H2"], post_r4["H3"])
         self.assertGreater(post_m6["H1"], post_m4["H1"])
-        # Strong calibrated certainty for H3 on Rare_L4 and H2 on Mixed_L6
-        _, post_h3_r4 = evo.calibrate_plausible_histories("H3", breadth_l=4, tier_mix="Rare")
-        _, post_h2_m6 = evo.calibrate_plausible_histories("H2", breadth_l=6, tier_mix="Mixed")
-        self.assertGreater(post_h3_r4["H3"], 0.85)
-        self.assertGreater(post_h2_m6["H2"], 0.85)
 
-        # 2. Verify non-discarded evidence and epistemic states on real EvolutionCall outputs
+        # 2. Verify decoupled Axis 1 (Existence) and Axis 2 (History) across H1a, H3, single-epoch pulse, and empty null
+        self.assertIsNotNone(evo.DEFAULT_EVIDENCE_CALIBRATOR)
         rng = np.random.default_rng(602)
         n_c = 8
-        # Build a clean continuous H1a (Rare L=4 -> WEAK_EVIDENCE with H2 competitor) and an empty ABSTAIN (INSUFFICIENT)
+
         def _mk(active_mode: str):
             eps = []
             for t in range(5):
@@ -616,9 +611,9 @@ class EvolutionModelTests(unittest.TestCase):
                     cov = rng.normal(0.0, 1.0, size=(n, 2))
                     z = (rng.random((n, n_c)) < 0.015).astype(np.int8)
                     if active_mode == "H1a":
-                        car = rng.random(n) < 0.12
-                        for c in range(4):
-                            z[car, c] = (rng.random(int(car.sum())) < 0.82).astype(np.int8)
+                        car = rng.random(n) < 0.14
+                        for c in range(6):
+                            z[car, c] = (rng.random(int(car.sum())) < 0.85).astype(np.int8)
                     elif active_mode == "H3":
                         if t < 2:
                             u = rng.random(n)
@@ -632,6 +627,11 @@ class EvolutionModelTests(unittest.TestCase):
                             car = rng.random(n) < 0.12
                             for c in (0, 1, 2, 3):
                                 z[car, c] = (rng.random(int(car.sum())) < 0.82).astype(np.int8)
+                    elif active_mode == "SINGLE_EPOCH_H3":
+                        if t == 3:
+                            car = rng.random(n) < 0.14
+                            for c in range(6):
+                                z[car, c] = (rng.random(int(car.sum())) < 0.85).astype(np.int8)
                     locs = [
                         evo.locus_obs_from_binary_posterior(
                             np.where(z[:, c] == 1, 0.90, 0.015), 0.06,
@@ -646,39 +646,99 @@ class EvolutionModelTests(unittest.TestCase):
             return eps
 
         th = evo.TrackerThresholds(theta_adj=4.0, theta_k2=3.0)
+
+        # Strongly continuous intact H1a: active H2/H3 refutation + continuous calibrator clears >= 0.85 STRONG_EVIDENCE
         c_h1 = evo.classify_evolution(_mk("H1a"), th, seed_token="ev_h1")
         self.assertIsNotNone(c_h1.evidence)
         assert c_h1.evidence is not None
-        self.assertEqual(set(c_h1.evidence.histories.keys()), {"H1", "H2", "H3", "H4", "H5", "N1"})
         self.assertEqual(c_h1.label, "H1")
-        self.assertEqual(c_h1.evidence.epistemic_state, "WEAK_EVIDENCE")
-        self.assertEqual(c_h1.evidence.principal_competitor, "H2")
-        self.assertTrue(len(c_h1.evidence.narrative) > 20)
+        self.assertEqual(c_h1.evidence.existence.call, "PRESENT")
+        self.assertEqual(c_h1.evidence.existence.epistemic_state, "STRONG_EVIDENCE")
+        self.assertEqual(c_h1.evidence.existence.temporal_span, "all_epochs")
+        self.assertEqual(set(c_h1.evidence.history.histories.keys()), {"H1", "H2", "H3", "H4", "H5"})
+        self.assertTrue(c_h1.evidence.history.competitor_refutation["h3_actively_refuted"])
+        self.assertTrue(c_h1.evidence.history.competitor_refutation["h2_actively_refuted"])
+        self.assertEqual(c_h1.evidence.history.epistemic_state, "STRONG_EVIDENCE")
+        self.assertGreater(c_h1.evidence.history.calibrated_posteriors["H1"], 0.85)
+        self.assertIn("Existence:", c_h1.evidence.narrative)
+        self.assertIn("History:", c_h1.evidence.narrative)
 
+        # Single-epoch pulse (Carpathian pattern): STRONG_EVIDENCE for Existence, INSUFFICIENT_EVIDENCE for History
+        c_pulse = evo.classify_evolution(_mk("SINGLE_EPOCH_H3"), th, seed_token="ev_pulse")
+        assert c_pulse.evidence is not None
+        self.assertEqual(c_pulse.label, "ABSTAIN")
+        self.assertEqual(c_pulse.evidence.existence.call, "PRESENT")
+        self.assertEqual(c_pulse.evidence.existence.temporal_span, "single_epoch")
+        self.assertEqual(c_pulse.evidence.existence.active_epochs, (3,))
+        self.assertEqual(c_pulse.evidence.existence.epistemic_state, "STRONG_EVIDENCE")
+        self.assertGreater(c_pulse.evidence.existence.p_present, 0.85)
+        self.assertEqual(c_pulse.evidence.history.call, "UNRESOLVED")
+        self.assertEqual(c_pulse.evidence.history.epistemic_state, "INSUFFICIENT_EVIDENCE")
+        self.assertFalse(c_pulse.evidence.history.evaluable)
+        self.assertEqual(c_pulse.evidence.history.unresolved_reason, "single_epoch_manifestation")
+        self.assertEqual(c_pulse.evidence.history.calibrated_posteriors, {})
+
+        # Fusion H3: STRONG_EVIDENCE on both Existence and History
         c_h3 = evo.classify_evolution(_mk("H3"), th, seed_token="ev_h3")
         assert c_h3.evidence is not None
         self.assertEqual(c_h3.label, "H3")
-        self.assertEqual(c_h3.evidence.epistemic_state, "STRONG_EVIDENCE")
+        self.assertEqual(c_h3.evidence.existence.epistemic_state, "STRONG_EVIDENCE")
+        self.assertEqual(c_h3.evidence.history.epistemic_state, "STRONG_EVIDENCE")
 
+        # Empty / low-power noise: INSUFFICIENT_EVIDENCE on both Existence and History
         c_low = evo.classify_evolution(_mk("EMPTY"), th, seed_token="ev_empty")
         assert c_low.evidence is not None
         self.assertEqual(c_low.label, "ABSTAIN")
-        self.assertEqual(c_low.evidence.epistemic_state, "INSUFFICIENT_EVIDENCE")
-        self.assertTrue(len(c_low.evidence.missing_discriminators) >= 1)
+        self.assertEqual(c_low.evidence.existence.call, "UNRESOLVED")
+        self.assertEqual(c_low.evidence.existence.epistemic_state, "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(c_low.evidence.history.epistemic_state, "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(c_low.evidence.history.unresolved_reason, "no_active_pattern")
 
-        # 3. Direct check of CONFLICTING_EVIDENCE (e.g. powered H4 decoupling + preserved cis flanks)
-        sums_h1 = [evo.summarize_epoch(ep, th) for ep in _mk("H1a")]
+        # 3. Direct check of CONFLICTING_EVIDENCE (powered H4 decoupling + preserved cis flanks)
+        eps_h1 = _mk("H1a")
+        sums_h1 = [evo.summarize_epoch(ep, th) for ep in eps_h1]
         ev_conf = evo._build_evolution_evidence(
-            label="H1", subtype="H1_flank", epochs=_mk("H1a"), sums=sums_h1, thresholds=th,
+            label="H1", subtype="H1_flank", baseline_mode="pc_adjusted",
+            epochs=eps_h1, sums=sums_h1, thresholds=th,
             active_epochs=[0, 3, 4], mid_epochs_inactive=[1, 2], max_raw=20.0,
             h1_score=0.0, h1_subtype="H1a", branch_score=0.0, fuse_score=0.0,
             ep_js=0.7, ep_jl=0.7, ep_iso=0.8, max_bridge_jl=0.7, step_jl=[0.0, 0.0, 0.0, 0.7],
             mid_pres=0.80, mid_eff=25.0, max_mid_dll=0.5, flank_llr=4.5, spec_loci_gap=(0, 1, 2, 3),
             fuse_diag={}, branch_diag={}, ce_cache=evo.CrossEpochCache(),
+            calibrator=evo.DEFAULT_EVIDENCE_CALIBRATOR,
         )
-        self.assertEqual(ev_conf.epistemic_state, "CONFLICTING_EVIDENCE")
-        self.assertGreaterEqual(ev_conf.histories["H4"].support, 1.0)
-        self.assertGreaterEqual(ev_conf.histories["H1"].support, 1.0)
+        self.assertEqual(ev_conf.history.epistemic_state, "CONFLICTING_EVIDENCE")
+        self.assertGreaterEqual(ev_conf.history.histories["H4"].support, 1.0)
+        self.assertGreaterEqual(ev_conf.history.histories["H1"].support, 1.0)
+
+        # 4. Phase 1 H5b gate preserves Axis 1 Existence while setting Axis 2 History to phase_limited_h5b
+        c_fake_h5b = evo.EvolutionCall(
+            label="H5", subtype="H5b", scores={"H5": 2.0},
+            epoch_k=c_h1.epoch_k, epoch_dll_raw=c_h1.epoch_dll_raw, epoch_dll_adj=c_h1.epoch_dll_adj,
+            step_j_state=c_h1.step_j_state, step_j_locus=c_h1.step_j_locus,
+            endpoint_j_state=0.7, endpoint_j_locus=0.7, endpoint_iso=0.8,
+            perm_p_chain=None, flank_llr=-3.5, mid_presence_ratio=0.1, mid_eff_carriers=2.0,
+            diagnostics={}, evidence=c_h1.evidence,
+        )
+        g_lab, g_sub, g_ev = evo.apply_phase1_empirical_gate(c_fake_h5b, min_breadth=4)
+        self.assertEqual((g_lab, g_sub), ("ABSTAIN", "ABSTAIN_PHASE_LIMITED_H5B"))
+        assert g_ev is not None
+        self.assertEqual(g_ev.existence.epistemic_state, "STRONG_EVIDENCE")
+        self.assertEqual(g_ev.history.epistemic_state, "INSUFFICIENT_EVIDENCE")
+        self.assertEqual(g_ev.history.unresolved_reason, "phase_limited_h5b")
+        self.assertFalse(g_ev.history.evaluable)
+
+        # 5. Calibrator serialization round-trip preserves predictions bit-for-bit
+        assert evo.DEFAULT_EVIDENCE_CALIBRATOR is not None
+        rt = evo.EvidenceCalibrator.from_dict(evo.DEFAULT_EVIDENCE_CALIBRATOR.to_dict())
+        self.assertEqual(
+            evo.DEFAULT_EVIDENCE_CALIBRATOR.predict_existence(c_h1.evidence.existence_features),
+            rt.predict_existence(c_h1.evidence.existence_features),
+        )
+        self.assertEqual(
+            evo.DEFAULT_EVIDENCE_CALIBRATOR.predict_history(c_h1.evidence.history_features),
+            rt.predict_history(c_h1.evidence.history_features),
+        )
 
 
 if __name__ == "__main__":

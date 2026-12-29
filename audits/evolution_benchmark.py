@@ -54,6 +54,8 @@ from pattern_atlas.models.evolution import (
     TierS2Observation,
     TrackerThresholds,
     classify_evolution,
+    evaluate_evidence_calibrator,
+    fit_evidence_calibrator,
     locus_obs_from_binary_posterior,
     locus_obs_from_two_copy,
     prepare_cross_epoch_cache,
@@ -705,6 +707,27 @@ def _simulate_s1_replicate(
                 act_logical = [x % n_cand for x in act_logical]
                 car = rng.random(n) < rho
                 groups.append((car, {slot_of[x]: 1 for x in act_logical}, "early_decay"))
+            elif subtype == "H1_intact":
+                # Zero-turnover continuous composite keeping all L chromosomes intact H0..H4
+                car = rng.random(n) < rho
+                groups.append((car, {slot_of[k % n_cand]: 1 for k in range(breadth_l)}, "early_decay"))
+            elif subtype == "H1_static_k2":
+                # Two parallel continuous lineages coexisting across all 5 epochs H0..H4 (no divergence)
+                n_shared = max(1, breadth_l // 2)
+                n_priv = max(1, breadth_l - n_shared)
+                u = rng.random(n)
+                r_b = 0.85 * rho
+                c1_m = u < r_b
+                c2_m = (u >= r_b) & (u < 2.0 * r_b)
+                b1_l = list(range(n_shared)) + [breadth_l + k for k in range(n_priv)]
+                b2_l = list(range(n_shared)) + [breadth_l + n_priv + k for k in range(n_priv)]
+                groups.append((c1_m, {slot_of[k % n_cand]: 1 for k in b1_l}, "early_decay"))
+                groups.append((c2_m, {slot_of[k % n_cand]: 1 for k in b2_l}, "early_decay"))
+            elif subtype == "H_pulse":
+                # Single-epoch manifestation confined strictly to H3 (origin and fate absent)
+                if t == 3:
+                    car = rng.random(n) < (1.15 * rho)
+                    groups.append((car, {slot_of[k % n_cand]: 1 for k in range(breadth_l)}, "early_decay"))
             elif subtype == "H1b_loc":
                 # Unanchored Ship-of-Theseus sliding window across chromosomes (0% endpoint overlap at H4!)
                 start_l = t * step_shift
@@ -1171,6 +1194,23 @@ def _run_task(task: dict[str, Any]) -> dict[str, Any]:
                 "mid_presence_ratio": call.mid_presence_ratio,
                 "mid_eff_carriers": call.mid_eff_carriers,
             }
+            if task.get("record_evidence_features") and call.evidence is not None:
+                ev = call.evidence
+                entry["evidence_record"] = {
+                    "cell": task["cell"],
+                    "regime": task["regime"],
+                    "subtype": task["subtype"],
+                    "call_label": call.label,
+                    "call_subtype": call.subtype,
+                    "breadth_l": ev.existence.max_active_breadth,
+                    "tier_mix": ev.observation_envelope["tier_mix"],
+                    "history_evaluable": ev.history.evaluable,
+                    "unresolved_reason": ev.history.unresolved_reason,
+                    "existence_features": ev.existence_features,
+                    "history_features": ev.history_features,
+                    "h3_actively_refuted": ev.history.competitor_refutation["h3_actively_refuted"],
+                    "h2_actively_refuted": ev.history.competitor_refutation["h2_actively_refuted"],
+                }
             if run_baselines and lad == "L3":
                 c_bin = classify_evolution(eps, th, hard_binary=True, seed_token=f"{task['seed_token']}|bin")
                 c_anc = classify_evolution(
@@ -1236,22 +1276,39 @@ def _run_task(task: dict[str, Any]) -> dict[str, Any]:
             seed_token=task["seed_token"],
         )
         call = classify_evolution(eps, th, seed_token=f"{task['seed_token']}|L3")
-        c_raw = classify_evolution(eps, th, use_covariates=False, seed_token=f"{task['seed_token']}|raw")
+        entry_n1b: dict[str, Any] = {
+            "label": call.label,
+            "subtype": call.subtype,
+            "epoch_dll_raw": list(call.epoch_dll_raw),
+            "epoch_dll_adj": list(call.epoch_dll_adj),
+        }
+        if task.get("record_evidence_features") and call.evidence is not None:
+            ev = call.evidence
+            entry_n1b["evidence_record"] = {
+                "cell": task["cell"],
+                "regime": "N1",
+                "subtype": "N1b",
+                "call_label": call.label,
+                "call_subtype": call.subtype,
+                "breadth_l": ev.existence.max_active_breadth,
+                "tier_mix": ev.observation_envelope["tier_mix"],
+                "history_evaluable": ev.history.evaluable,
+                "unresolved_reason": ev.history.unresolved_reason,
+                "existence_features": ev.existence_features,
+                "history_features": ev.history_features,
+                "h3_actively_refuted": ev.history.competitor_refutation["h3_actively_refuted"],
+                "h2_actively_refuted": ev.history.competitor_refutation["h2_actively_refuted"],
+            }
+        else:
+            c_raw = classify_evolution(eps, th, use_covariates=False, seed_token=f"{task['seed_token']}|raw")
+            entry_n1b["baselines"] = {"Unadjusted_Raw": {"label": c_raw.label, "subtype": c_raw.subtype}}
         return {
             "grid": task["grid"],
             "cell": task["cell"],
             "regime": "N1",
             "subtype": "N1b",
             "rep": task["rep"],
-            "results": {
-                "L3": {
-                    "label": call.label,
-                    "subtype": call.subtype,
-                    "epoch_dll_raw": list(call.epoch_dll_raw),
-                    "epoch_dll_adj": list(call.epoch_dll_adj),
-                    "baselines": {"Unadjusted_Raw": {"label": c_raw.label, "subtype": c_raw.subtype}},
-                }
-            },
+            "results": {"L3": entry_n1b},
         }
 
     raise ValueError(f"Unknown task kind {kind!r}")
@@ -1943,12 +2000,217 @@ def _load_state(args: argparse.Namespace) -> BenchmarkState:
     )
 
 
+def _build_evidence_cal_tasks(
+    split_half: int,
+    n_per_regime: int,
+    thresholds: TrackerThresholds,
+    *,
+    seed_prefix: str,
+    strata: tuple[tuple[str, str, int, int], ...],
+) -> list[dict[str, Any]]:
+    """Build multi-stratum L3 tasks for Phase 1 Existence + History calibrator fitting/validation."""
+    th_dict = asdict(thresholds)
+    h1_subs = ("H1_intact", "H1_static_k2", "H1a", "H1b_loc", "H1b_all")
+    reg_specs: list[tuple[str, tuple[str, ...], int]] = [
+        ("H1", h1_subs, n_per_regime),
+        ("H2", ("H2a",), n_per_regime),
+        ("H3", ("H3a", "H3b"), n_per_regime),
+        ("H4", ("H4a",), n_per_regime),
+        ("H5", ("H5a", "H5b"), n_per_regime),
+        ("N1", ("N1a",), n_per_regime),
+        ("N2", ("N2a", "N2b"), n_per_regime),
+        ("H_pulse", ("H_pulse",), max(4, n_per_regime // 2)),
+    ]
+    tasks: list[dict[str, Any]] = []
+    for cell_name, freq_tier, breadth_l, n_cand in strata:
+        for reg, subs, n_rep in reg_specs:
+            for rep in range(n_rep):
+                sub = subs[rep % len(subs)]
+                tasks.append({
+                    "kind": "S1",
+                    "grid": "EVCAL",
+                    "cell": cell_name,
+                    "split_half": split_half,
+                    "regime": reg,
+                    "subtype": sub,
+                    "freq_tier": freq_tier,
+                    "breadth_l": breadth_l,
+                    "n_cand": n_cand,
+                    "ladders": ["L3"],
+                    "thresholds": th_dict,
+                    "run_baselines": False,
+                    "record_evidence_features": True,
+                    "rep": rep,
+                    "seed_token": f"{seed_prefix}|EVCAL|{cell_name}|{reg}|{sub}|h{split_half}|{rep}",
+                })
+    return tasks
+
+
 def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     global _STATE
     t_start = time.time()
     _STATE = _load_state(args)
     st = _STATE
     t_loaded = time.time()
+
+    if args.calibrate_evidence:
+        frozen_th = TrackerThresholds(
+            theta_adj=4.0,
+            theta_raw=5.0,
+            theta_k2=3.0,
+            theta_decouple=2.8,
+            theta_pair_within=1.8,
+            theta_pair_early_max=1.2,
+            theta_pair_late_min=2.6,
+            theta_pair_jump=2.2,
+            theta_br_anc=1.8,
+            theta_br_attach=2.0,
+            theta_br_excl=1.8,
+            theta_br_jump=1.6,
+            min_pair_w=80.0,
+            min_excl_w=20.0,
+        )
+        all_strata = (
+            ("Mixed_L4", "Mixed", 4, 12),
+            ("Rare_L4", "Rare", 4, 12),
+            ("Mixed_L6", "Mixed", 6, 16),
+            ("Mixed_L10", "Mixed", 10, 20),
+        )
+        if args.pilot:
+            t_p0 = time.time()
+            pilot_strata = (("Mixed_L6", "Mixed", 6, 16), ("Mixed_L10", "Mixed", 10, 20))
+            p_tasks = _build_evidence_cal_tasks(
+                split_half=0, n_per_regime=4, thresholds=frozen_th,
+                seed_prefix="evo-evcal-pilot", strata=pilot_strata,
+            )
+            p_rows = _parallel(_run_task, p_tasks, args.workers)
+            dt_p = time.time() - t_p0
+            rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+            recs = [r["results"]["L3"]["evidence_record"] for r in p_rows]
+            out = {
+                "mode": "calibrate_evidence_pilot",
+                "workers": args.workers,
+                "load_sec": round(t_loaded - t_start, 2),
+                "pilot_tasks": len(p_tasks),
+                "pilot_sec": round(dt_p, 2),
+                "sec_per_task_effective": round(dt_p / max(len(p_tasks), 1), 4),
+                "peak_rss_mib": round(rss_mb, 1),
+                "h1_intact_h3_refuted": sum(1 for x in recs if x["subtype"] == "H1_intact" and x["h3_actively_refuted"]),
+                "h1_intact_h2_refuted": sum(1 for x in recs if x["subtype"] == "H1_intact" and x["h2_actively_refuted"]),
+                "h1_intact_total": sum(1 for x in recs if x["subtype"] == "H1_intact"),
+                "h_pulse_unresolved": sum(1 for x in recs if x["regime"] == "H_pulse" and not x["history_evaluable"]),
+                "h_pulse_total": sum(1 for x in recs if x["regime"] == "H_pulse"),
+            }
+            print(json.dumps(out, indent=2), flush=True)
+            _STATE = None
+            return out
+
+        n_rep_ev = args.n_evcal
+        print(f"[{time.time()-t_start:.1f}s] Generating Phase 1 calibration train split (split_half=0, n={n_rep_ev}/regime x 4 strata)...", flush=True)
+        train_tasks = _build_evidence_cal_tasks(
+            split_half=0, n_per_regime=n_rep_ev, thresholds=frozen_th,
+            seed_prefix="evo-evcal-train", strata=all_strata,
+        )
+        train_rows = _parallel(_run_task, train_tasks, args.workers)
+        train_recs = [r["results"]["L3"]["evidence_record"] for r in train_rows]
+
+        print(f"[{time.time()-t_start:.1f}s] Fitting continuous Existence + History calibrators strictly on split_half=0 ({len(train_recs)} reps)...", flush=True)
+        cal, fit_diag = fit_evidence_calibrator(train_recs, seed_token="evo-evcal-fit")
+
+        print(f"[{time.time()-t_start:.1f}s] Evaluating strictly out-of-sample on unseen split_half=1 (n={n_rep_ev}/regime x 4 strata + 64 N1b)...", flush=True)
+        eval_tasks = _build_evidence_cal_tasks(
+            split_half=1, n_per_regime=n_rep_ev, thresholds=frozen_th,
+            seed_prefix="evo-evcal-eval", strata=all_strata,
+        )
+        n1b_tasks = [
+            {
+                "kind": "N1b", "grid": "EVCAL", "cell": f"N1b_C{12 if rep < 32 else 16}",
+                "split_half": 1, "rep": rep, "n_cand": 12 if rep < 32 else 16,
+                "ladders": ["L3"], "thresholds": asdict(frozen_th),
+                "record_evidence_features": True,
+                "seed_token": f"evo-evcal-eval|N1b|h1|{rep}",
+            }
+            for rep in range(64)
+        ]
+        eval_rows = _parallel(_run_task, eval_tasks + n1b_tasks, args.workers)
+        eval_sim_recs = [r["results"]["L3"]["evidence_record"] for r in eval_rows if r["subtype"] != "N1b"]
+        eval_n1b_recs = [r["results"]["L3"]["evidence_record"] for r in eval_rows if r["subtype"] == "N1b"]
+
+        eval_overall = evaluate_evidence_calibrator(cal, eval_sim_recs)
+        eval_by_cell = {
+            cell: evaluate_evidence_calibrator(cal, [x for x in eval_sim_recs if x["cell"] == cell])
+            for cell, _, _, _ in all_strata
+        }
+        # Subtype-specific H1 continuity calibration check on unseen split_half=1
+        h1_sub_audit: dict[str, Any] = {}
+        for sub_name in ("H1_intact", "H1_static_k2", "H1a", "H1b_loc", "H1b_all"):
+            sub_recs = [x for x in eval_sim_recs if x["subtype"] == sub_name and x["call_label"] == "H1" and x["history_evaluable"]]
+            ps = [cal.predict_history(x["history_features"])["H1"] for x in sub_recs]
+            h1_sub_audit[sub_name] = {
+                "n_called_h1": len(sub_recs),
+                "n_strong_ge85": sum(p >= 0.85 for p in ps),
+                "median_p_h1": round(float(np.median(ps)), 4) if ps else None,
+                "max_p_h1": round(float(max(ps)), 4) if ps else None,
+                "min_p_h1": round(float(min(ps)), 4) if ps else None,
+                "h3_refuted_count": sum(1 for x in sub_recs if x["h3_actively_refuted"]),
+                "h2_refuted_count": sum(1 for x in sub_recs if x["h2_actively_refuted"]),
+            }
+        # False H1 calls (true H2/H3 miscalled as H1) check on unseen split_half=1
+        false_h1_recs = [
+            x for x in eval_sim_recs
+            if x["regime"] in ("H2", "H3", "H4", "H5") and x["call_label"] == "H1" and x["history_evaluable"]
+        ]
+        false_h1_ps = [cal.predict_history(x["history_features"])["H1"] for x in false_h1_recs]
+        h1_sub_audit["false_H1_from_H2_H5"] = {
+            "n_called_h1": len(false_h1_recs),
+            "n_strong_ge85": sum(p >= 0.85 for p in false_h1_ps),
+            "median_p_h1": round(float(np.median(false_h1_ps)), 4) if false_h1_ps else None,
+            "max_p_h1": round(float(max(false_h1_ps)), 4) if false_h1_ps else None,
+        }
+
+        # N1b empirical permutation null check
+        n1b_p_ex = [cal.predict_existence(x["existence_features"]) for x in eval_n1b_recs]
+        n1b_strong_ex = sum(
+            1 for x, p in zip(eval_n1b_recs, n1b_p_ex, strict=True)
+            if x["existence_features"]["n_active_frac"] > 0.0 and p >= 0.85
+        )
+        n1b_called_h = sum(1 for x in eval_n1b_recs if x["call_label"] in ("H1", "H2", "H3", "H4", "H5"))
+        rss_mb = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+        payload = {
+            "mode": "calibrate_evidence",
+            "environment": {
+                "python": sys.version.split()[0],
+                "numpy": np.__version__,
+                "pattern_atlas": __version__,
+                "toolkit": toolkit_versions(),
+            },
+            "pins": {
+                "store_manifest": STORE_MANIFEST_PIN,
+                "collection": COLLECTION,
+                "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
+                "markers_snp": GRID,
+                "panel_tsv": PINS["catalog"]["panel.tsv"],
+                "panel_npz": PINS["catalog"]["panel.npz"],
+            },
+            "frozen_thresholds": asdict(frozen_th),
+            "strata": [list(s) for s in all_strata],
+            "n_per_regime": n_rep_ev,
+            "fit_diagnostics": fit_diag,
+            "calibrator": cal.to_dict(),
+            "out_of_sample_eval_overall": eval_overall,
+            "out_of_sample_eval_by_cell": eval_by_cell,
+            "out_of_sample_h1_subtype_audit": h1_sub_audit,
+            "out_of_sample_n1b_empirical_null": {
+                "n_replicates": len(eval_n1b_recs),
+                "false_history_calls": n1b_called_h,
+                "false_strong_existence": n1b_strong_ex,
+                "max_p_present": round(float(max(n1b_p_ex)), 4) if n1b_p_ex else 0.0,
+                "median_p_present": round(float(np.median(n1b_p_ex)), 4) if n1b_p_ex else 0.0,
+            },
+        }
+        _STATE = None
+        print(f"[{time.time()-t_start:.1f}s] Evidence calibration complete (peak RSS {rss_mb:.1f} MiB).", flush=True)
+        return payload
 
     if args.pilot:
         # < 30 s pilot: 4 replicates per regime on L3 (Grid M1) to measure exact scaling & RAM
@@ -2280,6 +2542,8 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--workers", type=int, default=4, help="Worker processes (1..16)")
     ap.add_argument("--pilot", action="store_true", help="Run <30s timing/RAM pilot (4 reps/regime on L3)")
     ap.add_argument("--patch-eval", action="store_true", help="Run paired v1 M1 + fresh unseen v2 evaluation of H2a/H3 patch")
+    ap.add_argument("--calibrate-evidence", action="store_true", help="Fit and validate continuous Existence/History calibrators strictly on Phase 1 splits")
+    ap.add_argument("--n-evcal", type=int, default=32, help="Replicates per regime per stratum for --calibrate-evidence")
     ap.add_argument("--n-cal", type=int, default=32, help="Calibration replicates per regime")
     ap.add_argument("--n-eval-m1", type=int, default=64, help="Evaluation replicates per regime for Grids M1 and M3")
     ap.add_argument("--n-eval-m2", type=int, default=32, help="Evaluation replicates per regime for Grids M2 and M4")
