@@ -38,18 +38,14 @@ import numpy as np
 from pattern_atlas import AtlasStore, __version__, canonical_json
 from pattern_atlas.adapters.discovery import (
     file_sha256,
-    load_packed_panel,
-    physical_regions,
-    read_intervals,
+    in_masked_region,
     toolkit_versions,
     unpack_dosage,
 )
-from pattern_atlas.builders.partition import build_catalog_partition
-from pattern_atlas.builders.populate import CHROMS, COLLECTION, GRID, PINS, check_partition, representative_rows
+from pattern_atlas.builders.inputs import CHROMS
 from pattern_atlas.models.baselines import build_pc_strata, fit_loco_pca_suite, permute_within_strata, project_pca_ridge
 from pattern_atlas.models.evolution import (
     EpochData,
-    EvolutionCall,
     LocusObservation,
     TierS2Observation,
     TrackerThresholds,
@@ -66,7 +62,6 @@ from pattern_atlas.models.recognition import (
     TwoCopyModel,
     chain_target_posterior,
     error_adjusted,
-    extract_rare_clusters,
     fit_chain_model,
     fit_rare_cluster,
     fit_short_ld_two_copy,
@@ -75,25 +70,10 @@ from pattern_atlas.models.recognition import (
     two_copy_posterior,
 )
 from pattern_atlas.models.short_ld import ERROR_RATE, single_draws
-
-STORE_MANIFEST_PIN = "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
-TOOLKIT_PIN = {"adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5"}
-
-# 5 additive chronological horizons coarsened from the 8 BIOGRAPHIES_DESIGN eras
-HORIZONS: tuple[tuple[str, float, float], ...] = (
-    ("H0_Paleo_Neo", -1e9, -3000.0),
-    ("H1_Bronze", -3000.0, -1000.0),
-    ("H2_Iron", -1000.0, 0.0),
-    ("H3_Roman_EarlyMed", 0.0, 1000.0),
-    ("H4_HighMed_PostMed", 1000.0, 2100.0),
-)
-N_HORIZONS = 5
-
-# Masked structural/MHC exclusions matching audits/PATTERN_QUESTIONS.md
-MASKED_BP: dict[int, tuple[int, int]] = {
-    6: (25_000_000, 35_000_000),
-    8: (7_000_000, 13_000_000),
-}
+from pattern_atlas.research.chronology import HORIZONS, N_HORIZONS, horizon_index
+from pattern_atlas.research.evolution import FROZEN_THRESHOLDS
+from pattern_atlas.research.inputs import catalog_pins, load_catalog
+from pattern_atlas.research.patterns import index_patterns
 
 TOP_LABELS = ("H1", "H2", "H3", "H4", "H5", "N1", "ABSTAIN")
 REGIMES_M1 = ("H1", "H2", "H3", "H4", "H5", "N1", "N2")
@@ -116,24 +96,6 @@ def _seed(token: str) -> int:
 def _hash_half(token: str) -> int:
     """Deterministic 50/50 split: 0 = Calibration half, 1 = Evaluation half."""
     return int(sha256(token.encode("utf-8")).digest()[0] & 1)
-
-
-def _horizon_index(ce: float) -> int:
-    for i, (_, lo, hi) in enumerate(HORIZONS):
-        if lo <= ce < hi:
-            return i
-    return N_HORIZONS - 1
-
-
-def _classify_assay(raw: str) -> int:
-    s = raw.lower()
-    if "twist" in s:
-        return 2
-    if "1240k" in s:
-        return 0
-    if "shotgun" in s:
-        return 1
-    return 3
 
 
 @dataclass
@@ -181,13 +143,6 @@ class BenchmarkState:
 _STATE: BenchmarkState | None = None
 
 
-def _is_masked_region(chrom: int, bp_lo: int, bp_hi: int) -> bool:
-    span = MASKED_BP.get(chrom)
-    if span is None:
-        return False
-    return not (bp_hi < span[0] or bp_lo > span[1])
-
-
 def _load_chrom_loci(
     chrom: int,
     store: AtlasStore,
@@ -210,7 +165,7 @@ def _load_chrom_loci(
         if len(cols) < 8 or w["seq"].shape[0] < 2:
             continue
         bp_lo, bp_hi = int(positions[int(cols[0])]), int(positions[int(cols[-1])])
-        if _is_masked_region(chrom, bp_lo, bp_hi):
+        if in_masked_region(chrom, bp_lo, bp_hi):
             continue
         sld_eligible.append((wi, w))
 
@@ -277,7 +232,7 @@ def _load_chrom_loci(
     # 2. Fit eligible rare_pair clusters (outside masked regions, preferring m >= 2 with non-trivial pi)
     rare_by_half: dict[int, list[Any]] = {0: [], 1: []}
     for cl in clusters_c:
-        if _is_masked_region(chrom, int(cl.bps[0]), int(cl.bps[-1])):
+        if in_masked_region(chrom, int(cl.bps[0]), int(cl.bps[-1])):
             continue
         h = _hash_half(f"locus-half-v1|rare|{chrom}|{cl.cluster_id}")
         rare_by_half[h].append(cl)
@@ -313,7 +268,7 @@ def _load_chrom_loci(
         w0, w_last = sld_c[wis[0]], sld_c[wis[-1]]
         bp_lo = int(positions[int(w0["cols"][0])])
         bp_hi = int(positions[int(w_last["cols"][-1])])
-        if _is_masked_region(chrom, bp_lo, bp_hi):
+        if in_masked_region(chrom, bp_lo, bp_hi):
             continue
         h = _hash_half(f"locus-half-v1|lc|{chrom}|{lc['vid']}")
         lc_by_half[h].append(lc)
@@ -1831,69 +1786,18 @@ def _load_one_chrom_worker(chrom: int) -> dict[str, Any]:
 def _load_state(args: argparse.Namespace) -> BenchmarkState:
     global _LOAD_CTX
     t0 = time.time()
-    versions = toolkit_versions()
-    if versions != TOOLKIT_PIN:
-        raise ValueError(f"Expected pinned Discovery toolkit {TOOLKIT_PIN}, got {versions}")
-    if file_sha256(args.store / "manifest.json") != STORE_MANIFEST_PIN:
-        raise ValueError("Store manifest digest mismatch")
-    for fname in ("merge_manifest.tsv", "panel.tsv", "panel.npz"):
-        if file_sha256(args.panel_dir / fname) != PINS["catalog"][fname]:
-            raise ValueError(f"Panel input mismatch: {fname}")
-    if file_sha256(args.panel_dir / "markers.snp") != GRID:
-        raise ValueError("markers.snp digest mismatch")
-
-    print("[0.0s] Loading atlas-catalog, release dates, and pinned partition...", flush=True)
-    store = AtlasStore.load(args.store, load_profiles=True, load_incidences=False)
-    plan, _ = build_catalog_partition(
-        release_dir=args.release_dir,
-        roster_path=args.panel_dir / "panel.tsv",
-        markers_path=args.panel_dir / "markers.snp",
-        chroms=CHROMS,
-        expected_collection=COLLECTION,
-        review_policy="catalog_with_udg_damage",
-    )
-    check_partition(store, plan)
-    src = read_intervals(args.release_dir, COLLECTION)
-    packed, roster, tv = load_packed_panel(args.panel_dir)
-    positions, _ = physical_regions(args.panel_dir / "markers.snp")
-
-    roles = plan["roles"]
-    cat_entries = roles["catalog"]
-    ref_entries = roles["reference"]
-    fit_entries = roles["fit"]
-    all_entries = cat_entries + ref_entries + fit_entries
-    n_cat, n_ref = len(cat_entries), len(ref_entries)
-    all_rows = np.array([r[0] for r in all_entries], dtype=np.int64)
-
-    pid_to_all = {r[5]: i for i, r in enumerate(all_entries)}
-    cat_idx = np.arange(0, n_cat, dtype=np.int64)
-    ref_reps = representative_rows(ref_entries)
-    fit_reps = representative_rows(fit_entries)
-    held_all_idx = np.array([pid_to_all[r[5]] for r in (ref_reps + fit_reps)], dtype=np.int64)
-
-    # Map each person to atomic family_unit half (0=Cal, 1=Eval), horizon (0..4), and assay class
-    horizon_id = np.empty(len(all_entries), dtype=np.int8)
-    assay_cat = np.empty(len(all_entries), dtype=np.int8)
-    person_half = np.empty(len(all_entries), dtype=np.int8)
-    is_cat = np.zeros(len(all_entries), dtype=bool)
-    is_cat[cat_idx] = True
-    is_held_rep = np.zeros(len(all_entries), dtype=bool)
-    is_held_rep[held_all_idx] = True
-
-    for i, entry in enumerate(all_entries):
-        row_idx = entry[0]
-        pid, gid = entry[5], entry[6]
-        r_meta = roster[row_idx]
-        p_meta = src.panel.people.get(gid, {})
-        raw_ce = p_meta.get("mean_ce")
-        if raw_ce is None or str(raw_ce).strip() == "":
-            raw_ce = r_meta.get("mean_ce", "")
-        ce = float(raw_ce)
-        horizon_id[i] = _horizon_index(ce)
-        assay = (p_meta.get("assay") or r_meta.get("assay") or "").strip()
-        assay_cat[i] = _classify_assay(assay)
-        fam = store.family_unit(pid)
-        person_half[i] = _hash_half(f"person-half-v1|{fam}")
+    data = load_catalog(args.store, args.panel_dir, args.release_dir)
+    store, packed, tv, positions = data.store, data.packed, data.tv, data.positions
+    cohort = data.cohort
+    all_rows, cat_idx = cohort.panel_rows, cohort.catalog
+    n_ref = len(cohort.reference)
+    is_cat = cohort.mask(cat_idx)
+    is_held_rep = cohort.mask(cohort.held_all)
+    horizon_id = np.array([horizon_index(p.mean_ce) for p in cohort.members], dtype=np.int8)
+    assay_cat = np.array([p.assay for p in cohort.members], dtype=np.int8)
+    person_half = np.array([
+        _hash_half(f"person-half-v1|{p.family}") for p in cohort.members
+    ], dtype=np.int8)
 
     # Compute exact atlas-catalog horizon sample sizes
     horizon_n_disc = tuple(int((is_cat & (horizon_id == h)).sum()) for h in range(N_HORIZONS))
@@ -1909,7 +1813,7 @@ def _load_state(args: argparse.Namespace) -> BenchmarkState:
             ind_pools[(half, h, "rep")] = np.where((person_half == half) & is_held_rep & (horizon_id == h))[0]
 
     print(f"[{time.time()-t0:.1f}s] Fitting LOCO PC1..PC10 on reference ({n_ref} people)...", flush=True)
-    ref_rows = np.array([r[0] for r in ref_entries], dtype=np.int64)
+    ref_rows = all_rows[cohort.reference]
     loco_suite = fit_loco_pca_suite(packed, tv, ref_rows, CHROMS)
 
     a_dum = np.column_stack([
@@ -1919,38 +1823,7 @@ def _load_state(args: argparse.Namespace) -> BenchmarkState:
     ])
 
     # Group store vertices by chromosome and load real locus pools + PCA projections in parallel
-    clusters = extract_rare_clusters(store)
-    clusters_by_chrom: dict[int, list[Any]] = {c: [] for c in CHROMS}
-    for cl in clusters:
-        clusters_by_chrom[cl.chrom].append(cl)
-
-    sld_groups = defaultdict(lambda: defaultdict(list))
-    for v in store.vertices.values():
-        if v.builder == "short_ld":
-            sld_groups[v.chrom][(v.start_cm, v.end_cm)].append(v)
-    sld_by_chrom: dict[int, list[dict[str, Any]]] = {c: [] for c in CHROMS}
-    for c in CHROMS:
-        for (s_cm, e_cm), grp in sorted(sld_groups[c].items()):
-            ordered = sorted(grp, key=lambda v: v.metadata["template_rank"])
-            payloads = [store.profiles[v.profile_digest] for v in ordered]
-            sld_by_chrom[c].append({
-                "vids": [v.vertex_id for v in ordered],
-                "start_cm": float(s_cm),
-                "end_cm": float(e_cm),
-                "cols": payloads[0]["cols"],
-                "p_ref": payloads[0]["p_ref"],
-                "seq": np.stack([p["seq"] for p in payloads]),
-            })
-
-    lc_by_chrom: dict[int, list[dict[str, Any]]] = {c: [] for c in CHROMS}
-    for vid, v in sorted(store.vertices.items()):
-        if v.builder == "local_combination":
-            lc_by_chrom[v.chrom].append({
-                "vid": vid,
-                "parts": list(v.metadata["parts"]),
-                "search": v.metadata["support"]["search"],
-            })
-
+    patterns = index_patterns(store)
     print(f"[{time.time()-t0:.1f}s] Projecting LOCO PCs & loading catalog locus pools across 22 autosomes ({args.workers} workers)...", flush=True)
     _LOAD_CTX = {
         "packed": packed,
@@ -1960,9 +1833,9 @@ def _load_state(args: argparse.Namespace) -> BenchmarkState:
         "store": store,
         "cat_idx": cat_idx,
         "positions": positions,
-        "clusters_by_chrom": clusters_by_chrom,
-        "sld_by_chrom": sld_by_chrom,
-        "lc_by_chrom": lc_by_chrom,
+        "clusters_by_chrom": patterns.clusters,
+        "sld_by_chrom": patterns.windows,
+        "lc_by_chrom": patterns.combinations,
     }
     if args.workers == 1:
         chrom_loaded = [_load_one_chrom_worker(c) for c in CHROMS]
@@ -1973,7 +1846,7 @@ def _load_state(args: argparse.Namespace) -> BenchmarkState:
 
     cov_by_chrom: dict[int, np.ndarray] = {}
     perm_strata_by_chrom: dict[int, np.ndarray] = {}
-    pcs_sum = np.zeros((len(all_entries), 10), dtype=np.float64)
+    pcs_sum = np.zeros((len(cohort.members), 10), dtype=np.float64)
     loci_by_half_tier_chrom: dict[tuple[int, str, int], list[CatalogLocusSpec]] = defaultdict(list)
     all_loci_by_half_chrom: dict[tuple[int, int], list[CatalogLocusSpec]] = defaultdict(list)
     n_loaded = 0
@@ -2059,22 +1932,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
     t_loaded = time.time()
 
     if args.calibrate_evidence:
-        frozen_th = TrackerThresholds(
-            theta_adj=4.0,
-            theta_raw=5.0,
-            theta_k2=3.0,
-            theta_decouple=2.8,
-            theta_pair_within=1.8,
-            theta_pair_early_max=1.2,
-            theta_pair_late_min=2.6,
-            theta_pair_jump=2.2,
-            theta_br_anc=1.8,
-            theta_br_attach=2.0,
-            theta_br_excl=1.8,
-            theta_br_jump=1.6,
-            min_pair_w=80.0,
-            min_excl_w=20.0,
-        )
+        frozen_th = FROZEN_THRESHOLDS
         all_strata = (
             ("Mixed_L4", "Mixed", 4, 12),
             ("Rare_L4", "Rare", 4, 12),
@@ -2189,14 +2047,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 "pattern_atlas": __version__,
                 "toolkit": toolkit_versions(),
             },
-            "pins": {
-                "store_manifest": STORE_MANIFEST_PIN,
-                "collection": COLLECTION,
-                "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
-                "markers_snp": GRID,
-                "panel_tsv": PINS["catalog"]["panel.tsv"],
-                "panel_npz": PINS["catalog"]["panel.npz"],
-            },
+            "pins": catalog_pins(),
             "frozen_thresholds": asdict(frozen_th),
             "strata": [list(s) for s in all_strata],
             "n_per_regime": n_rep_ev,
@@ -2346,14 +2197,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
                 "pattern_atlas": __version__,
                 "toolkit": toolkit_versions(),
             },
-            "pins": {
-                "store_manifest": STORE_MANIFEST_PIN,
-                "collection": COLLECTION,
-                "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
-                "markers_snp": GRID,
-                "panel_tsv": PINS["catalog"]["panel.tsv"],
-                "panel_npz": PINS["catalog"]["panel.npz"],
-            },
+            "pins": catalog_pins(),
             "calibration": cal_report,
             "paired_v1_grid_m1": m1_v1_sum,
             "unseen_v2_grid_m1_L3": m1_v2_sum,
@@ -2511,14 +2355,7 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
             "pattern_atlas": __version__,
             "toolkit": toolkit_versions(),
         },
-        "pins": {
-            "store_manifest": STORE_MANIFEST_PIN,
-            "collection": COLLECTION,
-            "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
-            "markers_snp": GRID,
-            "panel_tsv": PINS["catalog"]["panel.tsv"],
-            "panel_npz": PINS["catalog"]["panel.npz"],
-        },
+        "pins": catalog_pins(),
         "schedule": {
             "horizons": [h[0] for h in HORIZONS],
             "horizon_n_disc": list(st.horizon_n_disc),
