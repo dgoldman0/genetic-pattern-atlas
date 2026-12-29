@@ -571,6 +571,115 @@ class EvolutionModelTests(unittest.TestCase):
         self.assertEqual(a.scores, b.scores)
         self.assertEqual(a.diagnostics, b.diagnostics)
 
+    def test_zero_carrier_depth_shrinkage_produces_zero_pair_corr(self):
+        # Two 0-carrier rare loci whose tiny residuals (~0.001..0.009) correlate purely
+        # through genome-wide sequencing depth must stay 0.0 under _std_resid_matrix
+        rng = np.random.default_rng(601)
+        n = 800
+        depth = rng.uniform(0.1, 1.0, size=n)
+        # Non-carrier prior shrinkage proportional to 0.5^(4 * depth)
+        p_a = 0.012 * (0.5 ** (4.0 * depth)) + rng.normal(0.0, 2e-4, size=n)
+        p_b = 0.012 * (0.5 ** (4.0 * depth)) + rng.normal(0.0, 2e-4, size=n)
+        resid = np.column_stack([p_a - p_a.mean(), p_b - p_b.mean()])
+        obs = np.ones((n, 2), dtype=bool)
+        chroms = np.array([1, 2], dtype=np.int64)
+        std_r = evo._std_resid_matrix(resid, obs)
+        self.assertTrue(np.all(std_r == 0.0))
+        zeta_m, w_m, z_m = evo._epoch_pair_corr_mats(std_r, obs, chroms)
+        self.assertEqual(float(z_m[0, 1]), 0.0)
+        self.assertEqual(float(w_m[0, 1]), 0.0)
+
+    def test_evidential_plausible_histories_and_four_epistemic_states(self):
+        # 1. Principal competitor for H1 shifts with observation conditions (Mixed_L4 vs Rare_L4 vs Mixed_L6)
+        env_m4, post_m4 = evo.calibrate_plausible_histories("H1", breadth_l=4, tier_mix="Mixed")
+        env_r4, post_r4 = evo.calibrate_plausible_histories("H1", breadth_l=4, tier_mix="Rare")
+        env_m6, post_m6 = evo.calibrate_plausible_histories("H1", breadth_l=6, tier_mix="Mixed")
+        self.assertEqual((env_m4, env_r4, env_m6), ("Mixed_L4", "Rare_L4", "Mixed_L6"))
+        # Under Mixed_L4, H3 ties H1 as principal competitor; under Rare_L4, H2 dominates over H3
+        self.assertGreater(post_m4["H3"], post_m4["H2"])
+        self.assertGreater(post_r4["H2"], post_r4["H3"])
+        self.assertGreater(post_m6["H1"], post_m4["H1"])
+        # Strong calibrated certainty for H3 on Rare_L4 and H2 on Mixed_L6
+        _, post_h3_r4 = evo.calibrate_plausible_histories("H3", breadth_l=4, tier_mix="Rare")
+        _, post_h2_m6 = evo.calibrate_plausible_histories("H2", breadth_l=6, tier_mix="Mixed")
+        self.assertGreater(post_h3_r4["H3"], 0.85)
+        self.assertGreater(post_h2_m6["H2"], 0.85)
+
+        # 2. Verify non-discarded evidence and epistemic states on real EvolutionCall outputs
+        rng = np.random.default_rng(602)
+        n_c = 8
+        # Build a clean continuous H1a (Rare L=4 -> WEAK_EVIDENCE with H2 competitor) and an empty ABSTAIN (INSUFFICIENT)
+        def _mk(active_mode: str):
+            eps = []
+            for t in range(5):
+                def _g(n: int):
+                    cov = rng.normal(0.0, 1.0, size=(n, 2))
+                    z = (rng.random((n, n_c)) < 0.015).astype(np.int8)
+                    if active_mode == "H1a":
+                        car = rng.random(n) < 0.12
+                        for c in range(4):
+                            z[car, c] = (rng.random(int(car.sum())) < 0.82).astype(np.int8)
+                    elif active_mode == "H3":
+                        if t < 2:
+                            u = rng.random(n)
+                            c1 = u < 0.10
+                            c2 = (u >= 0.10) & (u < 0.20)
+                            for c in (0, 1):
+                                z[c1, c] = (rng.random(int(c1.sum())) < 0.82).astype(np.int8)
+                            for c in (2, 3):
+                                z[c2, c] = (rng.random(int(c2.sum())) < 0.82).astype(np.int8)
+                        else:
+                            car = rng.random(n) < 0.12
+                            for c in (0, 1, 2, 3):
+                                z[car, c] = (rng.random(int(car.sum())) < 0.82).astype(np.int8)
+                    locs = [
+                        evo.locus_obs_from_binary_posterior(
+                            np.where(z[:, c] == 1, 0.90, 0.015), 0.06,
+                            locus_id=f"c{c}", chrom=c + 1, tier="rare_pair",
+                        )
+                        for c in range(n_c)
+                    ]
+                    return tuple(locs), cov
+                ld, cd = _g(800)
+                lr, cr = _g(500)
+                eps.append(evo.EpochData(epoch=t, loci_disc=ld, loci_rep=lr, cov_disc=cd, cov_rep=cr))
+            return eps
+
+        th = evo.TrackerThresholds(theta_adj=4.0, theta_k2=3.0)
+        c_h1 = evo.classify_evolution(_mk("H1a"), th, seed_token="ev_h1")
+        self.assertIsNotNone(c_h1.evidence)
+        assert c_h1.evidence is not None
+        self.assertEqual(set(c_h1.evidence.histories.keys()), {"H1", "H2", "H3", "H4", "H5", "N1"})
+        self.assertEqual(c_h1.label, "H1")
+        self.assertEqual(c_h1.evidence.epistemic_state, "WEAK_EVIDENCE")
+        self.assertEqual(c_h1.evidence.principal_competitor, "H2")
+        self.assertTrue(len(c_h1.evidence.narrative) > 20)
+
+        c_h3 = evo.classify_evolution(_mk("H3"), th, seed_token="ev_h3")
+        assert c_h3.evidence is not None
+        self.assertEqual(c_h3.label, "H3")
+        self.assertEqual(c_h3.evidence.epistemic_state, "STRONG_EVIDENCE")
+
+        c_low = evo.classify_evolution(_mk("EMPTY"), th, seed_token="ev_empty")
+        assert c_low.evidence is not None
+        self.assertEqual(c_low.label, "ABSTAIN")
+        self.assertEqual(c_low.evidence.epistemic_state, "INSUFFICIENT_EVIDENCE")
+        self.assertTrue(len(c_low.evidence.missing_discriminators) >= 1)
+
+        # 3. Direct check of CONFLICTING_EVIDENCE (e.g. powered H4 decoupling + preserved cis flanks)
+        sums_h1 = [evo.summarize_epoch(ep, th) for ep in _mk("H1a")]
+        ev_conf = evo._build_evolution_evidence(
+            label="H1", subtype="H1_flank", epochs=_mk("H1a"), sums=sums_h1, thresholds=th,
+            active_epochs=[0, 3, 4], mid_epochs_inactive=[1, 2], max_raw=20.0,
+            h1_score=0.0, h1_subtype="H1a", branch_score=0.0, fuse_score=0.0,
+            ep_js=0.7, ep_jl=0.7, ep_iso=0.8, max_bridge_jl=0.7, step_jl=[0.0, 0.0, 0.0, 0.7],
+            mid_pres=0.80, mid_eff=25.0, max_mid_dll=0.5, flank_llr=4.5, spec_loci_gap=(0, 1, 2, 3),
+            fuse_diag={}, branch_diag={}, ce_cache=evo.CrossEpochCache(),
+        )
+        self.assertEqual(ev_conf.epistemic_state, "CONFLICTING_EVIDENCE")
+        self.assertGreaterEqual(ev_conf.histories["H4"].support, 1.0)
+        self.assertGreaterEqual(ev_conf.histories["H1"].support, 1.0)
+
 
 if __name__ == "__main__":
     unittest.main()

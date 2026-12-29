@@ -48,7 +48,7 @@ Running both **`Global`** (`13,152` people) and **`WestEurasia`** (`9,365` peopl
 
 Masked regions (`chr6` MHC `25–35 Mb` and `chr8p23` inversion `7–13 Mb`) are excluded throughout.
 
-- **Pool R (High-specificity lineage pool):** All `3,204` rare cluster haplotypes (from `3,131` connected `rare_pair` clusters) plus all `935` `local_combination` chains = `4,139` patterns across all `22` autosomes, filtered strictly on `catalog` to patterns with at least `5` expected diploid carriers across `H0..H4` and observed in at least `2` horizons.
+- **Pool R (High-specificity lineage pool):** All `3,204` rare cluster haplotypes (from `3,131` connected `rare_pair` clusters) plus all `935` `local_combination` chains = `4,139` patterns across all `22` autosomes, filtered strictly on `catalog` to patterns with actual carrier presence (`>= 5` `catalog` individuals at `P >= 0.25` and `>= 3` at `P >= 0.50`) and observed (`>= 25` individuals) in at least `2` horizons. Within each individual horizon `h`, patterns must also clear that same `catalog` actual-carrier floor before entering horizon `h`'s pairwise correlation matrix, preventing zero-carrier sequencing-depth prior shrinkage from generating spurious pairwise correlations.
 - **Pool M (Mixed-frequency pool for `L >= 6` scan):** Pool R augmented with up to `20` well-powered multi-template `short_ld` windows per chromosome (`<= 440` windows total, selected deterministically on `catalog` by callability and non-overlapping `>= 2 cM` spacing without inspecting held-out data).
 - **Adjacent *cis* flanks:** Whenever a locus enters a nominated constellation, its nearest adjacent (`0.5–2.5 cM`) `short_ld` window is attached for *cis*-flank continuity LLR (`H1_flank` / `N2b` checks).
 
@@ -56,7 +56,7 @@ Masked regions (`chr6` MHC `25–35 Mb` and `chr8p23` inversion `7–13 Mb`) are
 
 ### Module E1: Genome-wide cross-chromosome excess coupling census vs. empirical permutation null (`N1b`)
 
-Within each geographic scope (`Global`, `WestEurasia`) and each horizon `H0..H4`, compute per-pattern residuals on `catalog` and `heldout_all` after regressing carrier posteriors on `LOCO PC1..PC10` (fit strictly on `reference`), assay indicators (`1240k`, `Shotgun`, `Twist`, `Other`), and per-pattern call fraction (fit strictly on `catalog`), then compute the exact-mask cross-chromosome pairwise Fisher-`z` matrix (`within-chrom = 0`, `min_n = 25`) across all eligible Pool R patterns via BLAS matrix products (`_epoch_pair_corr_mats`).
+Within each geographic scope (`Global`, `WestEurasia`) and each horizon `H0..H4`, compute per-pattern residuals on `catalog` and `heldout_all` from a ridge **logistic** regression (`LOCO PC1..PC10` fit strictly on `reference`, assay indicators `1240k`/`Shotgun`/`Twist`/`Other`, genome-wide call rate `cov_gw`, and per-pattern call fraction, fit strictly on `catalog`), zeroing out any pattern lacking actual `catalog` carriers in horizon `h`, then compute the exact-mask cross-chromosome pairwise Fisher-`z` matrix (`within-chrom = 0`, `min_n = 25`) across all eligible Pool R patterns via BLAS matrix products (`_epoch_pair_corr_mats`).
 
 1. **Discovery-to-held-out tail replication:** Nominate the top `K = 500` cross-chromosome pairs per horizon (and all pairs clearing `|z_disc| >= 4.0`, `4.5`, `5.0`) strictly on `catalog`, and evaluate on independent `heldout_all` families: same-sign fraction, count clearing `z_rep >= 2.0` (one-sided in discovery sign), count clearing `z_rep >= 3.0`, and mean held-out correlation effect size $\bar{\zeta}_{\text{rep}}$.
 2. **Matched real-genome permutation null (`N1b`, `19` replicates):** Repeat the exact same `catalog` nomination and `heldout_all` replication across `19` deterministic permutations shuffling chromosomes independently across individuals within `(horizon, LOCO-PC stratum, assay)` cells on both splits. Compare observed held-out replicated pair counts against the `19`-permutation median, maximum, and empirical one-sided `p`-value `(1 + #{perm >= obs}) / 20`.
@@ -87,9 +87,11 @@ For every classified Track B constellation, decompose its held-out composite lik
 
 Report the full distribution of Track B classifications (`H1a`, `H1b_loc`, `H1b_all`, `H2a`, `H3`, `H4a`, `H5a`, `ABSTAIN`), composition turnover ($J_{\text{state}}, J_{\text{locus}}$), structural isomorphism ($\Phi_{\text{struct}}$), and variance-decomposition fractions across real prehistoric horizons.
 
-### Module E4: Worked real-data biographies and direct multi-chromosome carrier audit
+### Module E4: Plausible-history space, epistemic states, and worked biographies
 
-For the top held-out-replicated constellations from Track A (all survivors passing `N1b` and `PC20+panel`, or top `PC10`-only survivors clearly annotated as fine-deme driven) and representative classified constellations from Track B, export complete dossiers containing:
+Every nominated constellation in Track A and Track B retains its full non-discarded competing-history evidence ledger (`EvolutionEvidence`), recording per-history observable support, contradiction, and power status across all six hypotheses (`H1`–`H5`, `N1`), an explicit four-state epistemic label (`STRONG_EVIDENCE`, `WEAK_EVIDENCE`, `CONFLICTING_EVIDENCE`, `INSUFFICIENT_EVIDENCE`), observation-condition-calibrated empirical Bayes posteriors (`Mixed_L4`, `Rare_L4`, `Mixed_L6`) from the held-out Phase 1 confusion tables (`audits/evolution_benchmark_patch.json`), principal competing history, and missing discriminators.
+
+For the top held-out-replicated constellations from Track A and Track B—alongside top active unresolved (`ABSTAIN`) constellations whose partial trajectories show where empirical discrimination stalls—export complete dossiers containing:
 1. Exact constituent pattern IDs, chromosome coordinates (`Mb`), layer tiers, and marker counts;
 2. Per-horizon (`H0..H4`) held-out $\Delta \ell_{\text{raw}}$, $\Delta \ell_{\text{PC10}}$, $\Delta \ell_{\text{PC20+panel}}$, `fit_only` $\Delta \ell$, active constituent sets, adjacent $J_{\text{state}}$ / $J_{\text{locus}}$, endpoint $\Phi_{\text{struct}}$, and cross-epoch `Z_Δζ` diagnostics;
 3. Aggregate geographic/panel/era distribution of top held-out carrier families (no personal data);

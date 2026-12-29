@@ -279,6 +279,31 @@ class TrackerThresholds:
 
 
 @dataclass(frozen=True)
+class HistoryEvidence:
+    """Non-discarded observable support, contradiction, and power status for one history."""
+
+    history: str                     # H1 | H2 | H3 | H4 | H5 | N1
+    support: float                   # normalized positive evidence (>= 1.0 clears criterion)
+    contradiction: float             # direct refuting evidence (>= 1.0 refutes history)
+    observability: str               # "powered" | "partial" | "insufficient"
+    reasons: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class EvolutionEvidence:
+    """Full competing-history evidence ledger, epistemic state, and calibrated posteriors."""
+
+    epistemic_state: str             # STRONG_EVIDENCE | WEAK_EVIDENCE | CONFLICTING_EVIDENCE | INSUFFICIENT_EVIDENCE
+    histories: dict[str, HistoryEvidence]
+    observation_envelope: dict[str, Any]
+    calibrated_posteriors: dict[str, float]
+    plausible_histories: tuple[str, ...]
+    principal_competitor: str | None
+    missing_discriminators: tuple[str, ...]
+    narrative: str
+
+
+@dataclass(frozen=True)
 class EvolutionCall:
     """Blinded evolutionary-history classification and diagnostic breakdown."""
 
@@ -298,6 +323,7 @@ class EvolutionCall:
     mid_presence_ratio: float | None
     mid_eff_carriers: float | None
     diagnostics: dict[str, Any] = field(default_factory=dict)
+    evidence: EvolutionEvidence | None = None
 
 
 def _seed_int(token: str) -> int:
@@ -1723,17 +1749,35 @@ def _fisher_diff_z(early: CorrStats | None, late: CorrStats | None) -> float | N
     return float((late.zeta - early.zeta) / se)
 
 
-def _std_resid_matrix(resid: np.ndarray, obs: np.ndarray) -> np.ndarray:
-    """Standardize each observed state residual column to unit SD (unobserved entries = 0)."""
+def _std_resid_matrix(
+    resid: np.ndarray,
+    obs: np.ndarray,
+    *,
+    min_sd: float = 0.02,
+    min_max_abs: float = 0.15,
+    min_pos_count: int = 3,
+    min_pos_val: float = 0.10,
+) -> np.ndarray:
+    """Standardize each observed state residual column with genuine carrier variation.
+
+    Columns lacking actual carrier variance (e.g., 0-carrier rare loci whose tiny residual
+    spread `sd ~ 0.002` reflects only sequencing-depth prior shrinkage) are left at `0.0`
+    so missingness depth cannot be inflated into unit-variance spurious correlations.
+    """
     out = np.zeros_like(resid, dtype=np.float64)
     for j in range(resid.shape[1]):
         m = obs[:, j]
         if int(m.sum()) < 10:
             continue
         col = resid[m, j]
-        sd = float(col.std())
-        if sd > 1e-8:
-            out[m, j] = (col - float(col.mean())) / sd
+        centered = col - float(col.mean())
+        sd = float(centered.std())
+        if (
+            sd >= min_sd
+            and float(np.abs(centered).max()) >= min_max_abs
+            and int((centered >= min_pos_val).sum()) >= min_pos_count
+        ):
+            out[m, j] = centered / sd
     return out
 
 
@@ -2421,54 +2465,20 @@ def classify_evolution(
             diagnostics=s2_call["diagnostics"],
         )
 
-    # --- Tier S1 modular trajectory classification ---
-    # 1. No epoch clears PC-adjusted module threshold -> N1 (if raw active) or ABSTAIN_LOW_POWER
-    if len(active_epochs) == 0:
-        max_raw = max(s.total_dll_raw_k1 for s in sums)
-        if max_raw >= thresholds.theta_raw:
-            return _make_call(
-                "N1", "NULL_ANCESTRY", {"N1": 1.0}, epoch_k, dll_raw, dll_adj,
-                step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-                {"max_raw_dll": round(max_raw, 4)},
-            )
-        return _make_call(
-            "ABSTAIN", "ABSTAIN_LOW_POWER", {"ABSTAIN": 1.0}, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-            {"max_raw_dll": round(max_raw, 4)},
-        )
-
+    # --- Tier S1 modular trajectory classification (preserving all competing observables) ---
+    max_raw = max(s.total_dll_raw_k1 for s in sums)
     ce_cache = cross_epoch_cache if cross_epoch_cache is not None else prepare_cross_epoch_cache(sums)
     pf_sc, pf_d = _score_fusion_from_cache(ce_cache.fusion, thresholds)
     pb_sc, pb_d = _score_branching_from_cache(ce_cache.branching, thresholds)
 
-    if len(active_epochs) == 1:
-        # Still check cross-epoch aggregated Fusion/Branching before declaring low power
-        if pf_sc > 0.0 and pb_sc == 0.0:
-            return _make_call(
-                "H3", "H3", {"H3": pf_sc}, epoch_k, dll_raw, dll_adj,
-                step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-                {"fuse": pf_d},
-            )
-        if pb_sc > 0.0 and pf_sc == 0.0:
-            return _make_call(
-                "H2", "H2a", {"H2": pb_sc}, epoch_k, dll_raw, dll_adj,
-                step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-                {"branch": pb_d},
-            )
-        return _make_call(
-            "ABSTAIN", "ABSTAIN_LOW_POWER", {"ABSTAIN": 1.0}, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-            {"active_epochs": active_epochs, "fuse": pf_d, "branch": pb_d},
-        )
-
     early_has_k2 = any(sums[t].k_selected == 2 for t in (0, 1))
     late_has_k2 = any(sums[t].k_selected == 2 for t in (2, 3, 4))
-    mid_epochs_inactive = [t for t in range(t_first + 1, t_last) if sums[t].k_selected == 0]
+    mid_epochs_inactive = [t for t in range(t_first + 1, t_last) if sums[t].k_selected == 0] if len(active_epochs) >= 2 else []
 
-    # 2. Check Fusion (H3): EM early K=2 -> late K=1 OR direct cross-epoch pairwise effect-size jump
+    # A. Fusion (H3): EM early K=2 -> late K=1 OR direct cross-epoch pairwise effect-size jump
     fuse_score = 0.0
     fuse_diag: dict[str, Any] = {}
-    if early_has_k2 and sums[t_last].k_selected == 1:
+    if len(active_epochs) >= 2 and early_has_k2 and sums[t_last].k_selected == 1:
         t_e2 = 1 if sums[1].k_selected == 2 else 0
         m_e0, m_e1 = sums[t_e2].modules[0], sums[t_e2].modules[1]
         early_disjoint = sums[t_e2].k2_overlap_locus <= max(thresholds.theta_disjoint_j, 0.28)
@@ -2516,11 +2526,13 @@ def classify_evolution(
     if pf_sc > fuse_score:
         fuse_score = pf_sc
         fuse_diag = {**fuse_diag, **pf_d}
+    elif pf_d:
+        fuse_diag = {**pf_d, **fuse_diag}
 
-    # 3. Check Branching (H2a): EM early K=1 -> late K=2 OR direct cross-epoch pairwise effect-size shift
+    # B. Branching (H2a): EM early K=1 -> late K=2 OR direct cross-epoch pairwise effect-size shift
     branch_score = 0.0
     branch_diag: dict[str, Any] = {}
-    if not early_has_k2 and late_has_k2 and sums[t_first].k_selected == 1:
+    if len(active_epochs) >= 2 and not early_has_k2 and late_has_k2 and sums[t_first].k_selected == 1:
         t_l2 = max(t for t in (2, 3, 4) if sums[t].k_selected == 2)
         m_anc = sums[t_first].modules[0]
         m_b0, m_b1 = sums[t_l2].modules[0], sums[t_l2].modules[1]
@@ -2528,7 +2540,6 @@ def classify_evolution(
         ov1 = weighted_jaccard_locus(m_anc.w_locus, m_b1.w_locus)
         excl = sums[t_l2].k2_exclusivity_rep
         div_between = 1.0 - sums[t_l2].k2_overlap_state
-        # Guard EM Branching against pre-existing early two-branch structures or unobserved early branches
         early_ex, early_neff_mask = _cross_module_coupling_stats(
             sums[t_first], epochs[t_first].loci_rep, m_b0, m_b1,
             carrier_weights=m_anc.post_rep, min_priv_w=thresholds.theta_active_w,
@@ -2571,138 +2582,10 @@ def classify_evolution(
     if pb_sc > branch_score:
         branch_score = pb_sc
         branch_diag = {**branch_diag, **pb_d}
+    elif pb_d:
+        branch_diag = {**pb_d, **branch_diag}
 
-    # Unambiguous cross-epoch Fusion / Branching takes precedence over a single weak-epoch dip
-    if fuse_score > 0.0 and branch_score == 0.0 and not (len(mid_epochs_inactive) >= 2 and set(mid_epochs_inactive) >= {1, 2}):
-        return _make_call(
-            "H3", "H3", {"H3": fuse_score, "H2": branch_score}, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-            {"fuse": fuse_diag},
-        )
-    if branch_score > 0.0 and fuse_score == 0.0 and not (len(mid_epochs_inactive) >= 2 and set(mid_epochs_inactive) >= {1, 2}):
-        return _make_call(
-            "H2", "H2a", {"H2": branch_score, "H3": fuse_score}, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-            {"branch": branch_diag},
-        )
-
-    # 4. Valley / Gap analysis: intermediate epoch(s) inactive between early and late active epochs
-    flank_llr: float | None = None
-    mid_pres: float | None = None
-    mid_eff: float | None = None
-    if len(mid_epochs_inactive) >= 1 and sums[t_first].k_selected >= 1 and sums[t_last].k_selected >= 1:
-        gap_lo = min(mid_epochs_inactive)
-        gap_hi = max(mid_epochs_inactive)
-        early_act = [t for t in active_epochs if t < gap_lo]
-        late_act = [t for t in active_epochs if t > gap_hi]
-        t_e = early_act[-1] if early_act else t_first
-        t_l = late_act[0] if late_act else t_last
-        m_e = sums[t_e].modules[0]
-        m_l = sums[t_l].modules[0]
-        # Check max locus overlap across ALL early-vs-late pairs spanning the gap
-        max_bridge_jl = max(
-            (_best_module_pair(sums[te].modules, sums[tl].modules)[1] for te in early_act for tl in late_act),
-            default=ep_jl,
-        )
-        # Disjoint-locus structural convergence (H5a) requires ALL early-vs-late pairs to be disjoint
-        if max_bridge_jl <= thresholds.theta_disjoint_j and ep_jl <= thresholds.theta_disjoint_j:
-            if anchored_core_only:
-                return _make_call(
-                    "ABSTAIN", "ABSTAIN_ANCHORED_ONLY", {"ABSTAIN": 1.0}, epoch_k, dll_raw, dll_adj,
-                    step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-                    {"note": "disjoint endpoints invisible to anchored-core baseline"},
-                )
-            if ep_iso >= thresholds.theta_iso:
-                return _make_call(
-                    "H5", "H5a", {"H5": ep_iso}, epoch_k, dll_raw, dll_adj,
-                    step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
-                    {"gap_epochs": mid_epochs_inactive},
-                )
-            return _make_call(
-                "ABSTAIN", "ABSTAIN_AMBIGUOUS", {"H5": ep_iso, "ABSTAIN": thresholds.theta_iso},
-                epoch_k, dll_raw, dll_adj, step_js, step_jl, ep_js, ep_jl, ep_iso,
-                None, None, None, None, {"gap_epochs": mid_epochs_inactive},
-            )
-
-        # Same loci reappear after valley: separate H4 (observed decoupling) vs N2 (gap) vs H5b (orthogonal flanks)
-        shared_loci = tuple(sorted(set(m_e.active_loci) & set(m_l.active_loci)))
-        if not shared_loci:
-            shared_loci = m_e.active_loci
-        # Focus presence check on lineage-specific (rare/local_combination) loci if available, else all shared
-        spec_loci = tuple(
-            i for i in shared_loci if epochs[t_first].loci_rep[i].tier in ("rare_pair", "local_combination")
-        )
-        check_loci = spec_loci if spec_loci else shared_loci
-
-        ratios: list[float] = []
-        effs: list[float] = []
-        for loc_i in check_loci:
-            # Dominant state in early module at loc_i
-            s_dom = int(np.argmax(m_e.w_state[loc_i]))
-            base_f = float(sums[t_first].mean_beta_rep[loc_i][s_dom + 1])
-            mid_fs = [float(sums[tm].mean_beta_rep[loc_i][s_dom + 1]) for tm in mid_epochs_inactive]
-            mid_es = [float(sums[tm].eff_carriers_rep[loc_i][s_dom]) for tm in mid_epochs_inactive]
-            ratios.append(float(np.mean(mid_fs)) / max(base_f, 1e-5))
-            effs.append(float(np.mean(mid_es)))
-        mid_pres = float(np.median(ratios)) if ratios else 0.0
-        mid_eff = float(np.min(effs)) if effs else 0.0
-        max_mid_dll = max(sums[tm].total_dll_adj_k1 for tm in mid_epochs_inactive)
-
-        # Cis-flanking continuity LLR across the gap (aligned to exact epochs t_e and t_l)
-        gen_gap = 60.0 * float(t_l - t_e)
-        flank_llr = compute_cis_flank_continuity_llr(
-            epochs[t_e].loci_rep,
-            epochs[t_l].loci_rep,
-            shared_loci,
-            m_e.post_rep,
-            m_l.post_rep,
-            generations=gen_gap,
-        )
-
-        # Evaluate H5b (orthogonal cis flanks) vs H4 (well-powered decoupling) vs N2 (gap/flank rescue)
-        if flank_llr is not None and flank_llr <= thresholds.theta_flank_orth and mid_pres < thresholds.theta_mid_pres:
-            return _make_call(
-                "H5", "H5b", {"H5": abs(flank_llr)}, epoch_k, dll_raw, dll_adj,
-                step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
-                {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)},
-            )
-        if (
-            mid_pres >= thresholds.theta_mid_pres
-            and mid_eff >= thresholds.theta_eff_mid
-            and max_mid_dll <= thresholds.theta_decouple
-            and (flank_llr is None or flank_llr < thresholds.theta_flank_cont)
-        ):
-            # If common-only with no lineage-specific markers and no orthogonal flank evidence, flag gap risk
-            if not spec_loci and (flank_llr is None or flank_llr > thresholds.theta_flank_orth * 0.5):
-                return _make_call(
-                    "ABSTAIN", "ABSTAIN_GAP", {"H4": 0.5, "ABSTAIN": 0.5}, epoch_k, dll_raw, dll_adj,
-                    step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
-                    {"note": "common-only gap without flank separation between H4 and N2"},
-                )
-            return _make_call(
-                "H4", "H4a", {"H4": mid_pres}, epoch_k, dll_raw, dll_adj,
-                step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
-                {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)},
-            )
-        if flank_llr is not None and flank_llr >= thresholds.theta_flank_cont:
-            return _make_call(
-                "H1", "H1_flank", {"H1": flank_llr}, epoch_k, dll_raw, dll_adj,
-                step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
-                {"gap_epochs": mid_epochs_inactive, "rescued_by_flanks": True},
-            )
-        if flank_llr is not None and flank_llr <= thresholds.theta_flank_orth:
-            return _make_call(
-                "H5", "H5b", {"H5": abs(flank_llr)}, epoch_k, dll_raw, dll_adj,
-                step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
-                {"gap_epochs": mid_epochs_inactive},
-            )
-        return _make_call(
-            "ABSTAIN", "ABSTAIN_GAP", {"ABSTAIN": 1.0}, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
-            {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)},
-        )
-
-    # 5. Compare continuous trajectories: H3 (Fusion) vs H2a (Branching) vs H1 (Continuous descent)
+    # C. Continuous descent (H1): always evaluate stepwise persistence so competing H1 evidence is never discarded
     h1_score = 0.0
     h1_subtype = "H1a"
     perm_p: float | None = None
@@ -2715,10 +2598,8 @@ def classify_evolution(
                 h1_subtype = "H1a"
                 h1_score = 0.5 * min_step_l + 0.5 * ep_js + 0.25
             elif anchored_core_only:
-                # AnchoredCore baseline cannot track 0% endpoint-state continuity
                 h1_score = 0.0
             else:
-                # Unanchored Ship-of-Theseus (H1b-loc or H1b-all): gate by permutation null
                 use_loc = ep_jl < 0.15
                 perm_p = _chain_order_permutation_p(
                     chain_mods, use_locus=use_loc, seed_token=f"{seed_token}:perm"
@@ -2727,49 +2608,156 @@ def classify_evolution(
                     h1_subtype = "H1b_loc" if ep_jl < 0.15 else "H1b_all"
                     h1_score = 0.6 * max(min_step_l, min_step_s) + 0.4 * (1.0 - perm_p)
 
-    # Score arbitration with explicit ambiguity margin
+    # D. Valley / Gap / Convergence observables (always evaluated when an intermediate valley exists)
+    flank_llr: float | None = None
+    mid_pres: float | None = None
+    mid_eff: float | None = None
+    max_mid_dll: float | None = None
+    max_bridge_jl: float = ep_jl
+    spec_loci_gap: tuple[int, ...] = ()
+    if len(mid_epochs_inactive) >= 1 and len(active_epochs) >= 2 and sums[t_first].k_selected >= 1 and sums[t_last].k_selected >= 1:
+        gap_lo = min(mid_epochs_inactive)
+        gap_hi = max(mid_epochs_inactive)
+        early_act = [t for t in active_epochs if t < gap_lo]
+        late_act = [t for t in active_epochs if t > gap_hi]
+        t_e = early_act[-1] if early_act else t_first
+        t_l = late_act[0] if late_act else t_last
+        m_e = sums[t_e].modules[0]
+        m_l = sums[t_l].modules[0]
+        max_bridge_jl = max(
+            (_best_module_pair(sums[te].modules, sums[tl].modules)[1] for te in early_act for tl in late_act),
+            default=ep_jl,
+        )
+        shared_loci = tuple(sorted(set(m_e.active_loci) & set(m_l.active_loci)))
+        if not shared_loci:
+            shared_loci = m_e.active_loci
+        spec_loci_gap = tuple(
+            i for i in shared_loci if epochs[t_first].loci_rep[i].tier in ("rare_pair", "local_combination")
+        )
+        check_loci = spec_loci_gap if spec_loci_gap else shared_loci
+        ratios: list[float] = []
+        effs: list[float] = []
+        for loc_i in check_loci:
+            s_dom = int(np.argmax(m_e.w_state[loc_i]))
+            base_f = float(sums[t_first].mean_beta_rep[loc_i][s_dom + 1])
+            mid_fs = [float(sums[tm].mean_beta_rep[loc_i][s_dom + 1]) for tm in mid_epochs_inactive]
+            mid_es = [float(sums[tm].eff_carriers_rep[loc_i][s_dom]) for tm in mid_epochs_inactive]
+            ratios.append(float(np.mean(mid_fs)) / max(base_f, 1e-5))
+            effs.append(float(np.mean(mid_es)))
+        mid_pres = float(np.median(ratios)) if ratios else 0.0
+        mid_eff = float(np.min(effs)) if effs else 0.0
+        max_mid_dll = max(sums[tm].total_dll_adj_k1 for tm in mid_epochs_inactive)
+        gen_gap = 60.0 * float(t_l - t_e)
+        flank_llr = compute_cis_flank_continuity_llr(
+            epochs[t_e].loci_rep,
+            epochs[t_l].loci_rep,
+            shared_loci,
+            m_e.post_rep,
+            m_l.post_rep,
+            generations=gen_gap,
+        )
+
+    # E. Exact frozen Phase 1 decision tree selecting primary (label, subtype, scores, diagnostics)
+    def _finish(lab: str, sub: str, scs: dict[str, float], diag: dict[str, Any]) -> EvolutionCall:
+        ev = _build_evolution_evidence(
+            label=lab,
+            subtype=sub,
+            epochs=epochs,
+            sums=sums,
+            thresholds=thresholds,
+            active_epochs=active_epochs,
+            mid_epochs_inactive=mid_epochs_inactive,
+            max_raw=max_raw,
+            h1_score=h1_score,
+            h1_subtype=h1_subtype,
+            branch_score=branch_score,
+            fuse_score=fuse_score,
+            ep_js=ep_js,
+            ep_jl=ep_jl,
+            ep_iso=ep_iso,
+            max_bridge_jl=max_bridge_jl,
+            step_jl=step_jl,
+            mid_pres=mid_pres,
+            mid_eff=mid_eff,
+            max_mid_dll=max_mid_dll,
+            flank_llr=flank_llr,
+            spec_loci_gap=spec_loci_gap,
+            fuse_diag=fuse_diag,
+            branch_diag=branch_diag,
+            ce_cache=ce_cache,
+        )
+        return _make_call(
+            lab, sub, scs, epoch_k, dll_raw, dll_adj,
+            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
+            diag, evidence=ev,
+        )
+
+    # 1. Zero active epochs -> N1 or ABSTAIN_LOW_POWER
+    if len(active_epochs) == 0:
+        if max_raw >= thresholds.theta_raw:
+            return _finish("N1", "NULL_ANCESTRY", {"N1": 1.0}, {"max_raw_dll": round(max_raw, 4)})
+        return _finish("ABSTAIN", "ABSTAIN_LOW_POWER", {"ABSTAIN": 1.0}, {"max_raw_dll": round(max_raw, 4)})
+
+    if len(active_epochs) == 1:
+        if pf_sc > 0.0 and pb_sc == 0.0:
+            return _finish("H3", "H3", {"H3": pf_sc}, {"fuse": pf_d})
+        if pb_sc > 0.0 and pf_sc == 0.0:
+            return _finish("H2", "H2a", {"H2": pb_sc}, {"branch": pb_d})
+        return _finish(
+            "ABSTAIN", "ABSTAIN_LOW_POWER", {"ABSTAIN": 1.0},
+            {"active_epochs": active_epochs, "fuse": pf_d, "branch": pb_d},
+        )
+
+    # 2. Unambiguous cross-epoch Fusion / Branching takes precedence over a single weak-epoch dip
+    if fuse_score > 0.0 and branch_score == 0.0 and not (len(mid_epochs_inactive) >= 2 and set(mid_epochs_inactive) >= {1, 2}):
+        return _finish("H3", "H3", {"H3": fuse_score, "H2": branch_score, "H1": h1_score}, {"fuse": fuse_diag, "branch": branch_diag})
+    if branch_score > 0.0 and fuse_score == 0.0 and not (len(mid_epochs_inactive) >= 2 and set(mid_epochs_inactive) >= {1, 2}):
+        return _finish("H2", "H2a", {"H2": branch_score, "H3": fuse_score, "H1": h1_score}, {"branch": branch_diag, "fuse": fuse_diag})
+
+    # 3. Valley / Gap decisions
+    if len(mid_epochs_inactive) >= 1 and sums[t_first].k_selected >= 1 and sums[t_last].k_selected >= 1:
+        if max_bridge_jl <= thresholds.theta_disjoint_j and ep_jl <= thresholds.theta_disjoint_j:
+            if anchored_core_only:
+                return _finish("ABSTAIN", "ABSTAIN_ANCHORED_ONLY", {"ABSTAIN": 1.0}, {"note": "disjoint endpoints invisible to anchored-core baseline"})
+            if ep_iso >= thresholds.theta_iso:
+                return _finish("H5", "H5a", {"H5": ep_iso}, {"gap_epochs": mid_epochs_inactive})
+            return _finish("ABSTAIN", "ABSTAIN_AMBIGUOUS", {"H5": ep_iso, "ABSTAIN": thresholds.theta_iso}, {"gap_epochs": mid_epochs_inactive})
+
+        assert mid_pres is not None and mid_eff is not None and max_mid_dll is not None
+        if flank_llr is not None and flank_llr <= thresholds.theta_flank_orth and mid_pres < thresholds.theta_mid_pres:
+            return _finish("H5", "H5b", {"H5": abs(flank_llr)}, {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)})
+        if (
+            mid_pres >= thresholds.theta_mid_pres
+            and mid_eff >= thresholds.theta_eff_mid
+            and max_mid_dll <= thresholds.theta_decouple
+            and (flank_llr is None or flank_llr < thresholds.theta_flank_cont)
+        ):
+            if not spec_loci_gap and (flank_llr is None or flank_llr > thresholds.theta_flank_orth * 0.5):
+                return _finish("ABSTAIN", "ABSTAIN_GAP", {"H4": 0.5, "ABSTAIN": 0.5}, {"note": "common-only gap without flank separation between H4 and N2"})
+            return _finish("H4", "H4a", {"H4": mid_pres}, {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)})
+        if flank_llr is not None and flank_llr >= thresholds.theta_flank_cont:
+            return _finish("H1", "H1_flank", {"H1": flank_llr}, {"gap_epochs": mid_epochs_inactive, "rescued_by_flanks": True})
+        if flank_llr is not None and flank_llr <= thresholds.theta_flank_orth:
+            return _finish("H5", "H5b", {"H5": abs(flank_llr)}, {"gap_epochs": mid_epochs_inactive})
+        return _finish("ABSTAIN", "ABSTAIN_GAP", {"ABSTAIN": 1.0}, {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)})
+
+    # 4. Continuous trajectory arbitration: H1 vs H2a vs H3 (or H5a without gap)
     cand = {"H1": h1_score, "H2": branch_score, "H3": fuse_score}
     ranked = sorted(cand.items(), key=lambda kv: (-kv[1], kv[0]))
     top_lab, top_val = ranked[0]
     sec_val = ranked[1][1]
     if top_val <= 1e-6:
-        # Check if disjoint early/late without gap (e.g. H5a occupying H0-H1 and H2-H4)
         if ep_jl <= thresholds.theta_disjoint_j and ep_iso >= thresholds.theta_iso and not anchored_core_only:
-            return _make_call(
-                "H5", "H5a", {"H5": ep_iso}, epoch_k, dll_raw, dll_adj,
-                step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
-                {"fuse": fuse_diag, "branch": branch_diag},
-            )
-        return _make_call(
-            "ABSTAIN", "ABSTAIN_AMBIGUOUS", cand, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
-            {"fuse": fuse_diag, "branch": branch_diag},
-        )
-    # Give structural transitions (H2/H3) priority when they cleanly clear their criteria
+            return _finish("H5", "H5a", {"H5": ep_iso}, {"fuse": fuse_diag, "branch": branch_diag})
+        return _finish("ABSTAIN", "ABSTAIN_AMBIGUOUS", cand, {"fuse": fuse_diag, "branch": branch_diag})
     if fuse_score > 0.0 and branch_score == 0.0:
-        return _make_call(
-            "H3", "H3", cand, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
-            {"fuse": fuse_diag},
-        )
+        return _finish("H3", "H3", cand, {"fuse": fuse_diag, "branch": branch_diag})
     if branch_score > 0.0 and fuse_score == 0.0:
-        return _make_call(
-            "H2", "H2a", cand, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
-            {"branch": branch_diag},
-        )
+        return _finish("H2", "H2a", cand, {"branch": branch_diag, "fuse": fuse_diag})
     if (top_val - sec_val) < thresholds.delta_abstain and sec_val > 0.0:
-        return _make_call(
-            "ABSTAIN", "ABSTAIN_AMBIGUOUS", cand, epoch_k, dll_raw, dll_adj,
-            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
-            {"fuse": fuse_diag, "branch": branch_diag},
-        )
+        return _finish("ABSTAIN", "ABSTAIN_AMBIGUOUS", cand, {"fuse": fuse_diag, "branch": branch_diag})
     subtype = h1_subtype if top_lab == "H1" else ("H2a" if top_lab == "H2" else "H3")
-    return _make_call(
-        top_lab, subtype, cand, epoch_k, dll_raw, dll_adj,
-        step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
-        {"fuse": fuse_diag, "branch": branch_diag},
-    )
+    return _finish(top_lab, subtype, cand, {"fuse": fuse_diag, "branch": branch_diag})
 
 
 def _classify_tier_s2(
@@ -2893,6 +2881,363 @@ def _classify_tier_s2(
     }
 
 
+# Frozen held-out L3 confusion tables from Phase 1 unseen evo-bench-v2 (`audits/evolution_benchmark_patch.json`)
+# Rows = true regimes (separating N2a hard gaps from N2b flank-rescued H1); cols = tracker calls.
+PHASE1_L3_CALIBRATION_TABLES: dict[str, dict[str, dict[str, int]]] = {
+    "Mixed_L4": {
+        "H1": {"H1": 16, "H2": 0, "H3": 0, "H4": 1, "H5": 2, "N1": 0, "ABSTAIN": 45},
+        "H2": {"H1": 8, "H2": 6, "H3": 1, "H4": 0, "H5": 8, "N1": 0, "ABSTAIN": 41},
+        "H3": {"H1": 16, "H2": 0, "H3": 29, "H4": 2, "H5": 0, "N1": 0, "ABSTAIN": 17},
+        "H4": {"H1": 0, "H2": 0, "H3": 0, "H4": 44, "H5": 1, "N1": 0, "ABSTAIN": 19},
+        "H5": {"H1": 0, "H2": 0, "H3": 0, "H4": 0, "H5": 32, "N1": 0, "ABSTAIN": 32},
+        "N1": {"H1": 0, "H2": 0, "H3": 0, "H4": 0, "H5": 0, "N1": 55, "ABSTAIN": 9},
+        "N2_gap": {"H1": 0, "H2": 0, "H3": 0, "H4": 1, "H5": 0, "N1": 0, "ABSTAIN": 31},
+    },
+    "Rare_L4": {
+        "H1": {"H1": 20, "H2": 0, "H3": 0, "H4": 0, "H5": 1, "N1": 0, "ABSTAIN": 11},
+        "H2": {"H1": 18, "H2": 9, "H3": 1, "H4": 2, "H5": 0, "N1": 0, "ABSTAIN": 2},
+        "H3": {"H1": 2, "H2": 0, "H3": 29, "H4": 0, "H5": 0, "N1": 0, "ABSTAIN": 1},
+        "H4": {"H1": 0, "H2": 0, "H3": 0, "H4": 31, "H5": 0, "N1": 0, "ABSTAIN": 1},
+        "H5": {"H1": 0, "H2": 0, "H3": 0, "H4": 1, "H5": 14, "N1": 0, "ABSTAIN": 17},
+        "N1": {"H1": 0, "H2": 0, "H3": 0, "H4": 0, "H5": 0, "N1": 29, "ABSTAIN": 3},
+        "N2_gap": {"H1": 0, "H2": 0, "H3": 0, "H4": 0, "H5": 0, "N1": 0, "ABSTAIN": 16},
+    },
+    "Mixed_L6": {
+        "H1": {"H1": 20, "H2": 1, "H3": 2, "H4": 1, "H5": 2, "N1": 0, "ABSTAIN": 6},
+        "H2": {"H1": 1, "H2": 29, "H3": 0, "H4": 0, "H5": 0, "N1": 0, "ABSTAIN": 2},
+        "H3": {"H1": 2, "H2": 0, "H3": 21, "H4": 1, "H5": 0, "N1": 0, "ABSTAIN": 8},
+        "H4": {"H1": 0, "H2": 0, "H3": 0, "H4": 21, "H5": 1, "N1": 0, "ABSTAIN": 10},
+        "H5": {"H1": 0, "H2": 0, "H3": 1, "H4": 1, "H5": 15, "N1": 0, "ABSTAIN": 15},
+        "N1": {"H1": 0, "H2": 0, "H3": 0, "H4": 2, "H5": 0, "N1": 18, "ABSTAIN": 12},
+        "N2_gap": {"H1": 0, "H2": 0, "H3": 0, "H4": 0, "H5": 0, "N1": 0, "ABSTAIN": 16},
+    },
+}
+
+
+def calibrate_plausible_histories(
+    call_label: str,
+    *,
+    breadth_l: int,
+    tier_mix: str,
+    calibration_tables: dict[str, dict[str, dict[str, int]]] | None = None,
+    alpha_smooth: float = 0.5,
+) -> tuple[str, dict[str, float]]:
+    """Compute simulation-calibrated empirical Bayes posteriors over true regimes given `(call_label, envelope)`."""
+    tables = calibration_tables if calibration_tables is not None else PHASE1_L3_CALIBRATION_TABLES
+    if breadth_l >= 6 and "Mixed_L6" in tables:
+        env_key = "Mixed_L6"
+    elif tier_mix == "Rare" and "Rare_L4" in tables:
+        env_key = "Rare_L4"
+    else:
+        env_key = "Mixed_L4"
+    mat = tables[env_key]
+    col_key = call_label if call_label in ("H1", "H2", "H3", "H4", "H5", "N1", "ABSTAIN") else "ABSTAIN"
+    n_cols = 7
+    liks: dict[str, float] = {}
+    for true_reg, row in mat.items():
+        row_tot = float(sum(row.values()))
+        k_val = float(row.get(col_key, 0))
+        liks[true_reg] = (k_val + alpha_smooth) / (row_tot + alpha_smooth * n_cols)
+    tot = sum(liks.values())
+    post = {r: round(v / max(tot, 1e-12), 4) for r, v in liks.items()}
+    return env_key, post
+
+
+def _build_evolution_evidence(
+    *,
+    label: str,
+    subtype: str,
+    epochs: list[EpochData],
+    sums: list[EpochSummary],
+    thresholds: TrackerThresholds,
+    active_epochs: list[int],
+    mid_epochs_inactive: list[int],
+    max_raw: float,
+    h1_score: float,
+    h1_subtype: str,
+    branch_score: float,
+    fuse_score: float,
+    ep_js: float,
+    ep_jl: float,
+    ep_iso: float,
+    max_bridge_jl: float,
+    step_jl: list[float],
+    mid_pres: float | None,
+    mid_eff: float | None,
+    max_mid_dll: float | None,
+    flank_llr: float | None,
+    spec_loci_gap: tuple[int, ...],
+    fuse_diag: dict[str, Any],
+    branch_diag: dict[str, Any],
+    ce_cache: CrossEpochCache,
+) -> EvolutionEvidence:
+    """Assemble full non-discarding competing-history evidence, epistemic state, and narrative."""
+    # 1. Characterize observation envelope from actual replicated active loci
+    active_locus_sets = [s.modules[0].active_loci for s in sums if s.modules]
+    breadth_l = max((len(a) for a in active_locus_sets), default=0)
+    union_act = sorted({i for a in active_locus_sets for i in a})
+    loci_ref = epochs[0].loci_rep
+    if union_act:
+        tiers = [loci_ref[i].tier for i in union_act]
+    else:
+        tiers = [loc.tier for loc in loci_ref]
+    n_rare_lc = sum(t in ("rare_pair", "local_combination") for t in tiers)
+    n_rare = sum(t == "rare_pair" for t in tiers)
+    if not tiers:
+        tier_mix = "None"
+    elif n_rare == len(tiers) or (n_rare_lc == len(tiers) and n_rare >= max(1, len(tiers) // 2)):
+        tier_mix = "Rare"
+    elif n_rare_lc == 0:
+        tier_mix = "Common"
+    else:
+        tier_mix = "Mixed"
+
+    f_cand = ce_cache.fusion
+    b_cand = ce_cache.branching
+    w_fuse_e = None if (f_cand is None or f_cand["be_r"] is None) else round(float(f_cand["be_r"].w), 1)
+    w_fuse_l = None if (f_cand is None or f_cand["bl_r"] is None) else round(float(f_cand["bl_r"].w), 1)
+    w_excl_l = None if (b_cand is None or b_cand["ex_l_r"] is None) else round(float(b_cand["ex_l_r"].w), 1)
+    w_excl_e = None if (b_cand is None or b_cand["ex_e_r"] is None) else round(float(b_cand["ex_e_r"].w), 1)
+    flank_avail = any(loc.flank_post is not None for loc in loci_ref)
+
+    env_key, cal_post = calibrate_plausible_histories(label, breadth_l=breadth_l, tier_mix=tier_mix)
+    obs_env: dict[str, Any] = {
+        "calibration_envelope": env_key,
+        "breadth_l_active": breadth_l,
+        "n_rare_or_lc_active": n_rare_lc if union_act else 0,
+        "tier_mix": tier_mix,
+        "active_epochs": list(active_epochs),
+        "inactive_mid_epochs": list(mid_epochs_inactive),
+        "w_early_fuse": w_fuse_e,
+        "w_late_fuse": w_fuse_l,
+        "w_excl_early": w_excl_e,
+        "w_excl_late": w_excl_l,
+        "mid_eff_carriers": None if mid_eff is None else round(float(mid_eff), 2),
+        "flank_available": flank_avail,
+    }
+
+    missing: list[str] = []
+    if len(active_epochs) == 0:
+        missing.append("no epoch cleared PC-adjusted module threshold")
+    elif len(active_epochs) == 1:
+        missing.append(f"only 1 active epoch (H{active_epochs[0]}); insufficient temporal span")
+    if breadth_l > 0 and breadth_l < 4:
+        missing.append(f"active breadth L={breadth_l} is below Phase 1 L3 floor (L>=4)")
+    if len(mid_epochs_inactive) >= 1 and (mid_eff is None or mid_eff < thresholds.theta_eff_mid):
+        missing.append(f"sparse intermediate carrier power (min eff={0.0 if mid_eff is None else round(mid_eff, 1)} < {thresholds.theta_eff_mid})")
+    if len(mid_epochs_inactive) >= 1 and flank_llr is None:
+        missing.append("no informative cis-flank markers across intermediate valley")
+    if f_cand is not None and (w_fuse_e is None or w_fuse_e < thresholds.min_pair_w):
+        missing.append(f"insufficient early joint power for Fusion test (W_early={w_fuse_e} < {thresholds.min_pair_w})")
+    if b_cand is not None and (w_excl_l is None or w_excl_l < thresholds.min_excl_w):
+        missing.append(f"insufficient late carrier power for Branching exclusivity (W_excl={w_excl_l} < {thresholds.min_excl_w})")
+
+    # 2. Per-history non-discarded support, contradiction, and observability
+    histories: dict[str, HistoryEvidence] = {}
+
+    # H1 (Continuous descent)
+    h1_sup = 0.0
+    h1_con = 0.0
+    h1_reas: list[str] = []
+    if h1_score > 0.0:
+        h1_sup = max(h1_sup, min(2.0, h1_score / 0.45))
+        h1_reas.append(f"continuous {h1_subtype} chain (ep_js={ep_js:.2f}, ep_jl={ep_jl:.2f})")
+    elif len(active_epochs) >= 3 and max(step_jl) >= thresholds.theta_step_j:
+        h1_sup = max(h1_sup, 0.5)
+        h1_reas.append(f"partial adjacent continuity (max step_jl={max(step_jl):.2f})")
+    if flank_llr is not None and flank_llr >= thresholds.theta_flank_cont:
+        h1_sup = max(h1_sup, min(2.0, flank_llr / thresholds.theta_flank_cont))
+        h1_reas.append(f"cis-flank continuity LLR={flank_llr:.2f}")
+    if fuse_score > 0.0:
+        h1_con = max(h1_con, 1.0)
+        h1_reas.append("early-to-late cross-block coupling jump argues against single continuous module")
+    if branch_score > 0.0:
+        h1_con = max(h1_con, 1.0)
+        h1_reas.append("late branch mutual exclusivity argues against unbranched continuity")
+    if len(mid_epochs_inactive) >= 1 and mid_pres is not None and mid_eff is not None and max_mid_dll is not None:
+        if mid_pres >= thresholds.theta_mid_pres and mid_eff >= thresholds.theta_eff_mid and max_mid_dll <= thresholds.theta_decouple:
+            h1_con = max(h1_con, 1.0)
+            h1_reas.append("powered intermediate decoupling contradicts continuous transmission")
+    if len(active_epochs) >= 2 and max_bridge_jl <= thresholds.theta_disjoint_j and ep_jl <= thresholds.theta_disjoint_j and h1_score == 0.0:
+        h1_con = max(h1_con, 1.0)
+        h1_reas.append("disjoint early and late locus sets without transitive bridge")
+    h1_obs = "powered" if len(active_epochs) >= 4 else ("partial" if len(active_epochs) >= 2 else "insufficient")
+    histories["H1"] = HistoryEvidence("H1", round(h1_sup, 3), round(h1_con, 3), h1_obs, tuple(h1_reas))
+
+    # H2 (Branching)
+    h2_sup = min(2.0, branch_score / 0.65) if branch_score > 0.0 else 0.0
+    h2_con = 0.0
+    h2_reas: list[str] = []
+    if branch_score > 0.0:
+        h2_reas.append(f"branching shift detected (score={branch_score:.2f})")
+    if branch_diag.get("early_already_excl"):
+        h2_con = max(h2_con, 1.0)
+        h2_reas.append("branches already mutually exclusive in early periods")
+    elif b_cand is not None and b_cand["ex_e_r"] is not None and b_cand["ex_e_r"].w >= thresholds.min_excl_w and b_cand["ex_e_r"].z <= -1.5:
+        h2_con = max(h2_con, 1.0)
+        h2_reas.append(f"pre-existing early exclusivity (z={b_cand['ex_e_r'].z:.2f})")
+    if fuse_score > 0.0:
+        h2_con = max(h2_con, 0.8)
+    h2_obs = (
+        "powered" if (branch_score > 0.0 or (w_excl_l is not None and w_excl_l >= thresholds.min_excl_w))
+        else ("partial" if len(active_epochs) >= 2 else "insufficient")
+    )
+    histories["H2"] = HistoryEvidence("H2", round(h2_sup, 3), round(h2_con, 3), h2_obs, tuple(h2_reas))
+
+    # H3 (Fusion)
+    h3_sup = min(2.0, fuse_score / 0.65) if fuse_score > 0.0 else 0.0
+    h3_con = 0.0
+    h3_reas: list[str] = []
+    if fuse_score > 0.0:
+        z_df = fuse_diag.get("z_diff_r") or fuse_diag.get("z_em_fuse")
+        h3_reas.append(f"early-to-late coupling jump detected (z_diff={z_df})")
+    if f_cand is not None and f_cand["be_r"] is not None and f_cand["be_r"].w >= thresholds.min_pair_w and f_cand["be_r"].z >= 2.0:
+        h3_con = max(h3_con, 1.0)
+        h3_reas.append(f"strong early cross-block coupling (z={f_cand['be_r'].z:.2f}) contradicts fusion")
+    elif len(active_epochs) >= 4 and ep_js >= 0.60 and fuse_score == 0.0 and not mid_epochs_inactive:
+        h3_con = max(h3_con, 0.6)
+        h3_reas.append("stable intact composition from H0 through H4")
+    h3_obs = (
+        "powered" if (fuse_score > 0.0 or (w_fuse_e is not None and w_fuse_e >= thresholds.min_pair_w and w_fuse_l is not None and w_fuse_l >= thresholds.min_pair_w))
+        else ("partial" if len(active_epochs) >= 2 else "insufficient")
+    )
+    histories["H3"] = HistoryEvidence("H3", round(h3_sup, 3), round(h3_con, 3), h3_obs, tuple(h3_reas))
+
+    # H4 (Disintegration + Reassembly)
+    h4_sup = 0.0
+    h4_con = 0.0
+    h4_reas: list[str] = []
+    if len(mid_epochs_inactive) >= 1 and mid_pres is not None and mid_eff is not None and max_mid_dll is not None:
+        if mid_pres >= thresholds.theta_mid_pres and mid_eff >= thresholds.theta_eff_mid and max_mid_dll <= thresholds.theta_decouple and spec_loci_gap:
+            h4_sup = min(2.0, mid_pres / max(thresholds.theta_mid_pres, 1e-6))
+            h4_reas.append(f"powered intermediate decoupling (pres={mid_pres:.2f}, eff={mid_eff:.1f}, max_mid_dll={max_mid_dll:.2f})")
+        elif mid_eff < thresholds.theta_eff_mid:
+            h4_reas.append(f"unpowered intermediate gap (eff={mid_eff:.1f} < {thresholds.theta_eff_mid}); cannot separate H4 from N2")
+        if flank_llr is not None and flank_llr >= thresholds.theta_flank_cont:
+            h4_con = max(h4_con, 1.0)
+            h4_reas.append(f"preserved cis flanks (LLR={flank_llr:.2f}) contradict disassembly")
+    elif len(active_epochs) >= 4 and not mid_epochs_inactive:
+        h4_con = 1.0
+        h4_reas.append("no intermediate decoupling valley observed")
+    h4_obs = (
+        "powered" if (len(mid_epochs_inactive) >= 1 and mid_eff is not None and mid_eff >= thresholds.theta_eff_mid)
+        else ("powered" if len(active_epochs) >= 4 and not mid_epochs_inactive else "insufficient")
+    )
+    histories["H4"] = HistoryEvidence("H4", round(h4_sup, 3), round(h4_con, 3), h4_obs, tuple(h4_reas))
+
+    # H5 (Independent emergence / convergence)
+    h5_sup = 0.0
+    h5_con = 0.0
+    h5_reas: list[str] = []
+    if len(active_epochs) >= 2 and max_bridge_jl <= thresholds.theta_disjoint_j and ep_jl <= thresholds.theta_disjoint_j:
+        if ep_iso >= thresholds.theta_iso:
+            h5_sup = min(2.0, ep_iso / thresholds.theta_iso)
+            h5_reas.append(f"disjoint early/late loci with structural isomorphism Phi={ep_iso:.2f}")
+    elif len(active_epochs) >= 2 and ep_jl > 0.30:
+        h5_con = max(h5_con, 0.8)
+        h5_reas.append(f"shared early/late loci (ep_jl={ep_jl:.2f}) weigh against disjoint convergence")
+    if flank_llr is not None and flank_llr <= thresholds.theta_flank_orth:
+        h5_sup = max(h5_sup, min(1.5, abs(flank_llr) / abs(thresholds.theta_flank_orth)))
+        h5_reas.append(f"orthogonal cis flanks (LLR={flank_llr:.2f}; phase-limited on unphased 1240K)")
+    h5_obs = "powered" if len(active_epochs) >= 2 else "insufficient"
+    histories["H5"] = HistoryEvidence("H5", round(h5_sup, 3), round(h5_con, 3), h5_obs, tuple(h5_reas))
+
+    # N1 (Smooth macro-ancestry null)
+    max_adj = max(s.total_dll_adj_k1 for s in sums)
+    n1_sup = 0.0
+    n1_con = 0.0
+    n1_reas: list[str] = []
+    if len(active_epochs) == 0 and max_raw >= thresholds.theta_raw:
+        n1_sup = min(2.0, max_raw / max(thresholds.theta_raw, 1.0))
+        n1_reas.append(f"raw cohesion (max_raw={max_raw:.2f}) collapses under PC baseline (max_adj={max_adj:.2f})")
+    elif len(active_epochs) >= 1:
+        n1_con = min(2.0, max_adj / max(thresholds.theta_adj, 1.0))
+        n1_reas.append(f"{len(active_epochs)} epoch(s) clear PC-adjusted threshold (max_adj={max_adj:.2f})")
+    n1_obs = "powered" if (max_raw >= thresholds.theta_raw or len(active_epochs) >= 1) else "insufficient"
+    histories["N1"] = HistoryEvidence("N1", round(n1_sup, 3), round(n1_con, 3), n1_obs, tuple(n1_reas))
+
+    # 3. Determine epistemic_state across Codex's four categories
+    valley_conflict = (
+        h4_sup >= 1.0 and flank_llr is not None and flank_llr >= thresholds.theta_flank_cont
+    )
+    h2_h3_conflict = (branch_score > 0.0 and fuse_score > 0.0)
+    borderline_h3_vs_h1 = (
+        label == "H3"
+        and h1_score >= 0.40
+        and ep_js >= 0.50
+        and (
+            (fuse_diag.get("z_diff_r") is not None and float(fuse_diag["z_diff_r"]) < thresholds.theta_pair_jump + 0.8)
+            or (fuse_diag.get("z_bet_early_r") is not None and float(fuse_diag["z_bet_early_r"]) > 0.6)
+        )
+    )
+    borderline_h2_vs_h1 = (
+        label == "H2"
+        and h1_score >= 0.40
+        and ep_js >= 0.50
+        and branch_diag.get("z_excl_late_r") is not None
+        and float(branch_diag["z_excl_late_r"]) > -(thresholds.theta_br_excl + 0.8)
+    )
+    ambig_conflict = (
+        subtype == "ABSTAIN_AMBIGUOUS"
+        and sum(1 for h in ("H1", "H2", "H3", "H4", "H5") if histories[h].support >= 0.5) >= 2
+    )
+
+    top_post = cal_post.get(label, 0.0)
+    ranked_post = sorted(cal_post.items(), key=lambda kv: (-kv[1], kv[0]))
+    plausible = tuple(r for r, p in ranked_post if p >= 0.10 or (r in histories and histories[r].support >= 0.85))
+    competitors = [r for r, _ in ranked_post if r != label and not (label == "ABSTAIN" and r == "N2_gap")]
+    principal_comp = competitors[0] if competitors else None
+
+    if valley_conflict or h2_h3_conflict or borderline_h3_vs_h1 or borderline_h2_vs_h1 or ambig_conflict:
+        ep_state = "CONFLICTING_EVIDENCE"
+    elif label == "ABSTAIN" or (label != "N1" and len(active_epochs) <= 1 and fuse_score == 0.0 and branch_score == 0.0):
+        ep_state = "INSUFFICIENT_EVIDENCE"
+    elif label == "N1":
+        ep_state = "STRONG_EVIDENCE" if (top_post >= 0.85 and max_adj < 0.75 * thresholds.theta_adj) else "WEAK_EVIDENCE"
+    elif top_post >= 0.85 and breadth_l >= 4:
+        ep_state = "STRONG_EVIDENCE"
+    else:
+        ep_state = "WEAK_EVIDENCE"
+
+    # 4. Concise factual narrative summarizing support, conflict, and missing discriminators
+    ep_names = [f"H{t}" for t in active_epochs]
+    if ep_state == "INSUFFICIENT_EVIDENCE":
+        act_txt = f"Active module(s) observed in {', '.join(ep_names)}" if ep_names else "No epoch cleared the adjusted cohesion threshold"
+        miss_txt = "; ".join(missing[:2]) if missing else "discriminating transitions are unpowered"
+        narrative = f"{act_txt} ({subtype}). Insufficient evidence to separate competing histories ({miss_txt})."
+    elif ep_state == "CONFLICTING_EVIDENCE":
+        act_h = [h for h in ("H1", "H2", "H3", "H4", "H5") if histories[h].support >= 0.5]
+        narrative = (
+            f"Primary call {label} ({subtype}) under {env_key}, with conflicting observables actively supporting "
+            f"{' vs. '.join(act_h) if act_h else f'{label} vs. {principal_comp}'}. "
+            f"Calibrated posterior places P({label})={top_post:.2f} with principal competitor {principal_comp} "
+            f"(P={cal_post.get(principal_comp or '', 0.0):.2f})."
+        )
+    elif ep_state == "STRONG_EVIDENCE":
+        narrative = (
+            f"Strong evidence for {label} ({subtype}) across {', '.join(ep_names) if ep_names else 'all epochs'} "
+            f"under {env_key} (calibrated P({label})={top_post:.2f}; principal competitor {principal_comp} "
+            f"at P={cal_post.get(principal_comp or '', 0.0):.2f})."
+        )
+    else:
+        narrative = (
+            f"Weak evidence favoring {label} ({subtype}) under {env_key} (calibrated P({label})={top_post:.2f}); "
+            f"principal unrefuted competitor is {principal_comp} (P={cal_post.get(principal_comp or '', 0.0):.2f})"
+            + (f" ({missing[0]})." if missing else ".")
+        )
+
+    return EvolutionEvidence(
+        epistemic_state=ep_state,
+        histories=histories,
+        observation_envelope=obs_env,
+        calibrated_posteriors=cal_post,
+        plausible_histories=plausible,
+        principal_competitor=principal_comp,
+        missing_discriminators=tuple(missing),
+        narrative=narrative,
+    )
+
+
 def _make_call(
     label: str,
     subtype: str,
@@ -2910,6 +3255,8 @@ def _make_call(
     mid_pres: float | None,
     mid_eff: float | None,
     diagnostics: dict[str, Any],
+    *,
+    evidence: EvolutionEvidence | None = None,
 ) -> EvolutionCall:
     return EvolutionCall(
         label=label,
@@ -2928,4 +3275,5 @@ def _make_call(
         mid_presence_ratio=None if mid_pres is None else round(float(mid_pres), 4),
         mid_eff_carriers=None if mid_eff is None else round(float(mid_eff), 2),
         diagnostics=diagnostics,
+        evidence=evidence,
     )
