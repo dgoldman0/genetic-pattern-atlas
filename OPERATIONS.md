@@ -83,6 +83,42 @@ Repeat in a second fresh directory with three catalog workers and two benchmark 
 
 After verification, archive the complete output under `$ARCHIVE/by-manifest/<sha256>`, using the full digest of `$OUT/store/manifest.json`. If the directory already exists, compare its contents with the output and reuse it only on an exact match. To make a verified snapshot current, point the relative link `$ARCHIVE/atlas-catalog` at that directory. Keep every snapshot used by an existing study available at its recorded path.
 
+#### Replaying catalog studies
+
+Use the catalog manifest and the verified `PANEL` and `RELEASE` above. The reports for [recognition](audits/RECOGNITION.md#verification-and-reproduction), [biographies](audits/BIOGRAPHIES.md#verification-and-reproduction), [evolution](audits/EVOLUTION.md#verification-and-reproduction) and [hierarchy](audits/HIERARCHICAL.md#verification-and-reproduction) give the commands and expected files. Run each study in fresh output paths and compare its JSON output byte for byte with the archived report.
+
+Hierarchy starts with 16 previously selected candidates in [hierarchical_seeds.json](audits/hierarchical_seeds.json). Two enter both pattern pools, giving 18 placements. These candidates retain their original selection history. The runner checks the digest of the ordered definitions before loading the catalog and rejects missing or ineligible patterns. It can run without the evolution report. Pass `--evo-json audits/evolution.json` to check the source digest as well. The [provenance test](tests/test_research.py) compares the pattern lists with the original selections and their placements with the completed hierarchy.
+
+The [evolution simulations](audits/EVOLUTION_BENCHMARK.md#verification-and-reproduction) evaluated successive classifiers. The original benchmark searched five sets of thresholds. The next searched nine and added tests for changes in correlation across periods. The command options select experiments using the classifier in the running code. For a historical replay, use the source revision that produced the report. For a regression check, compare the same command, data and numerical environment before and after the software change.
+
+| Archived report in `audits/` | Source commit | Mode for `audits.evolution_benchmark` |
+| --- | --- | --- |
+| `evolution_benchmark.json` | `79d7120` | Default |
+| `evolution_benchmark_patch.json` | `d54ee53` | `--patch-eval` |
+| `evolution_calibration.json` | `51beb05` | `--calibrate-evidence` |
+
+To replay the original classifier without changing the checkout, export that revision from the repository root.
+
+```sh
+set -eu
+mkdir -p work
+SOURCE=$(mktemp -d "$PWD/work/evolution.XXXXXXXX")
+git archive 79d7120 pattern_atlas audits | tar -xf - -C "$SOURCE"
+```
+
+On the compute host, set `SOURCE` to the exported directory and `ARCHIVE` to the archive root. Use the [pinned numerical environment](#numerical-environment) with absolute paths for all inputs. Compare the output with the report in the same export.
+
+```sh
+set -eu
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+STORE="$ARCHIVE/by-manifest/91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41/store"
+cd "$SOURCE"
+nice -n 15 python3 -B -W error -m audits.evolution_benchmark \
+  --store "$STORE" --release-dir "$RELEASE" --panel-dir "$PANEL" \
+  --out original.json --workers 12
+cmp audits/evolution_benchmark.json original.json
+```
+
 #### Optional check of earlier window selection
 
 For the [coordinate check](audits/window_coverage.json), use the same `PANEL`, `ARCHIVE` and `OUT`. Set `STUDIES` to the public `medieval_jewish_diaspora` directory in the Jewish Genetics repository. The command checks both region tables and reads only marker positions, window definitions and saved profile column indices. It counts overlaps using the first template in each window in file order.

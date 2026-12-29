@@ -16,6 +16,35 @@ This repository separates a small, zero-dependency core format and query CLI fro
 4. **Separate reusable toolkit primitives from atlas builders.**
    - Code that operates on pattern vertices, competing sets, cross-scale edges, or `AtlasStore` records belongs in `pattern_atlas/`.
    - Discovery owns interval and identity checks, packed genotype access, general haplotype mixtures, masked prediction and ancestry controls. Keep the choice of review classes, split rules, short templates and cross-scale calibration here.
+5. **Keep each audit independently runnable.**
+   - An audit owns its question, candidate selection, controls, stopping rules and report. Put shared catalog analyses in `pattern_atlas/research/` and numerical operations on supplied arrays in `pattern_atlas/models/`.
+   - Import public functions from the library. Keep imports between audits out of study code. Models, builders and adapters must remain usable without the research layer.
+
+## Using the descriptive catalog in a study
+
+Pass the three verified input directories as `Path` objects. Load the catalog once before starting workers. Studies that inspect individual incidences also pass `load_incidences=True`.
+
+```python
+from pattern_atlas.research.inputs import load_catalog
+from pattern_atlas.research.patterns import index_patterns
+
+data = load_catalog(store_dir, panel_dir, release_dir)
+cohort = data.cohort
+reference_panel_rows = cohort.panel_rows[cohort.reference]
+patterns = index_patterns(data.store)
+```
+
+The loader checks the catalog manifest, toolkit versions, registry collection and panel files. It screens the roster returned with the packed genotypes and checks each person's role and family against the store. The chromosome index preserves template rank within each window, marker order and the constituents of local combinations.
+
+**Keep the two row orders distinct.** The role arrays index `cohort.members` in catalog, reference and fit order. Use `cohort.panel_rows` to translate those indices before reading genotypes. A study that orders people by panel row can use `cohort.panel_rows.argsort()` and apply that permutation to every aligned array.
+
+The `held_all` indices select one representative per reference family followed by one per fit family. The `fit_only` indices select the latter group. To reproduce a combined list ordered across both roles, sort the selected members by `master_id`.
+
+Each member retains the screened registry and panel records in `member.registry` and `member.roster`. Use these records for date text and interval bounds. Biographies uses the panel country with `member.region(prefer_registry=False)`. Evolution requests the registry country first with `prefer_registry=True`. The eight biography eras and five evolution horizons have separate functions in `research.chronology`. Other dating rules and family splits belong to the study that defines them.
+
+Evolution and hierarchy call `research.evolution.build_evolution_state(data, patterns, workers=workers)` to fit pattern observations and project ancestry covariates. The functions in `research.controls` fit residual models on discovery rows, then apply them to held-out rows. Pass the study's explicit split and penalty choices through the analysis. Keep inherited pattern selections in [verified study inputs](OPERATIONS.md#replaying-catalog-studies).
+
+The [dependency tests](tests/test_architecture.py) check imports and direct reads of named registry and panel files. They list individual exceptions for the unfinished autosomal branch study. As each caller migrates, remove its exception and any unused compatibility import. The shared marker exclusion is `adapters.discovery.in_masked_region`, and the two-copy mixture fit is `models.recognition.fit_two_copy_em`.
 
 ## Catalog and package naming
 

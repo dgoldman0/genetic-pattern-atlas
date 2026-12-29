@@ -101,7 +101,8 @@ pattern_atlas/
   adapters/          Single narrow read-only boundary to Discovery, Registry, and panels
   models/            Short templates, copy-aware recognition, multi-chromosome evolution, self-nesting hierarchies, and prediction
   builders/          Family partitions, multi-scale fitting and local pattern discovery
-audits/              Production designs, evidence checks and results
+  research/          Verified catalog cohorts, chromosome indexes, observations and ancestry controls
+audits/              Study designs, runners, evidence checks and results
 studies/             16 digest-sealed historical validation studies (frozen)
 tests/               Unit tests for pattern_atlas and archive verification
 verify.py            Compact manifest verifier and published-study replay tool
