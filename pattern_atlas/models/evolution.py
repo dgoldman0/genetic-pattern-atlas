@@ -1,0 +1,2020 @@
+"""Multi-chromosome pattern evolution models across Composition, Structure, and Genealogy.
+
+Implements the pre-registered soft-posterior composite mixture, structural metrics
+(Tier S1 modular topology and Tier S2 conditional interactions), cis-flank continuity,
+and blinded evolutionary-history classification (`EvolutionTracker`) specified in
+`audits/EVOLUTION_BENCHMARK_DESIGN.md`.
+
+All inputs are local two-copy posteriors or chromosome-pair likelihood ratios from
+`pattern_atlas.models.recognition`. Missing observations marginalize cleanly without
+hard marker-count or carrier-probability binarization.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from hashlib import sha256
+from itertools import permutations
+import math
+from typing import Any
+
+import numpy as np
+from scipy.optimize import minimize
+
+from .recognition import TwoCopyModel, two_copy_posterior
+
+_EPS = 1e-8
+_LOG_EPS = 1e-300
+
+
+@dataclass(frozen=True)
+class LocusObservation:
+    """Per-epoch local recognition sufficient statistics at one genomic locus.
+
+    `ratio_mat` has shape `(N, S, S)` where
+    `ratio_mat[i, c1, c2] = P(x_{i,l} | c1, c2) / P_global(x_{i,l})`.
+    Unobserved individuals have `ratio_mat[i] = 1.0` everywhere, yielding exact
+    likelihood factor `1.0` for any chromosome distribution `(q1, q2)`.
+
+    For binary-only layers (e.g., `local_combination` chain posteriors `p_carry`
+    under global prior `pi_carry`), `ratio_mat` is built with `S = 2` directly
+    from `p_carry` and `pi_carry` via `locus_obs_from_binary_posterior`.
+    """
+
+    locus_id: str
+    chrom: int
+    tier: str                      # "short_ld" | "local_combination" | "rare_pair"
+    n_states: int                  # S >= 2; state 0 is background
+    global_pi: np.ndarray          # (S,) global chromosome prior summing to 1
+    ratio_mat: np.ndarray          # (N, S, S) symmetric non-negative likelihood ratios
+    observed_mask: np.ndarray      # (N,) bool: at least 1 observed marker
+    call_frac: np.ndarray          # (N,) float64 fraction of locus markers observed
+    binary_like: bool = False      # True when ratio_mat encodes carrier-level S=2 Bayes factor
+    flank_post: np.ndarray | None = None  # optional (N, F) soft cis-flank template posteriors
+    flank_cm: float = 1.0          # genetic distance (cM) from focal locus to flank
+
+
+@dataclass(frozen=True)
+class TierS2Observation:
+    """Per-epoch soft-posterior sufficient statistics for a 4-cell conditional interaction.
+
+    `cell_post` has shape `(N, 4)` in order `(AXC, AXD, BXC, BXD)` (exact carrier
+    posteriors for the four local flank-core-flank combinations; `NaN` when unobserved),
+    and `partner_post` has shape `(N,)` for the distant-chromosome partner `Y`.
+    """
+
+    pair_id: str
+    focal_chrom: int
+    partner_chrom: int
+    cell_post: np.ndarray          # (N, 4) float64 in [0, 1] or NaN
+    partner_post: np.ndarray       # (N,) float64 in [0, 1] or NaN
+
+
+@dataclass(frozen=True)
+class EpochData:
+    """Discovery and replication observations for one chronological epoch."""
+
+    epoch: int
+    loci_disc: tuple[LocusObservation, ...]
+    loci_rep: tuple[LocusObservation, ...]
+    cov_disc: np.ndarray           # (N_disc, P) standardized LOCO PCs + assay indicators
+    cov_rep: np.ndarray            # (N_rep, P)
+    s2_disc: tuple[TierS2Observation, ...] = ()
+    s2_rep: tuple[TierS2Observation, ...] = ()
+
+
+@dataclass(frozen=True)
+class BaselineFit:
+    """Per-locus chromosome-state baseline model (intercept-only or PC-adjusted)."""
+
+    weights: np.ndarray            # (P + 1, S - 1) softmax weights (col 0 = intercept)
+    mean_beta: np.ndarray          # (S,) mean baseline chromosome distribution on discovery
+
+
+@dataclass(frozen=True)
+class CompositeFit:
+    """Fitted K-component multi-chromosome composite latent mixture."""
+
+    k_components: int
+    rho: np.ndarray                # (K,) component prevalences (sum < 1; remainder is bg)
+    alpha: tuple[np.ndarray, ...]  # length C_loci; each shape (K, S_l) chromosome state dist
+    w_state: tuple[np.ndarray, ...]  # length C_loci; each shape (K, S_l - 1) excess loading
+    w_locus: np.ndarray            # (K, C_loci) total locus excess loading
+    ll_disc: float
+    ll_rep: float
+    post_disc: np.ndarray          # (N_disc, K + 1) col 0 = background, cols 1..K = modules
+    post_rep: np.ndarray           # (N_rep, K + 1)
+
+
+@dataclass(frozen=True)
+class ModuleRecord:
+    """One replicated composite pattern manifestation in a single epoch."""
+
+    epoch: int
+    comp_idx: int
+    rho_rep: float
+    w_state: tuple[np.ndarray, ...]  # length C_loci; each (S_l - 1,)
+    w_locus: np.ndarray              # (C_loci,)
+    active_loci: tuple[int, ...]
+    coupling_mat: np.ndarray         # (A, A) excess cross-chrom coupling among active_loci
+    post_rep: np.ndarray             # (N_rep,) module carrier posterior
+
+
+@dataclass(frozen=True)
+class S2EpochSummary:
+    """Per-epoch Tier S2 interaction statistics on discovery and replication."""
+
+    pair_id: str
+    focal_chrom: int
+    partner_chrom: int
+    contrast_disc: float
+    contrast_rep: float
+    se_rep: float
+    z_rep: float
+    n_min_disc: float
+    n_min_rep: float
+    rates_rep: tuple[float, float, float, float]
+    best_partition_disc: int
+    best_partition_rep: int
+    partition_score_rep: float
+    underpowered: bool
+
+
+@dataclass(frozen=True)
+class EpochSummary:
+    """Per-epoch discovery-fit, replication-scored structural summary."""
+
+    epoch: int
+    n_disc: int
+    n_rep: int
+    total_dll_raw_k1: float
+    total_dll_adj_k1: float
+    total_dll_adj_k2_vs_k1: float
+    mean_dll_raw_k1: float
+    mean_dll_adj_k1: float
+    k_selected: int
+    modules: tuple[ModuleRecord, ...]
+    k2_overlap_locus: float
+    k2_overlap_state: float
+    k2_exclusivity_rep: float      # negative => mutually exclusive daughter branches
+    mean_beta_rep: tuple[np.ndarray, ...]
+    eff_carriers_rep: tuple[np.ndarray, ...]  # length C_loci; (S_l - 1,) expected carriers
+    s2_summaries: tuple[S2EpochSummary, ...] = ()
+    k1_module: ModuleRecord | None = None
+    k2_modules: tuple[ModuleRecord, ...] = ()
+
+
+def rethreshold_epoch_summary(s: EpochSummary, thresholds: TrackerThresholds) -> EpochSummary:
+    """Re-select K in {0, 1, 2} on an already-fitted EpochSummary without re-running EM."""
+    if s.total_dll_adj_k1 < thresholds.theta_adj:
+        k_sel = 0
+        mods: tuple[ModuleRecord, ...] = ()
+    elif s.k2_modules and s.total_dll_adj_k2_vs_k1 >= thresholds.theta_k2:
+        k_sel = 2
+        mods = s.k2_modules
+    elif s.k1_module is not None:
+        k_sel = 1
+        mods = (s.k1_module,)
+    else:
+        k_sel = s.k_selected
+        mods = s.modules
+    return EpochSummary(
+        epoch=s.epoch,
+        n_disc=s.n_disc,
+        n_rep=s.n_rep,
+        total_dll_raw_k1=s.total_dll_raw_k1,
+        total_dll_adj_k1=s.total_dll_adj_k1,
+        total_dll_adj_k2_vs_k1=s.total_dll_adj_k2_vs_k1,
+        mean_dll_raw_k1=s.mean_dll_raw_k1,
+        mean_dll_adj_k1=s.mean_dll_adj_k1,
+        k_selected=k_sel,
+        modules=mods,
+        k2_overlap_locus=s.k2_overlap_locus,
+        k2_overlap_state=s.k2_overlap_state,
+        k2_exclusivity_rep=s.k2_exclusivity_rep,
+        mean_beta_rep=s.mean_beta_rep,
+        eff_carriers_rep=s.eff_carriers_rep,
+        s2_summaries=s.s2_summaries,
+        k1_module=s.k1_module,
+        k2_modules=s.k2_modules,
+    )
+
+
+@dataclass(frozen=True)
+class TrackerThresholds:
+    """Calibrated decision and abstention thresholds for `EvolutionTracker`."""
+
+    theta_adj: float = 12.0          # min held-out total LL gain (K=1 vs K=0) to call module
+    theta_raw: float = 12.0          # min held-out raw LL gain to distinguish N1 from low power
+    theta_k2: float = 8.0            # min held-out total LL gain (K=2 vs K=1) to call 2 modules
+    theta_active_w: float = 0.08     # min excess loading to mark a locus active in a module
+    theta_step_j: float = 0.25       # min adjacent-epoch Jaccard for continuous transition
+    theta_disjoint_j: float = 0.12   # max locus Jaccard for disjoint modules / convergence
+    theta_iso: float = 0.55          # min unlabeled structural isomorphism for convergence
+    theta_excl: float = -0.20        # max carrier-weighted cross-branch correlation for branching exclusivity
+    theta_fuse_jump: float = 0.05    # min cross-module coupling jump for fusion
+    theta_decouple: float = 4.0      # max intermediate total LL gain for observed decoupling
+    theta_mid_pres: float = 0.35     # min intermediate constituent retention ratio for H4
+    theta_eff_mid: float = 8.0       # min intermediate expected carrier count for H4 power
+    theta_flank_cont: float = 2.0    # cis-flank LLR favoring smooth decay continuity (N2b->H1)
+    theta_flank_orth: float = -2.0   # cis-flank LLR favoring orthogonal independent origin (H5b)
+    theta_s2_z: float = 2.6          # min |z| on replication for Tier S2 interaction
+    theta_s2_flip_z: float = 3.0     # min |z_diff| for Tier S2 sign inversion (H2b)
+    theta_perm_p: float = 0.15       # max epoch-order permutation p-value for H1b chain
+    delta_abstain: float = 0.15      # ambiguity margin on top-two history scores
+
+
+@dataclass(frozen=True)
+class EvolutionCall:
+    """Blinded evolutionary-history classification and diagnostic breakdown."""
+
+    label: str                       # H1 | H2 | H3 | H4 | H5 | N1 | ABSTAIN
+    subtype: str                     # H1a | H1b_loc | H1b_all | H1_flank | H2a | H2b | H3 | H4 | H5a | H5b | NULL_ANCESTRY | ABSTAIN_GAP | ABSTAIN_LOW_POWER | ABSTAIN_AMBIGUOUS
+    scores: dict[str, float]
+    epoch_k: tuple[int, ...]
+    epoch_dll_raw: tuple[float, ...]
+    epoch_dll_adj: tuple[float, ...]
+    step_j_state: tuple[float, ...]
+    step_j_locus: tuple[float, ...]
+    endpoint_j_state: float
+    endpoint_j_locus: float
+    endpoint_iso: float
+    perm_p_chain: float | None
+    flank_llr: float | None
+    mid_presence_ratio: float | None
+    mid_eff_carriers: float | None
+    diagnostics: dict[str, Any] = field(default_factory=dict)
+
+
+def _seed_int(token: str) -> int:
+    return int.from_bytes(sha256(token.encode("utf-8")).digest()[:8], "little")
+
+
+def locus_obs_from_two_copy(
+    obs: np.ndarray,
+    model: TwoCopyModel,
+    *,
+    locus_id: str,
+    chrom: int,
+    tier: str,
+    mode: str = "pseudohaploid",
+    flank_post: np.ndarray | None = None,
+    flank_cm: float = 1.0,
+) -> LocusObservation:
+    """Build exact `LocusObservation` sufficient statistics from raw marker calls."""
+    gamma, _ = two_copy_posterior(obs, model, model, mode=mode)
+    pi = np.clip(np.asarray(model.pi, dtype=np.float64), _EPS, 1.0)
+    pi = pi / pi.sum()
+    prior_pair = np.outer(pi, pi)
+    ratio = gamma / np.maximum(prior_pair[None, :, :], _LOG_EPS)
+
+    if mode == "pseudohaploid":
+        valid = obs >= 0
+    else:
+        valid = (obs >= 0) & (obs <= 2)
+    observed = valid.any(axis=1)
+    call_frac = valid.mean(axis=1).astype(np.float64) if obs.shape[1] > 0 else np.zeros(obs.shape[0])
+    # Exact 1.0 matrix for unobserved rows (zero numerical drift)
+    if (~observed).any():
+        ratio[~observed] = 1.0
+    # Enforce exact symmetry
+    ratio = 0.5 * (ratio + np.swapaxes(ratio, 1, 2))
+    return LocusObservation(
+        locus_id=locus_id,
+        chrom=int(chrom),
+        tier=str(tier),
+        n_states=int(model.n_states),
+        global_pi=pi,
+        ratio_mat=ratio.astype(np.float64, copy=False),
+        observed_mask=observed,
+        call_frac=call_frac,
+        binary_like=False,
+        flank_post=None if flank_post is None else np.asarray(flank_post, dtype=np.float64),
+        flank_cm=float(flank_cm),
+    )
+
+
+def locus_obs_from_binary_posterior(
+    p_carry: np.ndarray,
+    pi_carry: float,
+    *,
+    locus_id: str,
+    chrom: int,
+    tier: str,
+    call_frac: np.ndarray | None = None,
+    flank_post: np.ndarray | None = None,
+    flank_cm: float = 1.0,
+) -> LocusObservation:
+    """Wrap scalar carrier posteriors `P(Z >= 1 | x)` (`NaN` = missing) as `S = 2` locus obs.
+
+    Constructs `ratio_mat` so that for any probability `gamma = P(Z >= 1 | Y)`:
+      `[1 - gamma, gamma] @ ratio_mat[i] @ [1, 0]` (or symmetric carrier update)
+    reproduces `(p / pi) * gamma + ((1 - p) / (1 - pi)) * (1 - gamma)`.
+    Using `binary_like = True`, the composite likelihood uses `r0 = (1-p)/(1-pi)` and
+    `r1 = p/pi` directly on copy 1 with dummy copy 2 weight `[1, 0]`.
+    """
+    p = np.asarray(p_carry, dtype=np.float64)
+    n = len(p)
+    pi1 = float(np.clip(pi_carry, 1e-5, 1.0 - 1e-5))
+    pi0 = 1.0 - pi1
+    obs_mask = np.isfinite(p)
+    p_clean = np.where(obs_mask, np.clip(p, 0.0, 1.0), pi1)
+    r0 = (1.0 - p_clean) / pi0
+    r1 = p_clean / pi1
+    ratio = np.ones((n, 2, 2), dtype=np.float64)
+    ratio[:, 0, 0] = r0
+    ratio[:, 1, 0] = r1
+    ratio[:, 0, 1] = r1
+    ratio[:, 1, 1] = r1
+    if (~obs_mask).any():
+        ratio[~obs_mask] = 1.0
+    if call_frac is None:
+        cf = obs_mask.astype(np.float64)
+    else:
+        cf = np.asarray(call_frac, dtype=np.float64)
+    return LocusObservation(
+        locus_id=locus_id,
+        chrom=int(chrom),
+        tier=str(tier),
+        n_states=2,
+        global_pi=np.array([pi0, pi1], dtype=np.float64),
+        ratio_mat=ratio,
+        observed_mask=obs_mask,
+        call_frac=cf,
+        binary_like=True,
+        flank_post=None if flank_post is None else np.asarray(flank_post, dtype=np.float64),
+        flank_cm=float(flank_cm),
+    )
+
+
+def _binarize_locus_obs(loc: LocusObservation, thresh: float = 0.8) -> LocusObservation:
+    """Hard-threshold ablation (`HardBinary`): converts soft posteriors to {0, 1} calls."""
+    n = loc.ratio_mat.shape[0]
+    s = loc.n_states
+    pi = loc.global_pi
+    if loc.binary_like:
+        # Recover p_carry from r1 = p / pi1
+        p1 = np.clip(loc.ratio_mat[:, 1, 0] * pi[1], 0.0, 1.0)
+        hard = np.where(loc.observed_mask, (p1 >= thresh).astype(np.float64), np.nan)
+        # Smooth slightly to keep finite log-likelihoods
+        hard_sm = np.where(np.isfinite(hard), np.where(hard > 0.5, 0.995, 0.005), np.nan)
+        return locus_obs_from_binary_posterior(
+            hard_sm,
+            float(pi[1]),
+            locus_id=loc.locus_id,
+            chrom=loc.chrom,
+            tier=loc.tier,
+            call_frac=loc.call_frac,
+            flank_post=loc.flank_post,
+            flank_cm=loc.flank_cm,
+        )
+    # Multi-state: compute carrier posterior P(at least one copy in state k)
+    prior_pair = np.outer(pi, pi)
+    gamma = loc.ratio_mat * prior_pair[None, :, :]
+    gamma /= np.maximum(gamma.sum(axis=(1, 2), keepdims=True), _LOG_EPS)
+    # Compute state carrier probs for k=1..S-1
+    p_states = np.zeros((n, s - 1), dtype=np.float64)
+    for k in range(1, s):
+        p_states[:, k - 1] = gamma[:, k, :].sum(axis=1) + gamma[:, :, k].sum(axis=1) - gamma[:, k, k]
+    best_k = np.argmax(p_states, axis=1) + 1
+    best_p = np.max(p_states, axis=1)
+    # Construct hard indicator ratio matrix (observed non-carrier -> (0,0), carrier -> (best_k, 0))
+    new_gamma = np.full((n, s, s), 1e-4 / (s * s), dtype=np.float64)
+    for i in range(n):
+        if not loc.observed_mask[i]:
+            new_gamma[i] = prior_pair
+            continue
+        if best_p[i] >= thresh:
+            k = int(best_k[i])
+            new_gamma[i, k, 0] += 0.495
+            new_gamma[i, 0, k] += 0.495
+        else:
+            new_gamma[i, 0, 0] += 0.99
+    new_gamma /= new_gamma.sum(axis=(1, 2), keepdims=True)
+    new_ratio = new_gamma / np.maximum(prior_pair[None, :, :], _LOG_EPS)
+    if (~loc.observed_mask).any():
+        new_ratio[~loc.observed_mask] = 1.0
+    return LocusObservation(
+        locus_id=loc.locus_id,
+        chrom=loc.chrom,
+        tier=loc.tier,
+        n_states=s,
+        global_pi=pi,
+        ratio_mat=new_ratio,
+        observed_mask=loc.observed_mask,
+        call_frac=loc.call_frac,
+        binary_like=False,
+        flank_post=loc.flank_post,
+        flank_cm=loc.flank_cm,
+    )
+
+
+def _softmax_rows(logits: np.ndarray) -> np.ndarray:
+    """Row-wise softmax with state 0 fixed at logit 0."""
+    # logits shape (N, S - 1) -> probs shape (N, S)
+    n, sm1 = logits.shape
+    full = np.zeros((n, sm1 + 1), dtype=np.float64)
+    full[:, 1:] = np.clip(logits, -20.0, 20.0)
+    mx = full.max(axis=1, keepdims=True)
+    ex = np.exp(full - mx)
+    probs = ex / np.maximum(ex.sum(axis=1, keepdims=True), _LOG_EPS)
+    return np.clip(probs, 1e-6, 1.0 - 1e-6)
+
+
+def _design_matrix(cov: np.ndarray, use_covariates: bool) -> np.ndarray:
+    n = cov.shape[0]
+    if not use_covariates or cov.shape[1] == 0:
+        return np.ones((n, 1), dtype=np.float64)
+    return np.hstack([np.ones((n, 1), dtype=np.float64), cov.astype(np.float64, copy=False)])
+
+
+def fit_locus_baseline(
+    loc: LocusObservation,
+    cov: np.ndarray,
+    *,
+    use_covariates: bool = True,
+    l2_reg: float = 5.0,
+) -> BaselineFit:
+    """Fit exact coverage-unbiased chromosome-state baseline `beta(PC)` via L-BFGS.
+
+    Maximizes the exact marginal log-likelihood of observed marker ratios under
+    independent background chromosomes (`L0 = beta^T R beta` for two-copy loci,
+    or `r0*(1-beta1) + r1*beta1` for binary-like loci), with L2 shrinkage on
+    non-intercept covariate weights.
+    """
+    x_mat = _design_matrix(cov, use_covariates)
+    obs = loc.observed_mask
+    s = loc.n_states
+    p_dim = x_mat.shape[1]
+    sm1 = s - 1
+
+    # Initialize intercept from global prior
+    w0 = np.zeros((p_dim, sm1), dtype=np.float64)
+    pi = np.clip(loc.global_pi, 1e-5, 1.0 - 1e-5)
+    w0[0, :] = np.log(pi[1:] / pi[0])
+
+    if int(obs.sum()) < 5:
+        beta_all = _softmax_rows(x_mat @ w0)
+        return BaselineFit(weights=w0, mean_beta=beta_all.mean(axis=0))
+
+    x_obs = x_mat[obs]
+    r_obs = loc.ratio_mat[obs]  # (N_obs, S, S)
+    is_bin = loc.binary_like
+
+    def _neg_ll_and_grad(w_flat: np.ndarray) -> tuple[float, np.ndarray]:
+        w = w_flat.reshape(p_dim, sm1)
+        probs = _softmax_rows(x_obs @ w)  # (N_obs, S)
+        if is_bin:
+            r_vec = r_obs[:, :, 0]  # (N_obs, 2)
+            lik = np.maximum((probs * r_vec).sum(axis=1), _LOG_EPS)
+            # d log(lik) / d probs_k = r_vec_k / lik
+            # d log(lik) / d logit_k = probs_k * (r_vec_k / lik - 1)
+            dl_deta = probs[:, 1:] * (r_vec[:, 1:] / lik[:, None] - 1.0)
+        else:
+            # v[i, c1] = sum_{c2} R[i, c1, c2] * probs[i, c2]
+            v = np.einsum("nij,nj->ni", r_obs, probs)
+            lik = np.maximum((probs * v).sum(axis=1), _LOG_EPS)
+            # Because L = p^T R p with symmetric R:
+            # d log L / d p = 2 * v / L; d log L / d eta_k = 2 * p_k * (v_k / L - 1)
+            dl_deta = 2.0 * probs[:, 1:] * (v[:, 1:] / lik[:, None] - 1.0)
+
+        # Tiny prior on intercept (0.05) to avoid +/-inf when a state has 0 carriers
+        reg_mask = np.full((p_dim, sm1), l2_reg, dtype=np.float64)
+        reg_mask[0, :] = 0.05
+        w_diff = w.copy()
+        w_diff[0, :] -= w0[0, :]
+        nll = -float(np.log(lik).sum()) + 0.5 * float((reg_mask * (w_diff ** 2)).sum())
+        grad = -(x_obs.T @ dl_deta) + reg_mask * w_diff
+        return nll, grad.ravel()
+
+    res = minimize(
+        _neg_ll_and_grad,
+        w0.ravel(),
+        method="L-BFGS-B",
+        jac=True,
+        options={"maxiter": 60, "ftol": 1e-9},
+    )
+    w_hat = res.x.reshape(p_dim, sm1)
+    beta_all = _softmax_rows(x_mat @ w_hat)
+    mean_beta = beta_all[obs].mean(axis=0)
+    mean_beta = np.clip(mean_beta, 1e-6, 1.0)
+    mean_beta /= mean_beta.sum()
+    return BaselineFit(weights=w_hat, mean_beta=mean_beta)
+
+
+def predict_locus_baseline(
+    fit: BaselineFit,
+    cov: np.ndarray,
+    *,
+    use_covariates: bool = True,
+) -> np.ndarray:
+    """Predict per-individual baseline chromosome distribution `(N, S)`."""
+    x_mat = _design_matrix(cov, use_covariates)
+    probs = _softmax_rows(x_mat @ fit.weights)
+    probs /= probs.sum(axis=1, keepdims=True)
+    return probs
+
+
+def _precompute_locus_factors(
+    loci: tuple[LocusObservation, ...],
+    betas: list[np.ndarray],
+) -> tuple[np.ndarray, list[np.ndarray], np.ndarray]:
+    """Precompute `log_L0 (N,)`, `V_list [len C, each (N, S_l)]`, and excess residuals `(N, U)`.
+
+    For each locus `l` and individual `i`:
+    - `L0[i, l]`: exact likelihood ratio under background `beta[i, l]` on both copies
+      (or binary baseline `beta[i, l]` for `binary_like`).
+    - `V[i, s]`: exact likelihood ratio when copy 1 is state `s` and copy 2 is `beta[i, l]`,
+      normalized by `L0[i, l]` so that `sum_s alpha[s] * V_norm[i, s] = L1[i, l] / L0[i, l]`.
+    """
+    n = loci[0].ratio_mat.shape[0]
+    log_l0 = np.zeros(n, dtype=np.float64)
+    v_norm_list: list[np.ndarray] = []
+    resid_cols: list[np.ndarray] = []
+
+    for loc, beta in zip(loci, betas, strict=True):
+        if loc.binary_like:
+            v = loc.ratio_mat[:, :, 0]  # (N, 2)
+            l0 = np.maximum((beta * v).sum(axis=1), _LOG_EPS)
+            # Posterior carrier probability under baseline beta
+            p_car = (beta[:, 1] * v[:, 1]) / l0
+            e_car = np.where(loc.observed_mask, p_car - beta[:, 1], 0.0)
+            resid_cols.append(e_car[:, None])
+        else:
+            v = np.einsum("nij,nj->ni", loc.ratio_mat, beta)  # (N, S)
+            l0 = np.maximum((beta * v).sum(axis=1), _LOG_EPS)
+            # Expected carrier indicator per non-bg state under baseline beta
+            # P(c1=s or c2=s | x, beta) = (2 * beta_s * v_s - beta_s^2 * R_ss) / l0
+            diag_r = np.diagonal(loc.ratio_mat, axis1=1, axis2=2)  # (N, S)
+            p_car = (2.0 * beta[:, 1:] * v[:, 1:] - (beta[:, 1:] ** 2) * diag_r[:, 1:]) / l0[:, None]
+            p_car = np.clip(p_car, 0.0, 1.0)
+            exp_bg = 1.0 - (1.0 - beta[:, 1:]) ** 2
+            e_car = np.where(loc.observed_mask[:, None], p_car - exp_bg, 0.0)
+            resid_cols.append(e_car)
+        log_l0 += np.log(l0)
+        v_norm = v / l0[:, None]
+        if (~loc.observed_mask).any():
+            v_norm[~loc.observed_mask] = 1.0
+        v_norm_list.append(v_norm)
+
+    resid_mat = np.hstack(resid_cols) if resid_cols else np.zeros((n, 0), dtype=np.float64)
+    return log_l0, v_norm_list, resid_mat
+
+
+def _cross_chrom_cov(resid: np.ndarray, state_chroms: np.ndarray) -> np.ndarray:
+    """Cross-chromosome excess covariance matrix with within-chromosome blocks zeroed."""
+    n = max(resid.shape[0], 1)
+    cov = (resid.T @ resid) / float(n)
+    same = state_chroms[:, None] == state_chroms[None, :]
+    cov[same] = 0.0
+    return cov
+
+
+def _pack_loci_for_em(
+    loci: tuple[LocusObservation, ...],
+    betas: list[np.ndarray],
+    mean_betas: list[np.ndarray],
+    log_l0_per_locus: list[np.ndarray],
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Pack ragged loci into padded contiguous arrays for fully vectorized EM across all loci.
+
+    Returns `(beta_pad (C, N, S), mb_pad (C, S), inv_l0 (C, N), obs_mask (C, N),
+              r_bin (C, N, S), r_mat (C, N, S, S), is_bin (C,))`.
+    """
+    c_len = len(loci)
+    n = loci[0].ratio_mat.shape[0]
+    s_max = max(loc.n_states for loc in loci)
+    beta_pad = np.zeros((c_len, n, s_max), dtype=np.float64)
+    mb_pad = np.zeros((c_len, s_max), dtype=np.float64)
+    inv_l0 = np.ones((c_len, n), dtype=np.float64)
+    obs_mask = np.zeros((c_len, n), dtype=bool)
+    r_bin = np.zeros((c_len, n, s_max), dtype=np.float64)
+    r_mat = np.zeros((c_len, n, s_max, s_max), dtype=np.float64)
+    is_bin = np.zeros(c_len, dtype=bool)
+
+    for i, (loc, b, mb, ll0) in enumerate(zip(loci, betas, mean_betas, log_l0_per_locus, strict=True)):
+        s = loc.n_states
+        beta_pad[i, :, :s] = b
+        mb_pad[i, :s] = mb
+        inv_l0[i] = np.exp(-ll0)
+        obs_mask[i] = loc.observed_mask
+        is_bin[i] = loc.binary_like
+        if loc.binary_like:
+            r_bin[i, :, :s] = loc.ratio_mat[:, :, 0]
+        else:
+            r_mat[i, :, :s, :s] = loc.ratio_mat
+    return beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin
+
+
+def _eval_packed_likelihoods(
+    alpha_pad: np.ndarray,          # (C, K+1, S)
+    beta_pad: np.ndarray,           # (C, N, S)
+    mb_pad: np.ndarray,             # (C, S)
+    inv_l0: np.ndarray,             # (C, N)
+    obs_mask: np.ndarray,           # (C, N)
+    r_bin: np.ndarray,              # (C, N, S)
+    r_mat: np.ndarray,              # (C, N, S, S)
+    is_bin: np.ndarray,             # (C,)
+    state_valid: np.ndarray,        # (C, S) bool
+    *,
+    need_exp: bool = True,
+) -> tuple[np.ndarray, np.ndarray | None, np.ndarray | None]:
+    """Vectorized likelihood ratios across all C loci simultaneously.
+
+    Returns `(log_lr_sum (N, K+1), q (C, N, K+1, S) or None, exp_state (C, N, K+1, S) or None)`.
+    """
+    c_len, n, s_max = beta_pad.shape
+    k_all = alpha_pad.shape[1]
+    eta = np.where(state_valid[:, None, :], np.clip(alpha_pad, 1e-6, 1.0) / np.maximum(mb_pad[:, None, :], 1e-6), 0.0)
+    # q shape (C, N, K+1, S)
+    q = beta_pad[:, :, None, :] * eta[:, None, :, :]
+    q_sum = np.maximum(q.sum(axis=3, keepdims=True), _LOG_EPS)
+    q /= q_sum
+
+    # Compute effective per-state emission vector v_eff (C, N, S)
+    v_eff = np.empty((c_len, n, s_max), dtype=np.float64)
+    if is_bin.any():
+        v_eff[is_bin] = r_bin[is_bin]
+    not_bin = ~is_bin
+    if not_bin.any():
+        # Copy 2 is non-carrier background q[:, :, 0, :]
+        v_eff[not_bin] = np.einsum("cnij,cnj->cni", r_mat[not_bin], q[not_bin, :, 0, :])
+
+    num = q * v_eff[:, :, None, :]                 # (C, N, K+1, S)
+    lik = np.maximum(num.sum(axis=3), _LOG_EPS)    # (C, N, K+1)
+    lr = lik * inv_l0[:, :, None]                  # (C, N, K+1)
+    log_lr = np.where(obs_mask[:, :, None], np.log(np.maximum(lr, _LOG_EPS)), 0.0)
+    log_lr_sum = log_lr.sum(axis=0)                # (N, K+1)
+
+    if not need_exp:
+        return log_lr_sum, None, None
+    exp_state = num / lik[:, :, :, None]
+    unobs = ~obs_mask
+    if unobs.any():
+        exp_state[unobs] = q[unobs]
+    return log_lr_sum, q, exp_state
+
+
+def _run_composite_em(
+    packed: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+    state_valid: np.ndarray,
+    init_resp: np.ndarray,
+    *,
+    dirichlet_alpha: float = 2.0,
+    max_iter: int = 18,
+    tol: float = 2e-2,
+) -> tuple[np.ndarray, np.ndarray, float, np.ndarray]:
+    """Fully vectorized deterministic EM for (K+1)-component PC-tilted composite mixture.
+
+    Component 0 models true non-carrier background while preserving per-individual LOCO PC offsets.
+    Returns `(rho_modules (K,), alpha_pad (C, K+1, S), total_ll_gain, post (N, K+1))`.
+    """
+    beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin = packed
+    c_len, n, s_max = beta_pad.shape
+    k_all = init_resp.shape[1]
+    resp = np.clip(init_resp.astype(np.float64, copy=True), 1e-6, 1.0)
+    resp /= resp.sum(axis=1, keepdims=True)
+
+    mix = np.clip(resp.mean(axis=0), 0.005, 0.98)
+    mix /= mix.sum()
+    alpha_pad = np.broadcast_to(mb_pad[:, None, :], (c_len, k_all, s_max)).copy()
+
+    # Initial M-step from seed responsibilities
+    _, _, exp_st = _eval_packed_likelihoods(
+        alpha_pad, beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin, state_valid, need_exp=True
+    )
+    assert exp_st is not None
+    counts = np.einsum("nk,cnks->cks", resp, exp_st)
+    num = np.where(state_valid[:, None, :], counts + dirichlet_alpha * mb_pad[:, None, :], 0.0)
+    alpha_pad = num / np.maximum(num.sum(axis=2, keepdims=True), _LOG_EPS)
+
+    prev_ll = -math.inf
+    post = resp
+    for _ in range(max_iter):
+        log_lr_sum, q_cur, exp_st = _eval_packed_likelihoods(
+            alpha_pad, beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin, state_valid, need_exp=True
+        )
+        assert q_cur is not None and exp_st is not None
+        log_lik = log_lr_sum + np.log(np.clip(mix, 1e-6, 1.0))[None, :]
+        mx = log_lik.max(axis=1, keepdims=True)
+        ex = np.exp(log_lik - mx)
+        denom = ex.sum(axis=1, keepdims=True)
+        total_ll = float((mx[:, 0] + np.log(denom[:, 0])).sum())
+        post = ex / np.maximum(denom, _LOG_EPS)
+
+        mix = np.clip((post.sum(axis=0) + 0.5) / (n + 0.5 * k_all), 0.003, 0.99)
+        mix /= mix.sum()
+
+        # Vectorized IPF/GEM M-step across all C loci at once
+        obs_post = np.einsum("nk,cnks->cks", post, exp_st)
+        pred_post = np.einsum("nk,cnks->cks", post, q_cur)
+        prior_pad = dirichlet_alpha * mb_pad[:, None, :]
+        ratio = (obs_post + prior_pad) / np.maximum(pred_post + prior_pad, _LOG_EPS)
+        a_new = np.where(state_valid[:, None, :], np.clip(alpha_pad * ratio, 1e-5, 1.0), 0.0)
+        alpha_pad = a_new / np.maximum(a_new.sum(axis=2, keepdims=True), _LOG_EPS)
+
+        if abs(total_ll - prev_ll) < tol:
+            prev_ll = total_ll
+            break
+        prev_ll = total_ll
+
+    # Final E-step at converged parameters
+    log_lr_sum, _, _ = _eval_packed_likelihoods(
+        alpha_pad, beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin, state_valid, need_exp=False
+    )
+    log_lik = log_lr_sum + np.log(np.clip(mix, 1e-6, 1.0))[None, :]
+    mx = log_lik.max(axis=1, keepdims=True)
+    ex = np.exp(log_lik - mx)
+    denom = ex.sum(axis=1, keepdims=True)
+    total_ll = float((mx[:, 0] + np.log(denom[:, 0])).sum())
+    post = ex / np.maximum(denom, _LOG_EPS)
+
+    bg_idx = int(np.argmax(mix))
+    if bg_idx != 0:
+        perm = [bg_idx] + [i for i in range(k_all) if i != bg_idx]
+        mix = mix[perm]
+        alpha_pad = alpha_pad[:, perm, :]
+        post = post[:, perm]
+
+    return mix[1:].copy(), alpha_pad, total_ll, post
+
+
+def _score_composite_heldout(
+    packed_rep: tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray, np.ndarray],
+    state_valid: np.ndarray,
+    rho: np.ndarray,
+    alpha_pad: np.ndarray,
+) -> tuple[float, np.ndarray]:
+    """Evaluate frozen discovery (K+1)-component model on held-out replication split."""
+    beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin = packed_rep
+    k_all = len(rho) + 1
+    mix = np.empty(k_all, dtype=np.float64)
+    mix[0] = max(1.0 - float(rho.sum()), 1e-6)
+    mix[1:] = np.clip(rho, 1e-6, 1.0)
+    mix /= mix.sum()
+
+    log_lr_sum, _, _ = _eval_packed_likelihoods(
+        alpha_pad, beta_pad, mb_pad, inv_l0, obs_mask, r_bin, r_mat, is_bin, state_valid, need_exp=False
+    )
+    log_lik = log_lr_sum + np.log(mix)[None, :]
+    mx = log_lik.max(axis=1, keepdims=True)
+    ex = np.exp(log_lik - mx)
+    denom = ex.sum(axis=1, keepdims=True)
+    total_ll = float((mx[:, 0] + np.log(denom[:, 0])).sum())
+    post = ex / np.maximum(denom, _LOG_EPS)
+    return total_ll, post
+
+
+def _seed_k1_responsibilities(
+    resid: np.ndarray,
+    state_chroms: np.ndarray,
+    *,
+    max_seeds: int = 2,
+) -> list[np.ndarray]:
+    """Deterministic multi-start seeds for K=1 EM."""
+    n, u = resid.shape
+    seeds: list[np.ndarray] = []
+    if u < 2:
+        r = np.full((n, 2), 0.1, dtype=np.float64)
+        r[:, 0] = 0.9
+        return [r]
+
+    cov = _cross_chrom_cov(resid, state_chroms)
+    # 1. Strongest cross-chrom positive pair seed (fast, directly targets rare or common couples)
+    max_idx = int(np.argmax(cov))
+    i_max, j_max = divmod(max_idx, u)
+    if cov[i_max, j_max] > 1e-6:
+        pair_score = resid[:, i_max] + resid[:, j_max]
+        q = float(np.quantile(pair_score, 0.85))
+        r1 = np.where(pair_score > max(q, 1e-6), 0.80, 0.04)
+        seeds.append(np.column_stack([1.0 - r1, r1]))
+
+    if len(seeds) >= max_seeds:
+        return seeds
+
+    # 2. Leading spectral eigenvector oriented toward positive excess skewness
+    _, eigvecs = np.linalg.eigh(cov)
+    top_v = eigvecs[:, -1]
+    proj = resid @ top_v
+    # Choose pole with heavier upper tail (excess carriers sit in the positive tail)
+    q_hi = float(np.quantile(proj, 0.95) - np.median(proj))
+    q_lo = float(np.median(proj) - np.quantile(proj, 0.05))
+    s_proj = proj if q_hi >= q_lo else -proj
+    q = float(np.quantile(s_proj, 0.85))
+    r1 = np.where(s_proj > max(q, 1e-6), 0.75, 0.05)
+    seeds.append(np.column_stack([1.0 - r1, r1]))
+    return seeds[:max_seeds]
+
+
+def _seed_k2_responsibilities(
+    resid: np.ndarray,
+    state_chroms: np.ndarray,
+    k1_post_disc: np.ndarray,
+) -> list[np.ndarray]:
+    """Deterministic two-mechanism seeds for K=2 EM: branch split (H2a) and disjoint residual (H3)."""
+    n, u = resid.shape
+    seeds: list[np.ndarray] = []
+    p1 = k1_post_disc[:, 1]
+
+    # Start A (Branch split): split K=1 carriers along most-negative residual eigenvector within carriers
+    if float(p1.sum()) > 5.0 and u >= 2:
+        w_sqrt = np.sqrt(np.clip(p1, 0.0, 1.0))[:, None]
+        centered = resid - (p1[:, None] * resid).sum(axis=0, keepdims=True) / max(float(p1.sum()), 1e-6)
+        cov_c = ((w_sqrt * centered).T @ (w_sqrt * centered)) / max(float(p1.sum()), 1.0)
+        cov_c[state_chroms[:, None] == state_chroms[None, :]] = 0.0
+        _, evecs = np.linalg.eigh(cov_c)
+        score = centered @ evecs[:, 0]
+        med = float(np.median(score[p1 > 0.2])) if (p1 > 0.2).any() else 0.0
+        c1 = np.where(score >= med, 0.85 * p1, 0.15 * p1)
+        c2 = np.where(score < med, 0.85 * p1, 0.15 * p1)
+        c0 = np.clip(1.0 - c1 - c2, 0.02, 0.98)
+        mat = np.column_stack([c0, np.clip(c1, 0.01, 0.9), np.clip(c2, 0.01, 0.9)])
+        mat /= mat.sum(axis=1, keepdims=True)
+        seeds.append(mat)
+
+    # Start B (Disjoint second module, H3): top cross-chrom positive pair/eigenvector among non-K1 rows
+    rem_w = np.clip(1.0 - p1, 0.0, 1.0)
+    if float(rem_w.sum()) > 10.0 and u >= 2:
+        rw = np.sqrt(rem_w)[:, None]
+        cov_rem = ((rw * resid).T @ (rw * resid)) / max(float(rem_w.sum()), 1.0)
+        cov_rem[state_chroms[:, None] == state_chroms[None, :]] = 0.0
+        _, evecs = np.linalg.eigh(cov_rem)
+        proj = resid @ evecs[:, -1]
+        sub_p = proj[rem_w > 0.5] if (rem_w > 0.5).any() else proj
+        q_hi = float(np.quantile(sub_p, 0.95) - np.median(sub_p))
+        q_lo = float(np.median(sub_p) - np.quantile(sub_p, 0.05))
+        s_proj = proj if q_hi >= q_lo else -proj
+        sub_s = s_proj[rem_w > 0.5] if (rem_w > 0.5).any() else s_proj
+        q = float(np.quantile(sub_s, 0.85))
+        c2 = np.where((rem_w > 0.3) & (s_proj > max(q, 1e-6)), 0.75 * rem_w, 0.03)
+        c1 = np.clip(p1 * 0.9, 0.02, 0.90)
+        c0 = np.clip(1.0 - c1 - c2, 0.02, 0.96)
+        mat = np.column_stack([c0, c1, c2])
+        mat /= mat.sum(axis=1, keepdims=True)
+        seeds.append(mat)
+
+    return seeds
+
+
+def _per_locus_log_l0(
+    loci: tuple[LocusObservation, ...],
+    betas: list[np.ndarray],
+) -> list[np.ndarray]:
+    """Per-locus log P(x | beta_i) arrays, each shape `(N,)`."""
+    out: list[np.ndarray] = []
+    for loc, beta in zip(loci, betas, strict=True):
+        if loc.binary_like:
+            l0 = np.maximum((beta * loc.ratio_mat[:, :, 0]).sum(axis=1), _LOG_EPS)
+        else:
+            v = np.einsum("nij,nj->ni", loc.ratio_mat, beta)
+            l0 = np.maximum((beta * v).sum(axis=1), _LOG_EPS)
+        ll0 = np.log(l0)
+        if (~loc.observed_mask).any():
+            ll0[~loc.observed_mask] = 0.0
+        out.append(ll0)
+    return out
+
+
+def fit_and_score_composite(
+    loci_disc: tuple[LocusObservation, ...],
+    loci_rep: tuple[LocusObservation, ...],
+    betas_disc: list[np.ndarray],
+    betas_rep: list[np.ndarray],
+    mean_betas: list[np.ndarray],
+    *,
+    k_components: int,
+    k1_fit: CompositeFit | None = None,
+    dirichlet_alpha: float = 2.0,
+    max_seeds: int = 2,
+) -> CompositeFit:
+    """Fit (K+1)-component PC-tilted composite model strictly on discovery and score on replication."""
+    _, _, resid_disc = _precompute_locus_factors(loci_disc, betas_disc)
+    ll0_disc = _per_locus_log_l0(loci_disc, betas_disc)
+    ll0_rep = _per_locus_log_l0(loci_rep, betas_rep)
+    packed_disc = _pack_loci_for_em(loci_disc, betas_disc, mean_betas, ll0_disc)
+    packed_rep = _pack_loci_for_em(loci_rep, betas_rep, mean_betas, ll0_rep)
+    s_max = packed_disc[0].shape[2]
+    state_valid = np.zeros((len(loci_disc), s_max), dtype=bool)
+    for i, loc in enumerate(loci_disc):
+        state_valid[i, :loc.n_states] = True
+    state_chroms = np.array(
+        [loc.chrom for loc in loci_disc for _ in range(loc.n_states - 1)],
+        dtype=np.int64,
+    )
+
+    if k_components == 1:
+        seeds = _seed_k1_responsibilities(resid_disc, state_chroms, max_seeds=max_seeds)
+    elif k_components == 2:
+        if k1_fit is None:
+            raise ValueError("k1_fit required for k_components == 2")
+        seeds = _seed_k2_responsibilities(resid_disc, state_chroms, k1_fit.post_disc)
+    else:
+        raise ValueError(f"Unsupported k_components={k_components}")
+
+    best: tuple[float, np.ndarray, np.ndarray, np.ndarray] | None = None
+    for s_resp in seeds:
+        rho, a_pad, ll_d, post_d = _run_composite_em(
+            packed_disc, state_valid, s_resp, dirichlet_alpha=dirichlet_alpha
+        )
+        if best is None or ll_d > best[0]:
+            best = (ll_d, rho, a_pad, post_d)
+    assert best is not None
+    ll_disc, rho, alpha_pad, post_disc = best
+
+    alpha_list = [alpha_pad[i, :, :loc.n_states].copy() for i, loc in enumerate(loci_disc)]
+
+    # Canonical component ordering among modules 1..K by descending (rho, total excess)
+    if k_components > 1:
+        order = sorted(
+            range(k_components),
+            key=lambda k: (
+                -round(float(rho[k]), 6),
+                -round(float(sum(np.maximum(0.0, a[k + 1, 1:] - a[0, 1:]).sum() for a in alpha_list)), 6),
+                k,
+            ),
+        )
+        rho = rho[order]
+        perm_all = [0] + [k + 1 for k in order]
+        alpha_pad = alpha_pad[:, perm_all, :]
+        alpha_list = [a[perm_all] for a in alpha_list]
+        post_disc = post_disc[:, perm_all]
+
+    ll_rep, post_rep = _score_composite_heldout(packed_rep, state_valid, rho, alpha_pad)
+
+    # Excess loading of each module k=1..K relative to true non-carrier background (row 0)
+    w_state = tuple(
+        np.maximum(0.0, a[1:, 1:] - a[0:1, 1:])
+        for a in alpha_list
+    )
+    w_locus = np.column_stack([ws.sum(axis=1) for ws in w_state])  # (K, C_loci)
+    return CompositeFit(
+        k_components=k_components,
+        rho=rho,
+        alpha=tuple(alpha_list),
+        w_state=w_state,
+        w_locus=w_locus,
+        ll_disc=ll_disc,
+        ll_rep=ll_rep,
+        post_disc=post_disc,
+        post_rep=post_rep,
+    )
+
+
+def weighted_jaccard_state(
+    w1: tuple[np.ndarray, ...],
+    w2: tuple[np.ndarray, ...],
+) -> float:
+    """State-level weighted Jaccard similarity across all loci."""
+    num = 0.0
+    den = 0.0
+    for a, b in zip(w1, w2, strict=True):
+        num += float(np.minimum(a, b).sum())
+        den += float(np.maximum(a, b).sum())
+    return num / den if den > 1e-9 else 0.0
+
+
+def weighted_jaccard_locus(w1: np.ndarray, w2: np.ndarray) -> float:
+    """Locus-level weighted Jaccard similarity (invariant to allele turnover at fixed loci)."""
+    num = float(np.minimum(w1, w2).sum())
+    den = float(np.maximum(w1, w2).sum())
+    return num / den if den > 1e-9 else 0.0
+
+
+def structural_isomorphism(mat_a: np.ndarray, mat_b: np.ndarray) -> float:
+    """Unlabeled coupling-graph isomorphism score in [0, 1] between two active subgraphs.
+
+    Exact maximization over vertex permutations for size <= 6; top-eigenvalue spectral
+    cosine similarity for larger graphs.
+    """
+    na = int(mat_a.shape[0])
+    nb = int(mat_b.shape[0])
+    if na < 2 or nb < 2:
+        return 0.0
+    size = max(na, nb)
+    a = np.zeros((size, size), dtype=np.float64)
+    b = np.zeros((size, size), dtype=np.float64)
+    a[:na, :na] = mat_a
+    b[:nb, :nb] = mat_b
+    np.fill_diagonal(a, 0.0)
+    np.fill_diagonal(b, 0.0)
+    norm_a = float(np.linalg.norm(a))
+    norm_b = float(np.linalg.norm(b))
+    if norm_a < 1e-9 or norm_b < 1e-9:
+        return 0.0
+    a /= norm_a
+    b /= norm_b
+    if size <= 6:
+        best = 0.0
+        for perm in permutations(range(size)):
+            p = list(perm)
+            bp = b[np.ix_(p, p)]
+            sim = float((a * bp).sum())
+            if sim > best:
+                best = sim
+        return float(np.clip(best, 0.0, 1.0))
+    # Spectral fallback for larger subgraphs
+    ea = np.sort(np.linalg.eigvalsh(a))
+    eb = np.sort(np.linalg.eigvalsh(b))
+    na_e = float(np.linalg.norm(ea))
+    nb_e = float(np.linalg.norm(eb))
+    if na_e < 1e-9 or nb_e < 1e-9:
+        return 0.0
+    return float(np.clip(float((ea @ eb) / (na_e * nb_e)), 0.0, 1.0))
+
+
+def _module_coupling_matrix(
+    resid_rep: np.ndarray,
+    state_offsets: list[tuple[int, int]],
+    active_loci: tuple[int, ...],
+    w_state: tuple[np.ndarray, ...],
+) -> np.ndarray:
+    """Active-locus excess cross-chromosome correlation matrix on replication."""
+    a_len = len(active_loci)
+    if a_len < 2:
+        return np.zeros((a_len, a_len), dtype=np.float64)
+    # Collapse each active locus to its module-weighted excess residual vector
+    vecs = np.zeros((resid_rep.shape[0], a_len), dtype=np.float64)
+    for idx, loc_i in enumerate(active_loci):
+        lo, hi = state_offsets[loc_i]
+        weights = w_state[loc_i]
+        ws = float(weights.sum())
+        if ws > 1e-9:
+            vecs[:, idx] = resid_rep[:, lo:hi] @ (weights / ws)
+    # Standardize columns safely
+    stds = vecs.std(axis=0)
+    stds = np.where(stds > 1e-8, stds, 1.0)
+    z = (vecs - vecs.mean(axis=0)) / stds
+    corr = (z.T @ z) / max(float(z.shape[0]), 1.0)
+    np.fill_diagonal(corr, 0.0)
+    return np.clip(corr, -1.0, 1.0)
+
+
+def _k2_branch_exclusivity(
+    resid_rep: np.ndarray,
+    state_offsets: list[tuple[int, int]],
+    w_state_0: tuple[np.ndarray, ...],
+    w_state_1: tuple[np.ndarray, ...],
+    carrier_weights: np.ndarray | None = None,
+) -> float:
+    """Scale-invariant PC-adjusted correlation between branch-private signals on replication.
+
+    When `carrier_weights` (`post_rep[:, 1] + post_rep[:, 2]`) is supplied, computes the
+    weighted correlation across union carriers so mutual exclusivity yields ~`-0.7..-0.95`
+    regardless of branch prevalence `rho`. Without weights, computes unweighted population
+    correlation (used for fusion coupling jump across all individuals).
+    """
+    n = resid_rep.shape[0]
+    sig0 = np.zeros(n, dtype=np.float64)
+    sig1 = np.zeros(n, dtype=np.float64)
+    tot0 = 0.0
+    tot1 = 0.0
+    for loc_i, (lo, hi) in enumerate(state_offsets):
+        w0 = w_state_0[loc_i]
+        w1 = w_state_1[loc_i]
+        priv0 = np.maximum(0.0, w0 - w1)
+        priv1 = np.maximum(0.0, w1 - w0)
+        if float(priv0.sum()) > 1e-6:
+            sig0 += resid_rep[:, lo:hi] @ priv0
+            tot0 += float(priv0.sum())
+        if float(priv1.sum()) > 1e-6:
+            sig1 += resid_rep[:, lo:hi] @ priv1
+            tot1 += float(priv1.sum())
+    if tot0 < 1e-6 or tot1 < 1e-6:
+        return 0.0
+    if carrier_weights is not None and float(carrier_weights.sum()) >= 5.0:
+        w = np.clip(carrier_weights, 0.0, 1.0)
+        w_sum = float(w.sum())
+        m0 = float((w @ sig0) / w_sum)
+        m1 = float((w @ sig1) / w_sum)
+        d0 = sig0 - m0
+        d1 = sig1 - m1
+        v0 = float((w @ (d0 ** 2)) / w_sum)
+        v1 = float((w @ (d1 ** 2)) / w_sum)
+        if v0 < 1e-12 or v1 < 1e-12:
+            return 0.0
+        return float(((w @ (d0 * d1)) / w_sum) / math.sqrt(v0 * v1))
+    s0 = float(sig0.std())
+    s1 = float(sig1.std())
+    if s0 < 1e-8 or s1 < 1e-8:
+        return 0.0
+    return float(((sig0 - sig0.mean()) @ (sig1 - sig1.mean())) / (n * s0 * s1))
+
+
+def score_tier_s2_epoch(
+    obs_disc: TierS2Observation,
+    obs_rep: TierS2Observation,
+    *,
+    min_cell_mass: float = 4.0,
+) -> S2EpochSummary:
+    """Compute soft-posterior Tier S2 interaction contrast and 14-partition profile."""
+    # All 14 non-trivial directional partitions of the 4 cells (high mask in 1..14)
+    masks = [np.array([(m >> b) & 1 for b in range(4)], dtype=np.float64) for m in range(1, 15)]
+
+    def _rates_and_mass(obs: TierS2Observation) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        c = obs.cell_post   # (N, 4)
+        y = obs.partner_post  # (N,)
+        valid = np.isfinite(y)[:, None] & np.isfinite(c)
+        c_v = np.where(valid, np.clip(c, 0.0, 1.0), 0.0)
+        y_v = np.where(np.isfinite(y), np.clip(y, 0.0, 1.0), 0.0)[:, None]
+        mass = c_v.sum(axis=0)
+        hits = (c_v * y_v).sum(axis=0)
+        # Jeffreys-smoothed cell rates for stable SE even at moderate mass
+        rates = (hits + 0.25) / (mass + 0.5)
+        var = rates * (1.0 - rates) / np.maximum(mass, 1.0)
+        return rates, mass, var
+
+    r_d, m_d, _ = _rates_and_mass(obs_disc)
+    r_r, m_r, v_r = _rates_and_mass(obs_rep)
+    i_d = 0.5 * (r_d[0] + r_d[3]) - 0.5 * (r_d[1] + r_d[2])
+    i_r = 0.5 * (r_r[0] + r_r[3]) - 0.5 * (r_r[1] + r_r[2])
+    se_r = math.sqrt(0.25 * float(v_r.sum()))
+    z_r = i_r / se_r if se_r > 1e-12 else 0.0
+
+    def _best_part(rates: np.ndarray) -> tuple[int, float]:
+        best_idx = 1
+        best_val = -1.0
+        for idx, mask in enumerate(masks, start=1):
+            hi = float((rates * mask).sum() / mask.sum())
+            lo = float((rates * (1.0 - mask)).sum() / (4.0 - mask.sum()))
+            diff = hi - lo
+            if diff > best_val:
+                best_val = diff
+                best_idx = idx
+        return best_idx, best_val
+
+    bp_d, _ = _best_part(r_d)
+    bp_r, _ = _best_part(r_r)
+    m_best = masks[bp_d - 1]
+    p_score_r = float((r_r * m_best).sum() / m_best.sum() - (r_r * (1.0 - m_best)).sum() / (4.0 - m_best.sum()))
+    n_min_d = float(m_d.min())
+    n_min_r = float(m_r.min())
+    return S2EpochSummary(
+        pair_id=obs_disc.pair_id,
+        focal_chrom=obs_disc.focal_chrom,
+        partner_chrom=obs_disc.partner_chrom,
+        contrast_disc=float(i_d),
+        contrast_rep=float(i_r),
+        se_rep=float(se_r),
+        z_rep=float(z_r),
+        n_min_disc=n_min_d,
+        n_min_rep=n_min_r,
+        rates_rep=(float(r_r[0]), float(r_r[1]), float(r_r[2]), float(r_r[3])),
+        best_partition_disc=bp_d,
+        best_partition_rep=bp_r,
+        partition_score_rep=p_score_r,
+        underpowered=(n_min_d < min_cell_mass or n_min_r < min_cell_mass),
+    )
+
+
+def compute_cis_flank_continuity_llr(
+    loci_early: tuple[LocusObservation, ...],
+    loci_late: tuple[LocusObservation, ...],
+    active_loci: tuple[int, ...],
+    post_early: np.ndarray,
+    post_late: np.ndarray,
+    *,
+    generations: float = 180.0,
+) -> float | None:
+    """Log-likelihood ratio comparing late carrier cis-flanks under smooth decay vs independent redraw.
+
+    Positive LLR favors continuous survival of the early cis-flank distribution along one
+    lineage (`P_intact = exp(-generations * flank_cm / 100)`); negative LLR favors
+    orthogonal flank replacement (independent recurrent origin or post-disintegration reassembly).
+    Returns `None` when no active locus carries flanking observations.
+    """
+    total_llr = 0.0
+    n_used = 0
+    w_e = np.clip(post_early, 0.0, 1.0)
+    w_l = np.clip(post_late, 0.0, 1.0)
+    if float(w_e.sum()) < 2.0 or float(w_l.sum()) < 2.0:
+        return None
+
+    for loc_i in active_loci:
+        fe = loci_early[loc_i].flank_post
+        fl = loci_late[loc_i].flank_post
+        if fe is None or fl is None:
+            continue
+        valid_e = np.isfinite(fe).all(axis=1)
+        valid_l = np.isfinite(fl).all(axis=1)
+        we_v = w_e * valid_e
+        wl_v = w_l * valid_l
+        bg_l = (1.0 - w_l) * valid_l
+        if float(we_v.sum()) < 2.0 or float(wl_v.sum()) < 2.0 or float(bg_l.sum()) < 5.0:
+            continue
+
+        f_dim = fe.shape[1]
+        fe_clean = np.where(valid_e[:, None], fe, 0.0)
+        fl_clean = np.where(valid_l[:, None], fl, 0.0)
+
+        # Early carrier flank profile (Dirichlet smoothed)
+        p_early = (we_v @ fe_clean + 0.25) / (float(we_v.sum()) + 0.25 * f_dim)
+        p_early /= p_early.sum()
+        # Late non-carrier background flank profile
+        p_bg = (bg_l @ fl_clean + 0.25) / (float(bg_l.sum()) + 0.25 * f_dim)
+        p_bg /= p_bg.sum()
+
+        # Recombination-decayed expectation for continuous lineage
+        p_intact = math.exp(-generations * max(loci_early[loc_i].flank_cm, 0.05) / 100.0)
+        p_cont = np.clip(p_intact * p_early + (1.0 - p_intact) * p_bg, 1e-6, 1.0)
+        p_cont /= p_cont.sum()
+        p_indep = np.clip(p_bg, 1e-6, 1.0)
+
+        # Late carrier expected flank counts under soft posterior weights
+        late_counts = wl_v @ fl_clean  # (F,)
+        # Evaluate log P(late_counts | p_cont) - log P(late_counts | p_indep)
+        llr_l = float((late_counts * (np.log(p_cont) - np.log(p_indep))).sum())
+        total_llr += llr_l
+        n_used += 1
+
+    return total_llr if n_used > 0 else None
+
+
+def _chain_order_permutation_p(
+    modules_by_epoch: list[ModuleRecord],
+    *,
+    use_locus: bool = False,
+    n_rewire: int = 49,
+    seed_token: str = "chain_perm",
+) -> float:
+    """Combined epoch-order and bridge-rewiring permutation p-value for unanchored chains.
+
+    Tests whether the observed sequential adjacent overlap across epochs exceeds
+    scrambled epoch orderings (exact over non-trivial middle/full orderings) and
+    locus-relabeled middle-epoch bridge rewirings.
+    """
+    m = len(modules_by_epoch)
+    if m < 3:
+        return 1.0
+
+    def _sim(a: ModuleRecord, b: ModuleRecord) -> float:
+        return (
+            weighted_jaccard_locus(a.w_locus, b.w_locus)
+            if use_locus
+            else weighted_jaccard_state(a.w_state, b.w_state)
+        )
+
+    sim_mat = np.zeros((m, m), dtype=np.float64)
+    for i in range(m):
+        for j in range(m):
+            if i != j:
+                sim_mat[i, j] = _sim(modules_by_epoch[i], modules_by_epoch[j])
+
+    def _path_score(order: tuple[int, ...]) -> float:
+        steps = [sim_mat[order[k], order[k + 1]] for k in range(len(order) - 1)]
+        return 0.5 * float(np.mean(steps)) + 0.5 * float(np.min(steps))
+
+    obs_order = tuple(range(m))
+    obs_score = _path_score(obs_order)
+
+    # 1. Exact undirected epoch-ordering permutations (excluding forward and exact reverse)
+    rev_order = tuple(reversed(obs_order))
+    order_exceed = 0
+    order_total = 0
+    for perm in permutations(range(m)):
+        if perm == obs_order or perm == rev_order:
+            continue
+        if perm[0] > perm[-1]:
+            continue  # deduplicate reversals
+        order_total += 1
+        if _path_score(perm) >= obs_score - 1e-12:
+            order_exceed += 1
+    p_order = (order_exceed + 1.0) / (order_total + 1.0)
+
+    # 2. Middle-epoch locus/state-rewiring permutations (guards against accidental overlap)
+    rng = np.random.default_rng(_seed_int(seed_token))
+    n_loci = len(modules_by_epoch[0].w_locus)
+    rewire_exceed = 0
+    for _ in range(n_rewire):
+        if use_locus:
+            perm_vecs = [mod.w_locus.copy() for mod in modules_by_epoch]
+            for t in range(1, m - 1):
+                perm_vecs[t] = perm_vecs[t][rng.permutation(n_loci)]
+            steps = [weighted_jaccard_locus(perm_vecs[k], perm_vecs[k + 1]) for k in range(m - 1)]
+        else:
+            perm_states = [tuple(arr.copy() for arr in mod.w_state) for mod in modules_by_epoch]
+            for t in range(1, m - 1):
+                # Permute states within each locus (for allele-turnover null) and across equal-shape loci
+                new_t: list[np.ndarray] = []
+                for arr in perm_states[t]:
+                    if len(arr) > 1:
+                        new_t.append(arr[rng.permutation(len(arr))])
+                    else:
+                        new_t.append(arr.copy())
+                perm_states[t] = tuple(new_t)
+            steps = [weighted_jaccard_state(perm_states[k], perm_states[k + 1]) for k in range(m - 1)]
+        sc = 0.5 * float(np.mean(steps)) + 0.5 * float(np.min(steps))
+        if sc >= obs_score - 1e-12:
+            rewire_exceed += 1
+    p_rewire = (rewire_exceed + 1.0) / (n_rewire + 1.0)
+    return float(max(p_order, p_rewire))
+
+
+def summarize_epoch(
+    ep: EpochData,
+    thresholds: TrackerThresholds,
+    *,
+    use_covariates: bool = True,
+    hard_binary: bool = False,
+) -> EpochSummary:
+    """Fit discovery composite models (K=0, 1, 2) and score on held-out replication."""
+    loci_d = tuple(_binarize_locus_obs(x) for x in ep.loci_disc) if hard_binary else ep.loci_disc
+    loci_r = tuple(_binarize_locus_obs(x) for x in ep.loci_rep) if hard_binary else ep.loci_rep
+
+    n_disc = loci_d[0].ratio_mat.shape[0]
+    n_rep = loci_r[0].ratio_mat.shape[0]
+
+    # 1. Primary baselines (PC-adjusted unless use_covariates=False ablation)
+    if use_covariates and ep.cov_disc.shape[1] > 0:
+        adj_fits = [fit_locus_baseline(loc, ep.cov_disc, use_covariates=True) for loc in loci_d]
+        adj_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=True) for f in adj_fits]
+        adj_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=True) for f in adj_fits]
+        adj_mb = [f.mean_beta for f in adj_fits]
+        adj_k1 = fit_and_score_composite(loci_d, loci_r, adj_b_d, adj_b_r, adj_mb, k_components=1)
+        total_dll_adj_k1 = adj_k1.ll_rep
+        # Fit unadjusted raw K=1 only when needed (i.e., when adj fails threshold to separate N1 from low power)
+        if total_dll_adj_k1 < thresholds.theta_adj:
+            raw_fits = [fit_locus_baseline(loc, ep.cov_disc, use_covariates=False) for loc in loci_d]
+            raw_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=False) for f in raw_fits]
+            raw_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=False) for f in raw_fits]
+            raw_mb = [f.mean_beta for f in raw_fits]
+            raw_k1 = fit_and_score_composite(
+                loci_d, loci_r, raw_b_d, raw_b_r, raw_mb, k_components=1, max_seeds=1
+            )
+            total_dll_raw = raw_k1.ll_rep
+        else:
+            total_dll_raw = total_dll_adj_k1
+    else:
+        raw_fits = [fit_locus_baseline(loc, ep.cov_disc, use_covariates=False) for loc in loci_d]
+        adj_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=False) for f in raw_fits]
+        adj_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=False) for f in raw_fits]
+        adj_mb = [f.mean_beta for f in raw_fits]
+        adj_k1 = fit_and_score_composite(loci_d, loci_r, adj_b_d, adj_b_r, adj_mb, k_components=1)
+        total_dll_adj_k1 = adj_k1.ll_rep
+        total_dll_raw = total_dll_adj_k1
+
+    # Expected carrier count per locus/state on replication (using raw epoch frequency)
+    eff_carriers_list: list[np.ndarray] = []
+    mean_beta_rep_list: list[np.ndarray] = []
+    for loc_r in loci_r:
+        rf_rep = fit_locus_baseline(loc_r, ep.cov_rep, use_covariates=False)
+        mb_r = rf_rep.mean_beta
+        mean_beta_rep_list.append(mb_r)
+        n_obs_l = float(loc_r.observed_mask.sum())
+        # Expected diploid carrier individuals for each non-bg state
+        p_carry_r = mb_r[1:] if loc_r.binary_like else (1.0 - (1.0 - mb_r[1:]) ** 2)
+        eff_carriers_list.append(n_obs_l * p_carry_r)
+
+    # Precompute replication residuals for structural coupling and K=2 exclusivity
+    _, _, resid_rep = _precompute_locus_factors(loci_r, adj_b_r)
+    state_offsets: list[tuple[int, int]] = []
+    cur = 0
+    for loc in loci_r:
+        state_offsets.append((cur, cur + loc.n_states - 1))
+        cur += loc.n_states - 1
+
+    # 3. Fit K=2 when K=1 clears half the module threshold (or unconditionally if force_k2=True)
+    total_dll_k2_vs_k1 = 0.0
+    k2_fit: CompositeFit | None = None
+    k2_ov_locus = 0.0
+    k2_ov_state = 0.0
+    k2_excl = 0.0
+    k2_modules: tuple[ModuleRecord, ...] = ()
+    if total_dll_adj_k1 >= min(0.5 * thresholds.theta_adj, 2.0):
+        k2_fit = fit_and_score_composite(
+            loci_d, loci_r, adj_b_d, adj_b_r, adj_mb, k_components=2, k1_fit=adj_k1
+        )
+        total_dll_k2_vs_k1 = k2_fit.ll_rep - adj_k1.ll_rep
+        ws0 = tuple(ws[0] for ws in k2_fit.w_state)
+        ws1 = tuple(ws[1] for ws in k2_fit.w_state)
+        k2_ov_state = weighted_jaccard_state(ws0, ws1)
+        k2_ov_locus = weighted_jaccard_locus(k2_fit.w_locus[0], k2_fit.w_locus[1])
+        k2_excl = _k2_branch_exclusivity(
+            resid_rep, state_offsets, ws0, ws1,
+            carrier_weights=k2_fit.post_rep[:, 1] + k2_fit.post_rep[:, 2],
+        )
+        tmp_k2: list[ModuleRecord] = []
+        for comp in range(2):
+            ws_c = tuple(ws[comp] for ws in k2_fit.w_state)
+            wl_c = k2_fit.w_locus[comp]
+            active = tuple(int(i) for i, val in enumerate(wl_c) if float(val) >= thresholds.theta_active_w)
+            if len(active) < 2:
+                active = tuple(int(i) for i in np.argsort(-wl_c)[:2])
+            cmat = _module_coupling_matrix(resid_rep, state_offsets, active, ws_c)
+            tmp_k2.append(ModuleRecord(
+                epoch=ep.epoch,
+                comp_idx=comp,
+                rho_rep=float(k2_fit.post_rep[:, comp + 1].mean()),
+                w_state=ws_c,
+                w_locus=wl_c,
+                active_loci=active,
+                coupling_mat=cmat,
+                post_rep=k2_fit.post_rep[:, comp + 1],
+            ))
+        k2_modules = tuple(tmp_k2)
+
+    ws_k1 = tuple(ws[0] for ws in adj_k1.w_state)
+    wl_k1 = adj_k1.w_locus[0]
+    act_k1 = tuple(int(i) for i, val in enumerate(wl_k1) if float(val) >= thresholds.theta_active_w)
+    if len(act_k1) < 2:
+        act_k1 = tuple(int(i) for i in np.argsort(-wl_k1)[:2])
+    cmat_k1 = _module_coupling_matrix(resid_rep, state_offsets, act_k1, ws_k1)
+    k1_module = ModuleRecord(
+        epoch=ep.epoch,
+        comp_idx=0,
+        rho_rep=float(adj_k1.post_rep[:, 1].mean()),
+        w_state=ws_k1,
+        w_locus=wl_k1,
+        active_loci=act_k1,
+        coupling_mat=cmat_k1,
+        post_rep=adj_k1.post_rep[:, 1],
+    )
+
+    # 4. Select K in {0, 1, 2} strictly by held-out replication gain
+    if total_dll_adj_k1 < thresholds.theta_adj:
+        k_sel = 0
+        modules: tuple[ModuleRecord, ...] = ()
+    elif k2_modules and total_dll_k2_vs_k1 >= thresholds.theta_k2:
+        k_sel = 2
+        modules = k2_modules
+    else:
+        k_sel = 1
+        modules = (k1_module,)
+
+    # 5. Tier S2 conditional interactions (if supplied)
+    s2_sums = tuple(
+        score_tier_s2_epoch(sd, sr)
+        for sd, sr in zip(ep.s2_disc, ep.s2_rep, strict=True)
+    )
+
+    return EpochSummary(
+        epoch=ep.epoch,
+        n_disc=n_disc,
+        n_rep=n_rep,
+        total_dll_raw_k1=float(total_dll_raw),
+        total_dll_adj_k1=float(total_dll_adj_k1),
+        total_dll_adj_k2_vs_k1=float(total_dll_k2_vs_k1),
+        mean_dll_raw_k1=float(total_dll_raw / max(n_rep, 1)),
+        mean_dll_adj_k1=float(total_dll_adj_k1 / max(n_rep, 1)),
+        k_selected=k_sel,
+        modules=modules,
+        k2_overlap_locus=float(k2_ov_locus),
+        k2_overlap_state=float(k2_ov_state),
+        k2_exclusivity_rep=float(k2_excl),
+        mean_beta_rep=tuple(mean_beta_rep_list),
+        eff_carriers_rep=tuple(eff_carriers_list),
+        s2_summaries=s2_sums,
+        k1_module=k1_module,
+        k2_modules=k2_modules,
+    )
+
+
+def _best_module_pair(mods_a: tuple[ModuleRecord, ...], mods_b: tuple[ModuleRecord, ...]) -> tuple[float, float, float]:
+    """Max `(J_state, J_locus, Phi_struct)` across module pairs from two epochs."""
+    if not mods_a or not mods_b:
+        return 0.0, 0.0, 0.0
+    best_s, best_l, best_iso = 0.0, 0.0, 0.0
+    for ma in mods_a:
+        for mb in mods_b:
+            js = weighted_jaccard_state(ma.w_state, mb.w_state)
+            jl = weighted_jaccard_locus(ma.w_locus, mb.w_locus)
+            iso = structural_isomorphism(ma.coupling_mat, mb.coupling_mat)
+            if js > best_s:
+                best_s = js
+            if jl > best_l:
+                best_l = jl
+            if iso > best_iso:
+                best_iso = iso
+    return best_s, best_l, best_iso
+
+
+def _cross_module_coupling_on_epoch(
+    ep: EpochData,
+    mod_a: ModuleRecord,
+    mod_b: ModuleRecord,
+    *,
+    use_covariates: bool = True,
+) -> float:
+    """PC-adjusted correlation between two fixed constituent signatures evaluated on epoch `ep`."""
+    loci_d, loci_r = ep.loci_disc, ep.loci_rep
+    fits = [fit_locus_baseline(loc, ep.cov_disc, use_covariates=use_covariates) for loc in loci_d]
+    b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=use_covariates) for f in fits]
+    _, _, resid_r = _precompute_locus_factors(loci_r, b_r)
+    offsets: list[tuple[int, int]] = []
+    cur = 0
+    for loc in loci_r:
+        offsets.append((cur, cur + loc.n_states - 1))
+        cur += loc.n_states - 1
+    return _k2_branch_exclusivity(resid_r, offsets, mod_a.w_state, mod_b.w_state)
+
+
+def classify_evolution(
+    epochs: list[EpochData],
+    thresholds: TrackerThresholds = TrackerThresholds(),
+    *,
+    use_covariates: bool = True,
+    hard_binary: bool = False,
+    anchored_core_only: bool = False,
+    single_locus_only: bool = False,
+    seed_token: str = "evolution",
+    precomputed_summaries: list[EpochSummary] | None = None,
+) -> EvolutionCall:
+    """Blinded end-to-end evolutionary-history classification across `T = 5` epochs."""
+    t_len = len(epochs)
+    if t_len != 5:
+        raise ValueError(f"Expected 5 epochs, got {t_len}")
+
+    # Single-locus marginal ablation (`SingleLocus_Marginal`): ignores cross-chrom coupling
+    if single_locus_only:
+        # Can only see per-locus frequency shifts -> cannot establish multi-locus structure
+        return EvolutionCall(
+            label="ABSTAIN",
+            subtype="ABSTAIN_SINGLE_LOCUS",
+            scores={"ABSTAIN": 1.0},
+            epoch_k=(0, 0, 0, 0, 0),
+            epoch_dll_raw=(0.0,) * 5,
+            epoch_dll_adj=(0.0,) * 5,
+            step_j_state=(0.0,) * 4,
+            step_j_locus=(0.0,) * 4,
+            endpoint_j_state=0.0,
+            endpoint_j_locus=0.0,
+            endpoint_iso=0.0,
+            perm_p_chain=None,
+            flank_llr=None,
+            mid_presence_ratio=None,
+            mid_eff_carriers=None,
+            diagnostics={"ablation": "single_locus_only"},
+        )
+
+    if precomputed_summaries is not None:
+        sums = [rethreshold_epoch_summary(s, thresholds) for s in precomputed_summaries]
+    else:
+        sums = [
+            summarize_epoch(ep, thresholds, use_covariates=use_covariates, hard_binary=hard_binary)
+            for ep in epochs
+        ]
+    epoch_k = tuple(s.k_selected for s in sums)
+    dll_raw = tuple(round(s.total_dll_raw_k1, 4) for s in sums)
+    dll_adj = tuple(round(s.total_dll_adj_k1, 4) for s in sums)
+
+    # Stepwise similarities
+    step_js: list[float] = []
+    step_jl: list[float] = []
+    for t in range(4):
+        js, jl, _ = _best_module_pair(sums[t].modules, sums[t + 1].modules)
+        step_js.append(js)
+        step_jl.append(jl)
+
+    # Endpoint similarities (earliest active vs latest active)
+    active_epochs = [t for t in range(5) if sums[t].k_selected >= 1]
+    if len(active_epochs) >= 2:
+        t_first, t_last = active_epochs[0], active_epochs[-1]
+        ep_js, ep_jl, ep_iso = _best_module_pair(sums[t_first].modules, sums[t_last].modules)
+    else:
+        t_first, t_last = 0, 4
+        ep_js, ep_jl, ep_iso = 0.0, 0.0, 0.0
+
+    # --- Tier S2 check (when Tier S2 candidate pairs are present) ---
+    s2_call = _classify_tier_s2(sums, thresholds)
+    if s2_call is not None:
+        return EvolutionCall(
+            label=s2_call["label"],
+            subtype=s2_call["subtype"],
+            scores=s2_call["scores"],
+            epoch_k=epoch_k,
+            epoch_dll_raw=dll_raw,
+            epoch_dll_adj=dll_adj,
+            step_j_state=tuple(round(x, 4) for x in step_js),
+            step_j_locus=tuple(round(x, 4) for x in step_jl),
+            endpoint_j_state=round(ep_js, 4),
+            endpoint_j_locus=round(ep_jl, 4),
+            endpoint_iso=round(ep_iso, 4),
+            perm_p_chain=None,
+            flank_llr=None,
+            mid_presence_ratio=None,
+            mid_eff_carriers=None,
+            diagnostics=s2_call["diagnostics"],
+        )
+
+    # --- Tier S1 modular trajectory classification ---
+    # 1. No epoch clears PC-adjusted module threshold -> N1 (if raw active) or ABSTAIN_LOW_POWER
+    if len(active_epochs) == 0:
+        max_raw = max(s.total_dll_raw_k1 for s in sums)
+        if max_raw >= thresholds.theta_raw:
+            return _make_call(
+                "N1", "NULL_ANCESTRY", {"N1": 1.0}, epoch_k, dll_raw, dll_adj,
+                step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
+                {"max_raw_dll": round(max_raw, 4)},
+            )
+        return _make_call(
+            "ABSTAIN", "ABSTAIN_LOW_POWER", {"ABSTAIN": 1.0}, epoch_k, dll_raw, dll_adj,
+            step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
+            {"max_raw_dll": round(max_raw, 4)},
+        )
+
+    if len(active_epochs) == 1:
+        return _make_call(
+            "ABSTAIN", "ABSTAIN_LOW_POWER", {"ABSTAIN": 1.0}, epoch_k, dll_raw, dll_adj,
+            step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
+            {"active_epochs": active_epochs},
+        )
+
+    early_has_k2 = any(sums[t].k_selected == 2 for t in (0, 1))
+    late_has_k2 = any(sums[t].k_selected == 2 for t in (2, 3, 4))
+    mid_epochs_inactive = [t for t in range(t_first + 1, t_last) if sums[t].k_selected == 0]
+
+    # 2. Check Fusion (H3): early K=2 disjoint modules -> late unified K=1 overlapping both
+    fuse_score = 0.0
+    fuse_diag: dict[str, Any] = {}
+    if early_has_k2 and sums[t_last].k_selected == 1:
+        t_e2 = 1 if sums[1].k_selected == 2 else 0
+        m_e0, m_e1 = sums[t_e2].modules[0], sums[t_e2].modules[1]
+        early_disjoint = sums[t_e2].k2_overlap_locus <= max(thresholds.theta_disjoint_j, 0.28)
+        m_late = sums[t_last].modules[0]
+        # Asymmetric containment: how much of each early parent is present in the fused late module?
+        def _contain(parent: ModuleRecord, child: ModuleRecord) -> float:
+            p_sum = float(parent.w_locus.sum())
+            if p_sum < 1e-9:
+                return 0.0
+            return float(np.minimum(parent.w_locus, child.w_locus).sum() / p_sum)
+        c0 = _contain(m_e0, m_late)
+        c1 = _contain(m_e1, m_late)
+        min_c = min(c0, c1)
+        early_kappa = _cross_module_coupling_on_epoch(
+            epochs[t_e2], m_e0, m_e1, use_covariates=use_covariates
+        )
+        late_kappa = _cross_module_coupling_on_epoch(
+            epochs[t_last], m_e0, m_e1, use_covariates=use_covariates
+        )
+        kappa_jump = late_kappa - early_kappa
+        fuse_diag = {
+            "early_disjoint": early_disjoint,
+            "contain": [round(c0, 4), round(c1, 4)],
+            "early_kappa": round(early_kappa, 4),
+            "late_kappa": round(late_kappa, 4),
+            "kappa_jump": round(kappa_jump, 4),
+        }
+        if early_disjoint and min_c >= 0.25 and kappa_jump >= thresholds.theta_fuse_jump:
+            fuse_score = min_c + max(0.0, kappa_jump)
+
+    # 3. Check Branching (H2a): early K=1 (not K=2) -> late K=2 with shared ancestral core and negative exclusivity
+    branch_score = 0.0
+    branch_diag: dict[str, Any] = {}
+    if not early_has_k2 and late_has_k2 and sums[t_first].k_selected == 1:
+        t_l2 = max(t for t in (2, 3, 4) if sums[t].k_selected == 2)
+        m_anc = sums[t_first].modules[0]
+        m_b0, m_b1 = sums[t_l2].modules[0], sums[t_l2].modules[1]
+        ov0 = weighted_jaccard_locus(m_anc.w_locus, m_b0.w_locus)
+        ov1 = weighted_jaccard_locus(m_anc.w_locus, m_b1.w_locus)
+        excl = sums[t_l2].k2_exclusivity_rep
+        div_between = 1.0 - sums[t_l2].k2_overlap_state
+        branch_diag = {
+            "t_l2": t_l2,
+            "anc_overlaps": [round(ov0, 4), round(ov1, 4)],
+            "excl": round(excl, 4),
+            "div_between": round(div_between, 4),
+        }
+        if min(ov0, ov1) >= 0.15 and excl <= thresholds.theta_excl and div_between >= 0.25:
+            branch_score = min(ov0, ov1) + abs(excl) + 0.5 * div_between
+
+    # 4. Valley / Gap analysis: intermediate epoch(s) inactive between early and late active epochs
+    flank_llr: float | None = None
+    mid_pres: float | None = None
+    mid_eff: float | None = None
+    if len(mid_epochs_inactive) >= 1 and sums[t_first].k_selected >= 1 and sums[t_last].k_selected >= 1:
+        gap_lo = min(mid_epochs_inactive)
+        gap_hi = max(mid_epochs_inactive)
+        early_act = [t for t in active_epochs if t < gap_lo]
+        late_act = [t for t in active_epochs if t > gap_hi]
+        t_e = early_act[-1] if early_act else t_first
+        t_l = late_act[0] if late_act else t_last
+        m_e = sums[t_e].modules[0]
+        m_l = sums[t_l].modules[0]
+        # Check max locus overlap across ALL early-vs-late pairs spanning the gap
+        max_bridge_jl = max(
+            (_best_module_pair(sums[te].modules, sums[tl].modules)[1] for te in early_act for tl in late_act),
+            default=ep_jl,
+        )
+        # Disjoint-locus structural convergence (H5a) requires ALL early-vs-late pairs to be disjoint
+        if max_bridge_jl <= thresholds.theta_disjoint_j and ep_jl <= thresholds.theta_disjoint_j:
+            if anchored_core_only:
+                return _make_call(
+                    "ABSTAIN", "ABSTAIN_ANCHORED_ONLY", {"ABSTAIN": 1.0}, epoch_k, dll_raw, dll_adj,
+                    step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
+                    {"note": "disjoint endpoints invisible to anchored-core baseline"},
+                )
+            if ep_iso >= thresholds.theta_iso:
+                return _make_call(
+                    "H5", "H5a", {"H5": ep_iso}, epoch_k, dll_raw, dll_adj,
+                    step_js, step_jl, ep_js, ep_jl, ep_iso, None, None, None, None,
+                    {"gap_epochs": mid_epochs_inactive},
+                )
+            return _make_call(
+                "ABSTAIN", "ABSTAIN_AMBIGUOUS", {"H5": ep_iso, "ABSTAIN": thresholds.theta_iso},
+                epoch_k, dll_raw, dll_adj, step_js, step_jl, ep_js, ep_jl, ep_iso,
+                None, None, None, None, {"gap_epochs": mid_epochs_inactive},
+            )
+
+        # Same loci reappear after valley: separate H4 (observed decoupling) vs N2 (gap) vs H5b (orthogonal flanks)
+        shared_loci = tuple(sorted(set(m_e.active_loci) & set(m_l.active_loci)))
+        if not shared_loci:
+            shared_loci = m_e.active_loci
+        # Focus presence check on lineage-specific (rare/local_combination) loci if available, else all shared
+        spec_loci = tuple(
+            i for i in shared_loci if epochs[t_first].loci_rep[i].tier in ("rare_pair", "local_combination")
+        )
+        check_loci = spec_loci if spec_loci else shared_loci
+
+        ratios: list[float] = []
+        effs: list[float] = []
+        for loc_i in check_loci:
+            # Dominant state in early module at loc_i
+            s_dom = int(np.argmax(m_e.w_state[loc_i]))
+            base_f = float(sums[t_first].mean_beta_rep[loc_i][s_dom + 1])
+            mid_fs = [float(sums[tm].mean_beta_rep[loc_i][s_dom + 1]) for tm in mid_epochs_inactive]
+            mid_es = [float(sums[tm].eff_carriers_rep[loc_i][s_dom]) for tm in mid_epochs_inactive]
+            ratios.append(float(np.mean(mid_fs)) / max(base_f, 1e-5))
+            effs.append(float(np.mean(mid_es)))
+        mid_pres = float(np.median(ratios)) if ratios else 0.0
+        mid_eff = float(np.min(effs)) if effs else 0.0
+        max_mid_dll = max(sums[tm].total_dll_adj_k1 for tm in mid_epochs_inactive)
+
+        # Cis-flanking continuity LLR across the gap (aligned to exact epochs t_e and t_l)
+        gen_gap = 60.0 * float(t_l - t_e)
+        flank_llr = compute_cis_flank_continuity_llr(
+            epochs[t_e].loci_rep,
+            epochs[t_l].loci_rep,
+            shared_loci,
+            m_e.post_rep,
+            m_l.post_rep,
+            generations=gen_gap,
+        )
+
+        # Evaluate H5b (orthogonal cis flanks) vs H4 (well-powered decoupling) vs N2 (gap/flank rescue)
+        if flank_llr is not None and flank_llr <= thresholds.theta_flank_orth and mid_pres < thresholds.theta_mid_pres:
+            return _make_call(
+                "H5", "H5b", {"H5": abs(flank_llr)}, epoch_k, dll_raw, dll_adj,
+                step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
+                {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)},
+            )
+        if (
+            mid_pres >= thresholds.theta_mid_pres
+            and mid_eff >= thresholds.theta_eff_mid
+            and max_mid_dll <= thresholds.theta_decouple
+            and (flank_llr is None or flank_llr < thresholds.theta_flank_cont)
+        ):
+            # If common-only with no lineage-specific markers and no orthogonal flank evidence, flag gap risk
+            if not spec_loci and (flank_llr is None or flank_llr > thresholds.theta_flank_orth * 0.5):
+                return _make_call(
+                    "ABSTAIN", "ABSTAIN_GAP", {"H4": 0.5, "ABSTAIN": 0.5}, epoch_k, dll_raw, dll_adj,
+                    step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
+                    {"note": "common-only gap without flank separation between H4 and N2"},
+                )
+            return _make_call(
+                "H4", "H4a", {"H4": mid_pres}, epoch_k, dll_raw, dll_adj,
+                step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
+                {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)},
+            )
+        if flank_llr is not None and flank_llr >= thresholds.theta_flank_cont:
+            return _make_call(
+                "H1", "H1_flank", {"H1": flank_llr}, epoch_k, dll_raw, dll_adj,
+                step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
+                {"gap_epochs": mid_epochs_inactive, "rescued_by_flanks": True},
+            )
+        if flank_llr is not None and flank_llr <= thresholds.theta_flank_orth:
+            return _make_call(
+                "H5", "H5b", {"H5": abs(flank_llr)}, epoch_k, dll_raw, dll_adj,
+                step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
+                {"gap_epochs": mid_epochs_inactive},
+            )
+        return _make_call(
+            "ABSTAIN", "ABSTAIN_GAP", {"ABSTAIN": 1.0}, epoch_k, dll_raw, dll_adj,
+            step_js, step_jl, ep_js, ep_jl, ep_iso, None, flank_llr, mid_pres, mid_eff,
+            {"gap_epochs": mid_epochs_inactive, "max_mid_dll": round(max_mid_dll, 4)},
+        )
+
+    # 5. Compare continuous trajectories: H3 (Fusion) vs H2a (Branching) vs H1 (Continuous descent)
+    h1_score = 0.0
+    h1_subtype = "H1a"
+    perm_p: float | None = None
+    if len(active_epochs) >= 4 and not mid_epochs_inactive:
+        chain_mods = [sums[t].modules[0] for t in active_epochs]
+        min_step_l = min(step_jl[t] for t in range(t_first, t_last))
+        min_step_s = min(step_js[t] for t in range(t_first, t_last))
+        if min_step_l >= thresholds.theta_step_j or min_step_s >= thresholds.theta_step_j:
+            if ep_js >= 0.15:
+                h1_subtype = "H1a"
+                h1_score = 0.5 * min_step_l + 0.5 * ep_js + 0.25
+            elif anchored_core_only:
+                # AnchoredCore baseline cannot track 0% endpoint-state continuity
+                h1_score = 0.0
+            else:
+                # Unanchored Ship-of-Theseus (H1b-loc or H1b-all): gate by permutation null
+                use_loc = ep_jl < 0.15
+                perm_p = _chain_order_permutation_p(
+                    chain_mods, use_locus=use_loc, seed_token=f"{seed_token}:perm"
+                )
+                if perm_p <= thresholds.theta_perm_p:
+                    h1_subtype = "H1b_loc" if ep_jl < 0.15 else "H1b_all"
+                    h1_score = 0.6 * max(min_step_l, min_step_s) + 0.4 * (1.0 - perm_p)
+
+    # Score arbitration with explicit ambiguity margin
+    cand = {"H1": h1_score, "H2": branch_score, "H3": fuse_score}
+    ranked = sorted(cand.items(), key=lambda kv: (-kv[1], kv[0]))
+    top_lab, top_val = ranked[0]
+    sec_val = ranked[1][1]
+    if top_val <= 1e-6:
+        # Check if disjoint early/late without gap (e.g. H5a occupying H0-H1 and H2-H4)
+        if ep_jl <= thresholds.theta_disjoint_j and ep_iso >= thresholds.theta_iso and not anchored_core_only:
+            return _make_call(
+                "H5", "H5a", {"H5": ep_iso}, epoch_k, dll_raw, dll_adj,
+                step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
+                {"fuse": fuse_diag, "branch": branch_diag},
+            )
+        return _make_call(
+            "ABSTAIN", "ABSTAIN_AMBIGUOUS", cand, epoch_k, dll_raw, dll_adj,
+            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
+            {"fuse": fuse_diag, "branch": branch_diag},
+        )
+    # Give structural transitions (H2/H3) priority when they cleanly clear their criteria
+    if fuse_score > 0.0 and branch_score == 0.0:
+        return _make_call(
+            "H3", "H3", cand, epoch_k, dll_raw, dll_adj,
+            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
+            {"fuse": fuse_diag},
+        )
+    if branch_score > 0.0 and fuse_score == 0.0:
+        return _make_call(
+            "H2", "H2a", cand, epoch_k, dll_raw, dll_adj,
+            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
+            {"branch": branch_diag},
+        )
+    if (top_val - sec_val) < thresholds.delta_abstain and sec_val > 0.0:
+        return _make_call(
+            "ABSTAIN", "ABSTAIN_AMBIGUOUS", cand, epoch_k, dll_raw, dll_adj,
+            step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
+            {"fuse": fuse_diag, "branch": branch_diag},
+        )
+    subtype = h1_subtype if top_lab == "H1" else ("H2a" if top_lab == "H2" else "H3")
+    return _make_call(
+        top_lab, subtype, cand, epoch_k, dll_raw, dll_adj,
+        step_js, step_jl, ep_js, ep_jl, ep_iso, perm_p, flank_llr, mid_pres, mid_eff,
+        {"fuse": fuse_diag, "branch": branch_diag},
+    )
+
+
+def _classify_tier_s2(
+    sums: list[EpochSummary],
+    thresholds: TrackerThresholds,
+) -> dict[str, Any] | None:
+    """Classify Tier S2 conditional interaction trajectories when S2 pairs are supplied."""
+    if not sums[0].s2_summaries:
+        return None
+    n_pairs = len(sums[0].s2_summaries)
+    pair_diags: list[dict[str, Any]] = []
+    any_powered = False
+
+    best_flip: tuple[float, int] = (0.0, -1)
+    best_reassem: tuple[float, int] = (0.0, -1)
+    active_early_pairs: list[tuple[int, float]] = []
+    active_late_pairs: list[tuple[int, float]] = []
+
+    for p_idx in range(n_pairs):
+        series = [s.s2_summaries[p_idx] for s in sums]
+        powered = [not x.underpowered for x in series]
+        if any(powered):
+            any_powered = True
+        # Pool early (H0, H1) and late (H3, H4) inverse-variance weighted contrasts
+        def _pool(idxs: tuple[int, ...]) -> tuple[float, float, float, bool]:
+            vals = [series[t] for t in idxs if not series[t].underpowered]
+            if not vals:
+                return 0.0, 1.0, 0.0, False
+            # Require replication sign consistency with discovery in at least one epoch
+            ws = [1.0 / max(v.se_rep ** 2, 1e-8) for v in vals]
+            w_sum = sum(ws)
+            mu = sum(w * v.contrast_rep for w, v in zip(ws, vals)) / w_sum
+            se = math.sqrt(1.0 / w_sum)
+            disc_mu = float(np.mean([v.contrast_disc for v in vals]))
+            # Orient check: discovery and replication must agree in sign
+            z = (mu / se) if (mu * disc_mu > 0) else 0.0
+            return mu, se, z, True
+
+        mu_e, se_e, z_e, ok_e = _pool((0, 1))
+        mu_m, se_m, z_m, ok_m = _pool((1, 2))
+        mu_l, se_l, z_l, ok_l = _pool((3, 4))
+        # For H4b (intact H0, decoupled H1-H2, reassembled H3-H4), also check H0 alone
+        s0 = series[0]
+        ok_0 = not s0.underpowered
+        z_0 = s0.z_rep if (s0.contrast_rep * s0.contrast_disc > 0) else 0.0
+
+        pair_diags.append({
+            "pair_id": series[0].pair_id,
+            "z_early": round(z_e, 3),
+            "z_h0": round(z_0, 3),
+            "z_mid": round(z_m, 3),
+            "z_late": round(z_l, 3),
+        })
+
+        if ok_e and abs(z_e) >= thresholds.theta_s2_z:
+            active_early_pairs.append((p_idx, z_e))
+        if ok_l and abs(z_l) >= thresholds.theta_s2_z:
+            active_late_pairs.append((p_idx, z_l))
+
+        # H2b: sign flip at same pair (early vs late opposite signs)
+        if ok_e and ok_l and (mu_e * mu_l < 0):
+            z_flip = abs(mu_e - mu_l) / math.sqrt(se_e ** 2 + se_l ** 2)
+            if (
+                abs(z_e) >= 0.75 * thresholds.theta_s2_z
+                and abs(z_l) >= 0.75 * thresholds.theta_s2_z
+                and z_flip >= thresholds.theta_s2_flip_z
+                and z_flip > best_flip[0]
+            ):
+                best_flip = (z_flip, p_idx)
+
+        # H4b: strong H0 + powered decoupled H1-H2 + strong H3-H4 (same or refreshed interaction)
+        if ok_0 and ok_m and ok_l:
+            if abs(z_0) >= thresholds.theta_s2_z and abs(z_m) < 1.5 and abs(z_l) >= thresholds.theta_s2_z:
+                sc = min(abs(z_0), abs(z_l)) - abs(z_m)
+                if sc > best_reassem[0]:
+                    best_reassem = (sc, p_idx)
+
+    if not any_powered:
+        return {
+            "label": "ABSTAIN",
+            "subtype": "ABSTAIN_LOW_POWER",
+            "scores": {"ABSTAIN": 1.0},
+            "diagnostics": {"tier": "S2", "pairs": pair_diags},
+        }
+    if best_flip[1] >= 0:
+        return {
+            "label": "H2",
+            "subtype": "H2b",
+            "scores": {"H2": round(best_flip[0], 4)},
+            "diagnostics": {"tier": "S2", "pairs": pair_diags, "flip_pair": best_flip[1]},
+        }
+    # H5a-S2: disjoint pair active early vs late (no pair active in both)
+    early_set = {p for p, _ in active_early_pairs}
+    late_set = {p for p, _ in active_late_pairs}
+    if early_set and late_set and early_set.isdisjoint(late_set):
+        return {
+            "label": "H5",
+            "subtype": "H5a_S2",
+            "scores": {"H5": float(min(max(abs(z) for _, z in active_early_pairs), max(abs(z) for _, z in active_late_pairs)))},
+            "diagnostics": {"tier": "S2", "pairs": pair_diags},
+        }
+    if best_reassem[1] >= 0:
+        return {
+            "label": "H4",
+            "subtype": "H4b",
+            "scores": {"H4": round(best_reassem[0], 4)},
+            "diagnostics": {"tier": "S2", "pairs": pair_diags, "reassem_pair": best_reassem[1]},
+        }
+    if not early_set and not late_set:
+        return {
+            "label": "N1",
+            "subtype": "NULL_ANCESTRY",
+            "scores": {"N1": 1.0},
+            "diagnostics": {"tier": "S2", "pairs": pair_diags},
+        }
+    return {
+        "label": "ABSTAIN",
+        "subtype": "ABSTAIN_AMBIGUOUS",
+        "scores": {"ABSTAIN": 1.0},
+        "diagnostics": {"tier": "S2", "pairs": pair_diags},
+    }
+
+
+def _make_call(
+    label: str,
+    subtype: str,
+    scores: dict[str, float],
+    epoch_k: tuple[int, ...],
+    dll_raw: tuple[float, ...],
+    dll_adj: tuple[float, ...],
+    step_js: list[float],
+    step_jl: list[float],
+    ep_js: float,
+    ep_jl: float,
+    ep_iso: float,
+    perm_p: float | None,
+    flank_llr: float | None,
+    mid_pres: float | None,
+    mid_eff: float | None,
+    diagnostics: dict[str, Any],
+) -> EvolutionCall:
+    return EvolutionCall(
+        label=label,
+        subtype=subtype,
+        scores={k: round(float(v), 4) for k, v in scores.items()},
+        epoch_k=epoch_k,
+        epoch_dll_raw=dll_raw,
+        epoch_dll_adj=dll_adj,
+        step_j_state=tuple(round(float(x), 4) for x in step_js),
+        step_j_locus=tuple(round(float(x), 4) for x in step_jl),
+        endpoint_j_state=round(float(ep_js), 4),
+        endpoint_j_locus=round(float(ep_jl), 4),
+        endpoint_iso=round(float(ep_iso), 4),
+        perm_p_chain=None if perm_p is None else round(float(perm_p), 4),
+        flank_llr=None if flank_llr is None else round(float(flank_llr), 4),
+        mid_presence_ratio=None if mid_pres is None else round(float(mid_pres), 4),
+        mid_eff_carriers=None if mid_eff is None else round(float(mid_eff), 2),
+        diagnostics=diagnostics,
+    )
