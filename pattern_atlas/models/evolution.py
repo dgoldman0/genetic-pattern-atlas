@@ -1527,17 +1527,37 @@ def summarize_epoch(
     *,
     use_covariates: bool = True,
     hard_binary: bool = False,
+    baseline_cache: dict[tuple[str, int, str, int, bool], BaselineFit] | None = None,
+    disc_cache_tag: str = "disc",
+    rep_cache_tag: str = "rep",
 ) -> EpochSummary:
-    """Fit discovery composite models (K=0, 1, 2) and score on held-out replication."""
+    """Fit discovery composite models (K=0, 1, 2) and score on held-out replication.
+
+    When `baseline_cache` is provided (scoped to a single geographic cohort and covariate
+    representation), per-locus background `BaselineFit` results are reused across overlapping
+    constellations without altering any numerical output (keyed by
+    `(split_tag, epoch, locus_id, cov_dim, hard_binary)`).
+    """
     loci_d = tuple(_binarize_locus_obs(x) for x in ep.loci_disc) if hard_binary else ep.loci_disc
     loci_r = tuple(_binarize_locus_obs(x) for x in ep.loci_rep) if hard_binary else ep.loci_rep
 
     n_disc = loci_d[0].ratio_mat.shape[0]
     n_rep = loci_r[0].ratio_mat.shape[0]
 
+    def _get_baseline(loc: LocusObservation, cov: np.ndarray, *, use_cov: bool, split_tag: str) -> BaselineFit:
+        if baseline_cache is None:
+            return fit_locus_baseline(loc, cov, use_covariates=use_cov)
+        cov_dim = int(cov.shape[1]) if use_cov else 0
+        key = (split_tag, int(ep.epoch), loc.locus_id, cov_dim, bool(hard_binary))
+        fit = baseline_cache.get(key)
+        if fit is None:
+            fit = fit_locus_baseline(loc, cov, use_covariates=use_cov)
+            baseline_cache[key] = fit
+        return fit
+
     # 1. Primary baselines (PC-adjusted unless use_covariates=False ablation)
     if use_covariates and ep.cov_disc.shape[1] > 0:
-        adj_fits = [fit_locus_baseline(loc, ep.cov_disc, use_covariates=True) for loc in loci_d]
+        adj_fits = [_get_baseline(loc, ep.cov_disc, use_cov=True, split_tag=disc_cache_tag) for loc in loci_d]
         adj_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=True) for f in adj_fits]
         adj_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=True) for f in adj_fits]
         adj_mb = [f.mean_beta for f in adj_fits]
@@ -1545,7 +1565,7 @@ def summarize_epoch(
         total_dll_adj_k1 = adj_k1.ll_rep
         # Fit unadjusted raw K=1 only when needed (i.e., when adj fails threshold to separate N1 from low power)
         if total_dll_adj_k1 < thresholds.theta_adj:
-            raw_fits = [fit_locus_baseline(loc, ep.cov_disc, use_covariates=False) for loc in loci_d]
+            raw_fits = [_get_baseline(loc, ep.cov_disc, use_cov=False, split_tag=disc_cache_tag) for loc in loci_d]
             raw_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=False) for f in raw_fits]
             raw_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=False) for f in raw_fits]
             raw_mb = [f.mean_beta for f in raw_fits]
@@ -1556,7 +1576,7 @@ def summarize_epoch(
         else:
             total_dll_raw = total_dll_adj_k1
     else:
-        raw_fits = [fit_locus_baseline(loc, ep.cov_disc, use_covariates=False) for loc in loci_d]
+        raw_fits = [_get_baseline(loc, ep.cov_disc, use_cov=False, split_tag=disc_cache_tag) for loc in loci_d]
         adj_b_d = [predict_locus_baseline(f, ep.cov_disc, use_covariates=False) for f in raw_fits]
         adj_b_r = [predict_locus_baseline(f, ep.cov_rep, use_covariates=False) for f in raw_fits]
         adj_mb = [f.mean_beta for f in raw_fits]
@@ -1568,7 +1588,7 @@ def summarize_epoch(
     eff_carriers_list: list[np.ndarray] = []
     mean_beta_rep_list: list[np.ndarray] = []
     for loc_r in loci_r:
-        rf_rep = fit_locus_baseline(loc_r, ep.cov_rep, use_covariates=False)
+        rf_rep = _get_baseline(loc_r, ep.cov_rep, use_cov=False, split_tag=rep_cache_tag)
         mb_r = rf_rep.mean_beta
         mean_beta_rep_list.append(mb_r)
         n_obs_l = float(loc_r.observed_mask.sum())

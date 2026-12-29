@@ -147,7 +147,7 @@ Taken together, Modules H1–H4 clarify how hierarchical pattern evolution opera
 
 ## Verification and reproduction
 
-Two independent runs of `audits/hierarchical.py` on the pinned Linux compute environment (Python `3.13.18`, NumPy `2.5.5`, Discovery `0.4.1`/`0.8.5`/`0.2.5`, `OPENBLAS_NUM_THREADS=1`, `-B -W error`) using `--workers 12` (`501.0 s`, `7,806.6 MiB` peak RSS) and `--workers 8` (`696.7 s`, `7,780.6 MiB` peak RSS) produced byte-identical canonical JSON outputs (`cmp` exit `0`, `4,966,162` bytes, SHA-256 `c1932ca844d86460759d95fad50d5dc6f0454023b3ccef6d39896755735c4168`). All frozen inputs (`atlas-catalog` manifest `91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41`, `studies/`, `SCHEMA_VERSION = 1`, package version `0.1.0`) remained read-only and unchanged, and the zero-dependency `pattern_atlas` core stays strictly standard-library only.
+Two independent runs of `audits/hierarchical.py` on the pinned Linux compute environment (Python `3.13.18`, NumPy `2.5.5`, Discovery `0.4.1`/`0.8.5`/`0.2.5`, `OPENBLAS_NUM_THREADS=1`, `-B -W error`) using `--workers 12` (`501.0 s`, `7,806.6 MiB` peak RSS uncached; `479.5 s`, `7,771.2 MiB` peak RSS with per-constituent `baseline_cache` precomputation in `3.0 s`) and `--workers 8` (`696.7 s`, `7,780.6 MiB` peak RSS) produced byte-identical canonical JSON outputs (`cmp` exit `0`, `4,966,162` bytes, SHA-256 `c1932ca844d86460759d95fad50d5dc6f0454023b3ccef6d39896755735c4168`). All frozen inputs (`atlas-catalog` manifest `91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41`, `studies/`, `SCHEMA_VERSION = 1`, package version `0.1.0`) remained read-only and unchanged, and the zero-dependency `pattern_atlas` core stays strictly standard-library only.
 
 ```sh
 set -eu

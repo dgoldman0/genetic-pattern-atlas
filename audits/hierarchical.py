@@ -47,6 +47,7 @@ from pattern_atlas.adapters.discovery import (
 from pattern_atlas.builders.partition import build_catalog_partition
 from pattern_atlas.builders.populate import CHROMS, COLLECTION
 from pattern_atlas.models.evolution import (
+    BaselineFit,
     DEFAULT_EVIDENCE_CALIBRATOR,
     EpochData,
     _epoch_pair_corr_mats,
@@ -55,6 +56,7 @@ from pattern_atlas.models.evolution import (
     _std_resid_matrix,
     apply_phase1_empirical_gate,
     classify_evolution,
+    fit_locus_baseline,
     prepare_cross_epoch_cache,
     summarize_epoch,
 )
@@ -86,6 +88,7 @@ from audits.evolution import (
     FROZEN_THRESHOLDS,
     RealAtlasState,
     _build_epochs_for_constellation,
+    _build_locus_obs_for_rows,
     _compute_horizon_residuals,
     _direct_carrier_audit,
     _eligible_pattern_cols,
@@ -272,6 +275,42 @@ def _build_dag_cell_worker(task: dict[str, Any]) -> dict[str, Any]:
 # Module H1 + H2 worker: score one DAG node on untouched heldout_all + fit_only
 # ---------------------------------------------------------------------------
 
+def _precompute_baselines_worker(task: dict[str, Any]) -> tuple[str, dict[tuple[str, int, str, int, bool], BaselineFit]]:
+    """Precompute exact per-locus `BaselineFit` entries once per unique `(scope, col_idx)`.
+
+    Shared read-only across forked `_eval_dag_node_worker` processes to eliminate redundant
+    L-BFGS-B background fits across overlapping DAG nodes while remaining bit-for-bit identical.
+    """
+    hs = _HSTATE
+    assert hs is not None
+    st: RealAtlasState = hs["st"]
+    scope: str = task["scope"]
+    cols: list[int] = list(task["cols"])
+    d_rows_h = _scope_horizon_rows(st, scope, "cat")
+    h_rows_h = _scope_horizon_rows(st, scope, "held_all")
+    f_rows_h = _scope_horizon_rows(st, scope, "fit_only")
+    cov_mat = st.cov10_global
+    cov_dim = int(cov_mat.shape[1])
+    out: dict[tuple[str, int, str, int, bool], BaselineFit] = {}
+    for h in range(N_HORIZONS):
+        dr = d_rows_h[h]
+        hr = h_rows_h[h]
+        fr = f_rows_h[h]
+        cov_d = cov_mat[dr]
+        cov_h = cov_mat[hr]
+        cov_f = cov_mat[fr]
+        for col_idx in cols:
+            pid = st.patterns[col_idx].pattern_id
+            loc_d = _build_locus_obs_for_rows(st, col_idx, dr)
+            out[("cat", h, pid, cov_dim, False)] = fit_locus_baseline(loc_d, cov_d, use_covariates=True)
+            out[("cat", h, pid, 0, False)] = fit_locus_baseline(loc_d, cov_d, use_covariates=False)
+            loc_h = _build_locus_obs_for_rows(st, col_idx, hr)
+            out[("held_all", h, pid, 0, False)] = fit_locus_baseline(loc_h, cov_h, use_covariates=False)
+            loc_f = _build_locus_obs_for_rows(st, col_idx, fr)
+            out[("fit_only", h, pid, 0, False)] = fit_locus_baseline(loc_f, cov_f, use_covariates=False)
+    return scope, out
+
+
 def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
     hs = _HSTATE
     assert hs is not None
@@ -283,9 +322,16 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
     pat_cols: list[int] = list(node["pat_cols"])
     use_cov = (mode != "raw")
     seed_token = f"hier-v1|{mode}|{scope}|{pool}|{node['node_id']}"
+    bcache = hs.get("baseline_cache", {}).get(scope)
 
     eps = _build_epochs_for_constellation(st, pat_cols, scope, rep_split="held_all", cov_kind="pc10")
-    sums = [summarize_epoch(ep, FROZEN_THRESHOLDS, use_covariates=use_cov, hard_binary=False) for ep in eps]
+    sums = [
+        summarize_epoch(
+            ep, FROZEN_THRESHOLDS, use_covariates=use_cov, hard_binary=False,
+            baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="held_all",
+        )
+        for ep in eps
+    ]
     ce_cache = prepare_cross_epoch_cache(sums)
     call = classify_evolution(
         eps, FROZEN_THRESHOLDS, use_covariates=use_cov, seed_token=seed_token,
@@ -297,7 +343,13 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
 
     # Also score fit_only strict replication and (for Track B) PC10 decomposition on exact same node
     eps_fit = _build_epochs_for_constellation(st, pat_cols, scope, rep_split="fit_only", cov_kind="pc10")
-    sums_fit = [summarize_epoch(ep, FROZEN_THRESHOLDS, use_covariates=use_cov, hard_binary=False) for ep in eps_fit]
+    sums_fit = [
+        summarize_epoch(
+            ep, FROZEN_THRESHOLDS, use_covariates=use_cov, hard_binary=False,
+            baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="fit_only",
+        )
+        for ep in eps_fit
+    ]
     call_fit = classify_evolution(
         eps_fit, FROZEN_THRESHOLDS, use_covariates=use_cov, seed_token=f"{seed_token}|fit",
         precomputed_summaries=sums_fit,
@@ -307,7 +359,13 @@ def _eval_dag_node_worker(task: dict[str, Any]) -> dict[str, Any]:
     dll_pc10 = list(call.epoch_dll_adj)
     frac_pc10 = None
     if mode == "raw":
-        sums_pc10 = [summarize_epoch(ep, FROZEN_THRESHOLDS, use_covariates=True, hard_binary=False) for ep in eps]
+        sums_pc10 = [
+            summarize_epoch(
+                ep, FROZEN_THRESHOLDS, use_covariates=True, hard_binary=False,
+                baseline_cache=bcache, disc_cache_tag="cat", rep_cache_tag="held_all",
+            )
+            for ep in eps
+        ]
         call_pc10 = classify_evolution(
             eps, FROZEN_THRESHOLDS, use_covariates=True, seed_token=f"{seed_token}|pc10",
             precomputed_summaries=sums_pc10,
@@ -1147,16 +1205,35 @@ def run_hierarchical_audit(args: argparse.Namespace) -> dict[str, Any]:
     dag_results = _parallel(_build_dag_cell_worker, dag_tasks, args.workers)
     dags_by_cell = {(r["scope"], r["pool"], r["mode"]): r for r in dag_results}
 
-    # Score every node in every DAG strictly on untouched heldout_all + fit_only
+    # Precompute unique per-constituent BaselineFit models once across all overlapping DAG nodes
+    unique_cols_by_scope: dict[str, set[int]] = defaultdict(set)
     eval_node_tasks = []
     for key, dres in sorted(dags_by_cell.items()):
         sc, pl, md = key
         for nid in sorted(dres["nodes"]):
+            node_d = dres["nodes"][nid]
+            unique_cols_by_scope[sc].update(int(c) for c in node_d["pat_cols"])
             eval_node_tasks.append({
-                "scope": sc, "pool": pl, "mode": md, "node": dres["nodes"][nid],
+                "scope": sc, "pool": pl, "mode": md, "node": node_d,
             })
+
+    pre_tasks = []
+    for sc in sorted(unique_cols_by_scope):
+        sc_cols = sorted(unique_cols_by_scope[sc])
+        chunk = max(1, (len(sc_cols) + max(args.workers * 2, 1) - 1) // max(args.workers * 2, 1))
+        for i in range(0, len(sc_cols), chunk):
+            pre_tasks.append({"scope": sc, "cols": sc_cols[i : i + chunk]})
+    n_uniq_scope_cols = sum(len(v) for v in unique_cols_by_scope.values())
+    print(f"[{time.time()-t_start:.1f}s] Module H1: Precomputing cached baselines for {n_uniq_scope_cols} unique (scope, locus) pairs ({args.workers}w)...", flush=True)
+    pre_res = _parallel(_precompute_baselines_worker, pre_tasks, args.workers)
+    baseline_cache_by_scope: dict[str, dict[tuple[str, int, str, int, bool], BaselineFit]] = defaultdict(dict)
+    for sc, part in pre_res:
+        baseline_cache_by_scope[sc].update(part)
+    _HSTATE["baseline_cache"] = dict(baseline_cache_by_scope)
+
     print(f"[{time.time()-t_start:.1f}s] Module H1: Evaluating {len(eval_node_tasks)} self-nested DAG nodes on untouched heldout_all & fit_only ({args.workers}w)...", flush=True)
     eval_node_rows = _parallel(_eval_dag_node_worker, eval_node_tasks, args.workers)
+    _HSTATE.pop("baseline_cache", None)
     eval_by_cell_node: dict[tuple[str, str, str, str], dict[str, Any]] = {
         (r["scope"], r["pool"], r["mode"], r["node_id"]): r for r in eval_node_rows
     }

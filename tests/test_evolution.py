@@ -893,6 +893,70 @@ class EvolutionModelTests(unittest.TestCase):
             self.assertTrue(all(th_t >= 1 for th_t in thresh))
             self.assertTrue(all(th_t <= 4 for th_t in thresh))
 
+    def test_summarize_epoch_baseline_cache_is_bit_identical(self):
+        # Verify reusing BaselineFit across overlapping constellations and held_all/fit_only splits
+        # produces bit-for-bit identical EpochSummary values while separating rep_cache_tag & cov_dim.
+        rng = np.random.default_rng(912)
+        n_d, n_r1, n_r2 = 500, 320, 210
+        cov_d = rng.normal(0.0, 1.0, size=(n_d, 4))
+        cov_r1 = rng.normal(0.0, 1.0, size=(n_r1, 4))
+        cov_r2 = rng.normal(0.0, 1.0, size=(n_r2, 4))
+
+        def _make_loci(cov: np.ndarray, seed: int) -> tuple[evo.LocusObservation, ...]:
+            r = np.random.default_rng(seed)
+            n = cov.shape[0]
+            car = r.random(n) < 0.14
+            out = []
+            for c in range(8):
+                # Mix covariate-driven and module-driven signals across 8 chroms
+                p_bg = 1.0 / (1.0 + np.exp(-(-2.2 + 0.6 * cov[:, c % 4])))
+                hit = (r.random(n) < p_bg) | (car & (c < 5) & (r.random(n) < 0.72))
+                p = np.where(hit, 0.91, 0.02)
+                p[r.random(n) < 0.15] = np.nan
+                out.append(evo.locus_obs_from_binary_posterior(
+                    p, 0.12, locus_id=f"loc_{c}", chrom=c + 1, tier="local_combination",
+                ))
+            return tuple(out)
+
+        l_d = _make_loci(cov_d, 913)
+        l_r1 = _make_loci(cov_r1, 914)
+        l_r2 = _make_loci(cov_r2, 915)
+        th = evo.TrackerThresholds(theta_adj=4.0, theta_k2=3.0)
+
+        # Overlapping constellations A=(0..5), B=(2..7) evaluated on both r1 and r2, raw and cov
+        cache: dict = {}
+        for subset in ((0, 1, 2, 3, 4, 5), (2, 3, 4, 5, 6, 7)):
+            for rep_tag, l_r, cov_r in (("held_all", l_r1, cov_r1), ("fit_only", l_r2, cov_r2)):
+                ep = evo.EpochData(
+                    epoch=2,
+                    loci_disc=tuple(l_d[i] for i in subset),
+                    loci_rep=tuple(l_r[i] for i in subset),
+                    cov_disc=cov_d,
+                    cov_rep=cov_r,
+                )
+                for use_cov in (True, False):
+                    s_uncached = evo.summarize_epoch(ep, th, use_covariates=use_cov)
+                    s_cached = evo.summarize_epoch(
+                        ep, th, use_covariates=use_cov,
+                        baseline_cache=cache, disc_cache_tag="cat", rep_cache_tag=rep_tag,
+                    )
+                    self.assertEqual(s_cached.total_dll_raw_k1, s_uncached.total_dll_raw_k1)
+                    self.assertEqual(s_cached.total_dll_adj_k1, s_uncached.total_dll_adj_k1)
+                    self.assertEqual(s_cached.total_dll_adj_k2_vs_k1, s_uncached.total_dll_adj_k2_vs_k1)
+                    self.assertEqual(s_cached.k_selected, s_uncached.k_selected)
+                    self.assertTrue(np.array_equal(s_cached.resid_rep, s_uncached.resid_rep))
+                    self.assertTrue(np.array_equal(s_cached.eff_carriers_rep, s_uncached.eff_carriers_rep))
+        # Confirm cache actually populated distinct keys for cat (cov=4, cov=0), held_all (cov=0), fit_only (cov=0)
+        self.assertIn(("cat", 2, "loc_2", 4, False), cache)
+        self.assertIn(("cat", 2, "loc_2", 0, False), cache)
+        self.assertIn(("held_all", 2, "loc_2", 0, False), cache)
+        self.assertIn(("fit_only", 2, "loc_2", 0, False), cache)
+        # Ensure rep_cache_tag kept held_all and fit_only baselines distinct
+        self.assertFalse(np.array_equal(
+            cache[("held_all", 2, "loc_2", 0, False)].mean_beta,
+            cache[("fit_only", 2, "loc_2", 0, False)].mean_beta,
+        ))
+
 
 if __name__ == "__main__":
     unittest.main()
