@@ -17,8 +17,8 @@ import numpy as np
 
 from .. import AtlasStore, canonical_json, __version__
 from ..adapters.discovery import (
-    estimate_reference_frequencies, file_sha256, load_packed_panel, physical_regions,
-    reference_counts, toolkit_versions, unpack_dosage,
+    reference_statistics, file_sha256, load_packed_panel, physical_regions,
+    toolkit_versions, unpack_dosage,
 )
 from ..models.baselines import fit_loco_pca_suite, project_pca_ridge
 from ..models.short_ld import MIN_OBS_WINDOW, project_templates, single_draws
@@ -121,8 +121,8 @@ def rare_events(data, chrom, labels):
     for begin in range(0, len(cols), 512):
         batch = cols[begin:begin+512]
         raw = unpack_dosage(data.packed, ref_rows, batch)
-        eligible, mean, _, _ = estimate_reference_frequencies(raw)
-        freq = reference_counts(raw).smoothed
+        stats = reference_statistics(raw)
+        eligible, mean, freq = stats.eligible, stats.mean, stats.smoothed
         picked = np.flatnonzero(eligible & (np.minimum(freq, 1-freq) < .03))
         if not len(picked):
             continue

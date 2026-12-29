@@ -40,11 +40,19 @@ The loader checks the catalog manifest, toolkit versions, registry collection an
 
 The `held_all` indices select one representative per reference family followed by one per fit family. The `fit_only` indices select the latter group. To reproduce a combined list ordered across both roles, sort the selected members by `master_id`.
 
-Each member retains the screened registry and panel records in `member.registry` and `member.roster`. Use these records for date text and interval bounds. Biographies uses the panel country with `member.region(prefer_registry=False)`. Evolution requests the registry country first with `prefer_registry=True`. The eight biography eras and five evolution horizons have separate functions in `research.chronology`. Other dating rules and family splits belong to the study that defines them.
+Each member retains the screened registry and panel records in `member.registry` and `member.roster`. Use these records for date text and interval bounds. Biographies uses the panel country with `member.region(prefer_registry=False)`. Evolution requests the registry country first with `prefer_registry=True`. The eight biography eras and five evolution horizons have separate functions in `research.chronology`.
 
 Evolution and hierarchy call `research.evolution.build_evolution_state(data, patterns, workers=workers)` to fit pattern observations and project ancestry covariates. The functions in `research.controls` fit residual models on discovery rows, then apply them to held-out rows. Pass the study's explicit split and penalty choices through the analysis. Keep inherited pattern selections in [verified study inputs](OPERATIONS.md#replaying-catalog-studies).
 
-The [dependency tests](tests/test_architecture.py) check imports and direct reads of named registry and panel files. They list individual exceptions for the unfinished autosomal branch study. As each caller migrates, remove its exception and any unused compatibility import. The shared marker exclusion is `adapters.discovery.in_masked_region`, and the two-copy mixture fit is `models.recognition.fit_two_copy_em`.
+### Sharing operations across studies
+
+The branch census and scan use `research.branch_inputs.load_branch_inputs` to verify inherited reports and build the same dated partition in panel order. To reuse parts of this calculation, `models.dating` parses calendar bounds and date ranges. The function `models.sampling.build_site_family_folds` uses every member to connect sites and families, then balances the folds using one representative per family. Each study supplies its own split and time comparisons.
+
+Use `research.chromosomes.reference_markers` to determine eligibility and allele orientation from reference rows. `models.markers` supplies the shared exclusion regions, interval tiling and visible-marker counts. The census reads only callability outside the reference group. The scan selects intervals before it unpacks their draws. Workers can share the read-only output of `research.chromosomes.project_chromosomes` while the panel, row order and fitted exclusion models stay fixed. A model excluding several chromosomes together needs its own projection.
+
+The two-copy fitter and hidden-marker predictions are in `models.recognition`. Choose the regression in `models.logistic` according to the comparison. The evolution model takes soft responses and a diagonal penalty. The branch model uses binary targets and shrinks the intercept toward a reference frequency.
+
+The [dependency tests](tests/test_architecture.py) check every audit and library module for imports between audits, use of private library functions and direct reads of named registry and panel files. Route those reads through the Discovery adapter.
 
 ## Catalog and package naming
 

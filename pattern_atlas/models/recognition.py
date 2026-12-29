@@ -180,6 +180,15 @@ def extract_rare_clusters(store: Any) -> list[RareCluster]:
     return clusters
 
 
+def _pseudohaploid_ll(
+    zeros: np.ndarray, ones: np.ndarray, mu1: np.ndarray, mu2: np.ndarray,
+) -> np.ndarray:
+    """Return log likelihoods for all ordered state pairs using fixed observation masks."""
+    q = 0.5 * (mu1[:, None, :] + mu2[None, :, :])
+    q = np.clip(q, _EPS, 1.0 - _EPS).reshape(len(mu1) * len(mu2), zeros.shape[1])
+    return zeros @ np.log(1.0 - q).T + ones @ np.log(q).T
+
+
 def two_copy_emission_ll(
     obs: np.ndarray,
     mu1: np.ndarray,
@@ -206,14 +215,13 @@ def two_copy_emission_ll(
     if m == 0:
         return np.zeros((n, s1, s2), dtype=np.float64)
 
-    u = mu1[:, None, :]   # (S1, 1, M)
-    v = mu2[None, :, :]   # (1, S2, M)
     if mode == "pseudohaploid":
-        q = np.clip(0.5 * (u + v), _EPS, 1.0 - _EPS).reshape(s1 * s2, m)
         zeros = (obs == 0).astype(np.float64)
         ones = (obs == 1).astype(np.float64)
-        ll = zeros @ np.log(1.0 - q).T + ones @ np.log(q).T
+        ll = _pseudohaploid_ll(zeros, ones, mu1, mu2)
     elif mode == "diploid":
+        u = mu1[:, None, :]   # (S1, 1, M)
+        v = mu2[None, :, :]   # (1, S2, M)
         p0 = np.clip((1.0 - u) * (1.0 - v), _EPS, 1.0 - _EPS).reshape(s1 * s2, m)
         p1 = np.clip(u * (1.0 - v) + (1.0 - u) * v, _EPS, 1.0 - _EPS).reshape(s1 * s2, m)
         p2 = np.clip(u * v, _EPS, 1.0 - _EPS).reshape(s1 * s2, m)
@@ -263,6 +271,10 @@ def two_copy_posterior(
         + np.log(np.clip(model2.pi, 1e-12, 1.0))[None, :]
     )
     joint = ll + log_prior[None, :, :]
+    return _normalize_joint(joint)
+
+
+def _normalize_joint(joint: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     n, s1, s2 = joint.shape
     flat = joint.reshape(n, s1 * s2)
     mx = flat.max(axis=1, keepdims=True)
@@ -287,8 +299,13 @@ def fit_two_copy_em(
     pi_prior: np.ndarray | None = None,
     alpha_pi: float = 2.0,
 ) -> tuple[TwoCopyModel, float, np.ndarray]:
-    """Exact two-copy pseudohaploid EM with latent read-copy attribution."""
-    n, m = draws.shape
+    """Fit a two-copy mixture by expectation maximization on pseudohaploid draws.
+
+    Rows containing only missing draws contribute neither likelihood nor mass.
+    Return the fitted model, its log likelihood and expected counts of chromosome
+    copies per state. The draw masks are constant across all iterations.
+    """
+    _, m = draws.shape
     valid_person = (draws >= 0).any(axis=1)
     if not valid_person.any():
         theta = np.clip(theta_init.astype(np.float64), 0.0, 1.0)
@@ -296,6 +313,8 @@ def fit_two_copy_em(
         pi = pi / pi.sum()
         return TwoCopyModel(theta=theta, pi=pi, error=error), 0.0, np.zeros(len(pi), dtype=np.float64)
 
+    if theta_init.shape[1] != m:
+        raise ValueError(f"Shape mismatch: draws={draws.shape}, theta={theta_init.shape}")
     sub = draws[valid_person]
     zeros = (sub == 0).astype(np.float64)
     ones = (sub == 1).astype(np.float64)
@@ -312,14 +331,22 @@ def fit_two_copy_em(
         pi_prior_vec = np.clip(np.asarray(pi_prior, dtype=np.float64), 1e-8, 1.0)
         pi_prior_vec /= pi_prior_vec.sum()
 
+    def expectation(th: np.ndarray, weights: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+        # Only the state probabilities change between iterations.
+        mu = error_adjusted(th, error)
+        ll = _pseudohaploid_ll(zeros, ones, mu, mu)
+        lp = np.log(np.clip(weights, 1e-12, 1.0))
+        joint = ll.reshape(len(sub), s, s) + (lp[:, None] + lp[None, :])
+        gamma, lm = _normalize_joint(joint)
+        return gamma, lm, mu
+
+    a0 = alpha_bg * p_bg_prior
+    b0 = alpha_bg * (1.0 - p_bg_prior)
     log_lik = -math.inf
-    chrom_mass = np.zeros(s, dtype=np.float64)
     inv_span = 1.0 / (1.0 - 2.0 * error)
 
     for _ in range(n_iter):
-        mu = error_adjusted(theta, error)
-        model = TwoCopyModel(theta=theta, pi=pi, error=error)
-        gamma, lm = two_copy_posterior(sub, model, model, mode="pseudohaploid")
+        gamma, lm, mu = expectation(theta, pi)
         new_ll = float(lm.sum())
         # Expected chromosome count in each state across the 2*n_eff chromosomes
         chrom_mass = gamma.sum(axis=(0, 2)) + gamma.sum(axis=(0, 1))
@@ -341,8 +368,6 @@ def fit_two_copy_em(
             e_zeros = ((cnt0 + cnt0.transpose(0, 2, 1)) * r0).sum(axis=2).T  # (S, M)
 
             if update_bg:
-                a0 = alpha_bg * p_bg_prior
-                b0 = alpha_bg * (1.0 - p_bg_prior)
                 mu0_hat = (e_ones[0] + a0) / np.maximum(e_ones[0] + e_zeros[0] + a0 + b0, 1e-12)
                 theta[0] = np.clip((mu0_hat - error) * inv_span, 1e-4, 0.49)
             if update_theta and s > 1:
@@ -356,15 +381,92 @@ def fit_two_copy_em(
             break
         log_lik = new_ll
 
-    # Final exact log-likelihood at converged parameters
-    final_model = TwoCopyModel(theta=theta, pi=pi, error=error)
-    gamma, lm = two_copy_posterior(sub, final_model, final_model, mode="pseudohaploid")
+    gamma, lm, _ = expectation(theta, pi)
     chrom_mass = gamma.sum(axis=(0, 2)) + gamma.sum(axis=(0, 1))
-    return final_model, float(lm.sum()), chrom_mass
+    return TwoCopyModel(theta=theta, pi=pi, error=error), float(lm.sum()), chrom_mass
 
 
-# Existing branch analysis imports the original spelling.
-_run_two_copy_em = fit_two_copy_em
+def fit_hidden_profiles_two_copy(
+    hid_draws: np.ndarray,
+    gamma: np.ndarray,
+    p_bg_mat: np.ndarray,
+    prior_phi: np.ndarray,
+    *,
+    alpha_prior: float = 1.0,
+    error: float = ERROR_RATE,
+    n_iter: int = 12,
+) -> np.ndarray:
+    """Estimate hidden-marker chromosome profiles phi[1..S-1, M_hid] given fixed two-copy gamma.
+
+    `hid_draws`: (N, M_hid) int8 in {-1, 0, 1}.
+    `gamma`: (N, S, S) float64 visible-data two-copy state posterior (row 0 = background).
+    `p_bg_mat`: (N, M_hid) individual background allele probabilities.
+    `prior_phi`: (S-1, M_hid) shrinkage targets, or one shared (M_hid,) target.
+    """
+    n, mh = hid_draws.shape
+    s = gamma.shape[1]
+    k_states = s - 1
+    phi = np.clip(np.asarray(prior_phi, dtype=np.float64).copy(), 1e-4, 1.0 - 1e-4)
+    if phi.ndim == 1:
+        phi = np.tile(phi[None, :], (k_states, 1))
+    if n == 0 or mh == 0:
+        return phi
+
+    zeros = (hid_draws == 0).astype(np.float64)   # (N, M_hid)
+    ones = (hid_draws == 1).astype(np.float64)    # (N, M_hid)
+    inv_span = 1.0 / (1.0 - 2.0 * error)
+
+    # Background frequencies vary by individual. The shrinkage target stays fixed.
+    a_pr = alpha_prior * prior_phi
+    b_pr = alpha_prior * (1.0 - prior_phi)
+    mu_bg = np.clip(p_bg_mat, error, 1.0 - error)  # (N, M_hid)
+
+    for _ in range(n_iter):
+        mu_h = error_adjusted(phi, error)          # (K, M_hid)
+        # Expected 1-reads and 0-reads attributed to each haplotype state c in 1..K across all individuals
+        e_ones = np.zeros((k_states, mh), dtype=np.float64)
+        e_zeros = np.zeros((k_states, mh), dtype=np.float64)
+
+        for c1 in range(1, s):
+            mh1 = mu_h[c1 - 1][None, :]            # (1, M_hid)
+            # Partner c2 = 0 (background)
+            g_pair = gamma[:, c1, 0] + gamma[:, 0, c1]   # (N,)
+            r1 = mh1 / np.maximum(mh1 + mu_bg, 1e-12)
+            r0 = (1.0 - mh1) / np.maximum((1.0 - mh1) + (1.0 - mu_bg), 1e-12)
+            e_ones[c1 - 1] += (g_pair[:, None] * ones * r1).sum(axis=0)
+            e_zeros[c1 - 1] += (g_pair[:, None] * zeros * r0).sum(axis=0)
+            # Partner c2 >= 1 (other haplotype state, including homozygote c2 == c1)
+            for c2 in range(1, s):
+                mh2 = mu_h[c2 - 1][None, :]
+                g_pair2 = (2.0 * gamma[:, c1, c1]) if c2 == c1 else (gamma[:, c1, c2] + gamma[:, c2, c1])
+                r1_2 = mh1 / np.maximum(mh1 + mh2, 1e-12)
+                r0_2 = (1.0 - mh1) / np.maximum((1.0 - mh1) + (1.0 - mh2), 1e-12)
+                e_ones[c1 - 1] += (g_pair2[:, None] * ones * r1_2).sum(axis=0)
+                e_zeros[c1 - 1] += (g_pair2[:, None] * zeros * r0_2).sum(axis=0)
+
+        mu_hat = (e_ones + a_pr) / np.maximum(e_ones + e_zeros + a_pr + b_pr, 1e-12)
+        new_phi = np.clip((mu_hat - error) * inv_span, 1e-4, 1.0 - 1e-4)
+        if float(np.max(np.abs(new_phi - phi))) < 1e-5:
+            phi = new_phi
+            break
+        phi = new_phi
+    return phi
+
+
+def two_copy_hidden_probs(
+    gamma: np.ndarray,
+    p_bg_mat: np.ndarray,
+    phi_haps: np.ndarray,
+    *,
+    error: float = ERROR_RATE,
+) -> np.ndarray:
+    """Compute exact two-copy marginal P(x_hid_{i,j} = 1 | gamma_i, p_bg_{i,j}, phi_haps)."""
+    mu_bg = np.clip(p_bg_mat, error, 1.0 - error)
+    mu_h = error_adjusted(phi_haps, error)         # (S-1, M_hid)
+    # Either copy supplies a draw with equal probability. Marginalize both axes.
+    copy_marg = 0.5 * (gamma.sum(axis=2) + gamma.sum(axis=1))  # (N, S), rows sum to 1
+    out = copy_marg[:, 0:1] * mu_bg + copy_marg[:, 1:] @ mu_h
+    return np.clip(out, error, 1.0 - error)
 
 
 def fit_rare_cluster(

@@ -52,3 +52,24 @@ def index_patterns(store: AtlasStore) -> PatternIndex:
                 "search": v.metadata["support"]["search"],
             })
     return PatternIndex(clusters, windows, combinations)
+
+
+def mapped_windows(
+    patterns: PatternIndex, positions: dict[int, int], regions: dict[int, int],
+) -> dict[int, list[dict[str, Any]]]:
+    """Attach coordinates to ranked windows whose mapped markers share one region."""
+    result: dict[int, list[dict[str, Any]]] = {chrom: [] for chrom in patterns.windows}
+    for chrom, windows in patterns.windows.items():
+        for window in windows:
+            cols = [int(c) for c in window["cols"]]
+            mapped = [c for c in cols if c in positions]
+            sides = {regions.get(c, 0) for c in mapped}
+            if len(sides) != 1 or min(sides) < 0:
+                continue
+            bps = [positions[c] for c in mapped]
+            result[chrom].append({
+                **window, "cols": cols, "start_bp": min(bps), "end_bp": max(bps),
+                "side": next(iter(sides)), "n_templates": len(window["vids"]),
+                "p_ref": np.asarray(window["p_ref"], dtype=np.float64),
+            })
+    return result

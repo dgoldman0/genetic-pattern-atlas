@@ -19,7 +19,6 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
-from hashlib import sha256
 import json
 import math
 import multiprocessing
@@ -31,39 +30,22 @@ from typing import Any, Sequence
 
 import numpy as np
 
-from pattern_atlas import AtlasStore, __version__, canonical_json
-from pattern_atlas.adapters.discovery import (
-    estimate_reference_frequencies,
-    file_sha256,
-    load_packed_panel,
-    physical_regions,
-    reference_counts,
-    unpack_dosage,
-)
-from pattern_atlas.builders.populate import CHROMS, COLLECTION, representative_rows
-from pattern_atlas.models.baselines import build_pc_strata, fit_loco_pca, fit_loco_pca_suite, project_pca_ridge
+from pattern_atlas import __version__, canonical_json
+from pattern_atlas.adapters.discovery import file_sha256, unpack_dosage
+from pattern_atlas.builders.inputs import CHROMS
+from pattern_atlas.models.baselines import PCAModel, fit_loco_pca, fit_loco_pca_suite, project_pca_ridge
 from pattern_atlas.models.branches import (
-    DURATIONS_YR,
-    LOCAL_HALF_OFFSET_CM,
-    LOCAL_INTERVAL_CM,
-    LONGER_MAX_SPAN_CM,
-    MIN_BRANCH_EFF_FAMILIES,
-    MIN_BRANCH_SITES,
-    N_GRID_WINDOWS,
-    DatingDistribution,
-    DurationComparisonSpec,
-    FoldAssignment,
-    TiledInterval,
-    binomial_tail_ge_k,
-    build_site_family_folds,
-    deterministic_seed,
-    enumerate_1000yr_comparisons,
-    enumerate_duration_comparisons,
-    grid_window_bounds,
-    grid_window_index,
-    grid_window_label,
-    partition_three_blocks,
-    tile_intervals_dual_grid,
+    LONGER_MAX_SPAN_CM, MIN_BRANCH_EFF_FAMILIES,
+    enumerate_1000yr_comparisons, enumerate_duration_comparisons,
+)
+from pattern_atlas.models.dating import N_GRID_WINDOWS, grid_window_label
+from pattern_atlas.models.logistic import fit_ridge_logistic_prior, predict_ridge_logistic
+from pattern_atlas.models.markers import (
+    LOCAL_HALF_OFFSET_CM, LOCAL_INTERVAL_CM, TiledInterval, in_masked_region,
+    partition_three_blocks, prescreen_visible_components,
+)
+from pattern_atlas.models.sampling import (
+    FoldAssignment, binomial_tail_ge_k, build_site_family_folds, deterministic_seed, site_equalized_gain,
 )
 from pattern_atlas.models.branch_models import (
     ALT_MODEL_NAMES,
@@ -77,27 +59,21 @@ from pattern_atlas.models.branch_models import (
     fit_early_calibration_models,
     per_family_log_probs,
     predict_window_five_models,
-    prescreen_visible_components,
     score_window_branch_gains,
-    _site_equalized_branch_gain,
 )
 from pattern_atlas.models.recognition import (
-    extract_rare_clusters,
     fit_rare_cluster,
     fit_short_ld_two_copy,
     polarize_minor_draws,
     two_copy_carrier_posterior,
 )
 from pattern_atlas.models.short_ld import single_draws
-
-from audits.autosomal_branches import (
-    BIOGRAPHIES_JSON_PIN,
-    HIERARCHICAL_JSON_PIN,
-    _in_masked_bp,
-    _load_metadata_and_partition,
-    verify_pinned_inputs,
+from pattern_atlas.research.branch_inputs import DatedPartition, load_branch_inputs
+from pattern_atlas.research.chromosomes import (
+    Projection, ReferenceMarker, chromosome_markers, minor_draw_matrix, project_chromosomes, tile_reference_markers,
 )
-from audits.biographies import MACRO_REGIONS, TOOLKIT_PIN
+from pattern_atlas.research.inputs import CatalogInputs
+from pattern_atlas.research.patterns import PatternIndex, index_patterns, mapped_windows
 
 ACTIVE_DURATIONS: tuple[int, ...] = (500, 1000, 2000, 4000)  # D=8000 stopped after census (0 intervals)
 
@@ -677,7 +653,7 @@ def _discover_and_transfer_unit(
                                 ll_m1_e[gi[pm]] += f_ll_e["M1"][pm] * f_no_e[pm]
                     ve = obs_e > 0
                     cg_ear = (
-                        _site_equalized_branch_gain(
+                        site_equalized_gain(
                             site_ids_all[ear_rows][ve],
                             (pc_e / np.maximum(rc_e, 1))[ve],
                             ((ll_m1_e - ll_m0_e) / np.maximum(obs_e, 1))[ve],
@@ -726,8 +702,8 @@ def _discover_and_transfer_unit(
                 vx = obs_ex > 0
                 if vx.any():
                     d_fl = np.where(vx, (ll_fix_s - ll_lat_s) / np.maximum(obs_ex, 1), np.nan)
-                    ga_fl = _site_equalized_branch_gain(sids[vx], pa[vx], d_fl[vx])
-                    gb_fl = _site_equalized_branch_gain(sids[vx], pb[vx], d_fl[vx])
+                    ga_fl = site_equalized_gain(sids[vx], pa[vx], d_fl[vx])
+                    gb_fl = site_equalized_gain(sids[vx], pb[vx], d_fl[vx])
                     late_exch = {
                         "fixed_minus_late_refit_a": round(ga_fl, 6) if math.isfinite(ga_fl) else None,
                         "fixed_minus_late_refit_b": round(gb_fl, 6) if math.isfinite(gb_fl) else None,
@@ -785,12 +761,8 @@ def _scan_chrom_worker(task: tuple[int, int, int]) -> dict[str, Any]:
     ctx = _SCAN_CTX
     assert ctx is not None
     packed = ctx["packed"]
-    ref_rows = ctx["ref_rows"]
     all_panel_rows = ctx["all_panel_rows"]
     cat_idx = ctx["cat_idx"]
-    cm_arr, tv_cols = ctx["tv_map"][chrom]
-    positions = ctx["positions"]
-    regions = ctx["regions"]
     site_ids_all = ctx["site_ids_all"]
     assay_all = ctx["assay_all"]
     country_ids_all = ctx["country_ids_all"]
@@ -799,7 +771,7 @@ def _scan_chrom_worker(task: tuple[int, int, int]) -> dict[str, Any]:
     geo_dummies = ctx["geo_dummies"]
 
     # 1. Project LOCO PC1..PC10 (fitted strictly on reference, standardized strictly on catalog!)
-    pcs10, cov_gw = project_pca_ridge(packed, all_panel_rows, ctx["loco_suite"][chrom])
+    pcs10, cov_gw = ctx["projections"][chrom]
     c_mean = pcs10[cat_idx].mean(axis=0)
     c_sd = np.where(pcs10[cat_idx].std(axis=0) > 1e-6, pcs10[cat_idx].std(axis=0), 1.0)
     pcs10_std = (pcs10 - c_mean) / c_sd
@@ -813,63 +785,29 @@ def _scan_chrom_worker(task: tuple[int, int, int]) -> dict[str, Any]:
     coarse_strata_c = (ctx["region_all"].astype(np.int64) * 4 + pc1_q).astype(np.int64)
 
     # 2. Identify reference-eligible <3% MAF and <25% MAF transversions on this chromosome
-    maf25_cols, maf25_bps, maf25_cms, maf25_pref, maf25_md, maf25_sides = [], [], [], [], [], []
-    rare3_cols, rare3_bps, rare3_cms, rare3_pref, rare3_md, rare3_sides = [], [], [], [], [], []
-    col_pref_map: dict[int, tuple[float, int, float]] = {}
+    markers = ctx["markers"][chrom]
+    col_pref_map = {m.col: (m.maf, m.minor_draw, m.cm) for m in markers}
+    maf25 = [m for m in markers if m.maf < 0.25]
+    rare3 = [m for m in maf25 if m.maf < 0.03]
 
-    for begin in range(0, len(tv_cols), 512):
-        batch = tv_cols[begin : begin + 512]
-        raw_ref = unpack_dosage(packed, ref_rows, batch)
-        eligible, _, _, _ = estimate_reference_frequencies(raw_ref)
-        freq = reference_counts(raw_ref).smoothed
-        maf = np.minimum(freq, 1.0 - freq)
-        for j in range(len(batch)):
-            col = int(batch[j])
-            if col not in positions or not bool(eligible[j]):
-                continue
-            mv = float(maf[j])
-            md = int(freq[j] < 0.5)
-            cmv = float(cm_arr[begin + j])
-            col_pref_map[col] = (mv, md, cmv)
-            if mv < 0.25:
-                maf25_cols.append(col)
-                maf25_bps.append(int(positions[col]))
-                maf25_cms.append(cmv)
-                maf25_pref.append(mv)
-                maf25_md.append(md)
-                maf25_sides.append(int(regions.get(col, 0)))
-            if mv < 0.03:
-                rare3_cols.append(col)
-                rare3_bps.append(int(positions[col]))
-                rare3_cms.append(cmv)
-                rare3_pref.append(mv)
-                rare3_md.append(md)
-                rare3_sides.append(int(regions.get(col, 0)))
+    def shard_intervals(selected: list[ReferenceMarker]) -> list[TiledInterval]:
+        intervals = tile_reference_markers(
+            chrom, selected, width_cm=LOCAL_INTERVAL_CM, offset_cm=LOCAL_HALF_OFFSET_CM,
+        )
+        eligible = [iv for iv in intervals if iv.n_rotations_with_min_visible(4, 1) >= 2]
+        return eligible[shard_idx::n_shards]
 
-    # Unpack & polarize all <25% MAF transversions ONCE on this chromosome (superset of <3% MAF!)
-    col_to_m25 = {c: i for i, c in enumerate(maf25_cols)}
-    if maf25_cols:
-        m25_arr = np.array(maf25_cols, dtype=np.int64)
-        md25_arr = np.array(maf25_md, dtype=np.int8)
-        draws_m25 = np.empty((len(all_panel_rows), len(maf25_cols)), dtype=np.int8)
-        for begin in range(0, len(maf25_cols), 512):
-            sub_c = m25_arr[begin : begin + 512]
-            raw_d = single_draws(unpack_dosage(packed, all_panel_rows, sub_c))
-            draws_m25[:, begin : begin + 512] = polarize_minor_draws(raw_d, md25_arr[begin : begin + 512])
-    else:
-        draws_m25 = np.empty((len(all_panel_rows), 0), dtype=np.int8)
-
-    # Tile Scale 1a/1c (<3% MAF) and Scale 1b (<25% MAF), slicing cleanly to this worker's shard
-    ivs_rare3_all = [
-        iv for iv in tile_intervals_dual_grid(chrom, rare3_cols, rare3_bps, rare3_cms, rare3_pref, rare3_md, rare3_sides)
-        if iv.n_rotations_with_min_visible(4, 1) >= 2
-    ]
-    ivs_maf25_all = [
-        iv for iv in tile_intervals_dual_grid(chrom, maf25_cols, maf25_bps, maf25_cms, maf25_pref, maf25_md, maf25_sides)
-        if iv.n_rotations_with_min_visible(4, 1) >= 2
-    ]
-    ivs_rare3 = ivs_rare3_all[shard_idx::n_shards]
-    ivs_maf25 = ivs_maf25_all[shard_idx::n_shards]
+    ivs_rare3 = shard_intervals(rare3)
+    ivs_maf25 = shard_intervals(maf25)
+    # Include archived cluster columns on shard zero even if no local interval
+    # uses them. Preserve map order and the original <25% eligibility rule.
+    needed = {col for iv in ivs_rare3 + ivs_maf25 for col in iv.cols}
+    if shard_idx == 0:
+        for cluster in ctx["clusters_by_chrom"][chrom]:
+            needed.update(cluster.cols.tolist())
+    col_to_m25, draws_m25 = minor_draw_matrix(
+        packed, all_panel_rows, (m for m in maf25 if m.col in needed),
+    )
 
     def _run_tier_on_intervals(
         tier_name: str,
@@ -935,7 +873,7 @@ def _scan_chrom_worker(task: tuple[int, int, int]) -> dict[str, Any]:
     arch_meta: dict[str, dict[str, Any]] = {}
     if shard_idx == 0:
       for cl in ctx["clusters_by_chrom"][chrom]:
-        if _in_masked_bp(chrom, int(cl.bps[0]), int(cl.bps[-1])):
+        if in_masked_region(chrom, int(cl.bps[0]), int(cl.bps[-1])):
             continue
         if cl.n_markers < 6:
             continue
@@ -971,7 +909,7 @@ def _scan_chrom_worker(task: tuple[int, int, int]) -> dict[str, Any]:
     # Scale 2: Longer linked combinations <= 2.5 cM (adjacent short_ld windows + 935 local_combinations)
     # For each unmasked short_ld window, pick up to 8 template-diagnostic SNPs (max(seq)-min(seq) >= 0.30, polarized to minor)
     sld_wins = ctx["sld_by_chrom"][chrom]
-    sld_unmasked = [w for w in sld_wins if not _in_masked_bp(chrom, w["start_bp"], w["end_bp"])]
+    sld_unmasked = [w for w in sld_wins if not in_masked_region(chrom, w["start_bp"], w["end_bp"])]
     sld_diag_cols: list[list[int]] = []
     sld_diag_cms: list[list[float]] = []
     sld_diag_pref: list[list[float]] = []
@@ -1198,26 +1136,25 @@ def _deduplicate_and_calibrate_tier(
 
 
 def run_carpathian_and_scale3_audit(
-    meta: dict[str, Any],
-    packed: Any,
-    tv_map: dict[int, Any],
-    positions: dict[int, int],
-    regions: dict[int, int],
+    data: CatalogInputs,
+    meta: DatedPartition,
+    patterns: PatternIndex,
     hierarchical_json: Path,
-    loco_suite: dict[int, Any],
-    bundles: dict[str, Any],
+    loco_suite: dict[int, PCAModel],
+    projections: dict[int, Projection],
     *,
+    workers: int,
     n_perms_null: int = 999,
 ) -> dict[str, Any]:
     """Scale 3: Dedicated Carpathian 11-member intersection vs 6-chrom core + cross-chromosome scan."""
-    store: AtlasStore = meta["store"]
-    all_panel_rows = meta["panel_rows"]
-    cat_idx = np.array([meta["row_to_idx"][int(r[0])] for r in meta["cat_all"]], dtype=np.int64)
-    ref_rows = np.array([int(r[0]) for r in meta["ref_all"]], dtype=np.int64)
-    site_ids_all = np.array([meta["site_by_row"][int(r[0])] for r in meta["all_entries"]], dtype=np.int64)
-    assay_all = np.array([meta["assay_by_row"][int(r[0])] for r in meta["all_entries"]], dtype=np.int8)
-    region_all = np.array([meta["region_by_row"][int(r[0])] for r in meta["all_entries"]], dtype=np.int8)
-    win_all = np.array([meta["window_by_row"][int(r[0])] for r in meta["all_entries"]], dtype=np.int8)
+    store, packed, tv_map = data.store, data.packed, data.tv
+    all_panel_rows = meta.panel_rows
+    cat_idx = np.array([meta.row_to_idx[int(r[0])] for r in meta.cat_all], dtype=np.int64)
+    ref_rows = np.array([int(r[0]) for r in meta.ref_all], dtype=np.int64)
+    site_ids_all = np.array([meta.site_by_row[int(r[0])] for r in meta.all_entries], dtype=np.int64)
+    assay_all = np.array([meta.assay_by_row[int(r[0])] for r in meta.all_entries], dtype=np.int8)
+    region_all = np.array([meta.region_by_row[int(r[0])] for r in meta.all_entries], dtype=np.int8)
+    win_all = np.array([meta.window_by_row[int(r[0])] for r in meta.all_entries], dtype=np.int8)
 
     hier = json.loads(hierarchical_json.read_text(encoding="utf-8"))
     we_m = hier["module_h1_self_nesting_dags"]["WestEurasia_PoolM_TrackB"]
@@ -1241,21 +1178,13 @@ def run_carpathian_and_scale3_audit(
     union_const = sorted(set.union(*sets_3.values()))
     # Lookup short_ld windows & local_combination vertices from store
     sld_by_vid: dict[str, tuple[int, list[int], np.ndarray, np.ndarray]] = {}
-    sld_groups = defaultdict(lambda: defaultdict(list))
-    for v in store.vertices.values():
-        if v.builder == "short_ld":
-            sld_groups[v.chrom][(v.start_cm, v.end_cm)].append(v)
-    for c, gmap in sld_groups.items():
-        for _, grp in gmap.items():
-            ordered = sorted(grp, key=lambda v: v.metadata["template_rank"])
-            payload = store.profiles[ordered[0].profile_digest]
-            cols = [int(x) for x in payload["cols"].tolist()]
-            pref = np.asarray(payload["p_ref"], dtype=np.float64)
-            seq = np.stack([store.profiles[v.profile_digest]["seq"] for v in ordered])
-            for rnk, v in enumerate(ordered):
-                sld_by_vid[v.vertex_id] = (c, cols, seq, pref)
-
-    clusters_by_id = {cl.cluster_id: cl for cl in extract_rare_clusters(store)}
+    for chrom, windows in patterns.windows.items():
+        for window in windows:
+            cols = [int(x) for x in window["cols"]]
+            pref = np.asarray(window["p_ref"], dtype=np.float64)
+            for vid in window["vids"]:
+                sld_by_vid[vid] = (chrom, cols, window["seq"], pref)
+    clusters_by_id = {cl.cluster_id: cl for group in patterns.clusters.values() for cl in group}
 
     # For each constituent (chrom, pat_id), compute catalog-fit two-copy carrier posterior P(Z>=1)
     # and collect its constituent raw marker columns for leave-one-chromosome-out hidden-allele scoring!
@@ -1306,11 +1235,11 @@ def run_carpathian_and_scale3_audit(
     # Check exact carrier counts of the 11-member intersection & its 3 extensions across all 20 500-yr WestEurasia windows!
     # Define direct multi-chrom carrier count: >= 3 constituent chroms with P >= 0.50 (strictly on WestEurasia fit_only & heldout_all)
     fit_mask = np.zeros(len(all_panel_rows), dtype=bool)
-    for r in meta["fit_reps"]:
-        fit_mask[meta["row_to_idx"][int(r[0])]] = True
+    for r in meta.fit_reps:
+        fit_mask[meta.row_to_idx[int(r[0])]] = True
     held_mask = np.zeros(len(all_panel_rows), dtype=bool)
-    for r in meta["held_reps"]:
-        held_mask[meta["row_to_idx"][int(r[0])]] = True
+    for r in meta.held_reps:
+        held_mask[meta.row_to_idx[int(r[0])]] = True
     we_mask = (region_all == 0)
 
     def _pattern_window_census(cset: set[tuple[int, str]]) -> dict[str, Any]:
@@ -1348,6 +1277,10 @@ def run_carpathian_and_scale3_audit(
         # Fit strict out-of-pattern PCA excluding all 11 tested chromosomes strictly on reference!
         pca_out = fit_loco_pca(packed, tv_map, ref_rows, exclude_chroms=inter_chroms, n_components=10)
         pcs_out, cov_out = project_pca_ridge(packed, all_panel_rows, pca_out)
+        if not projections:
+            projections = project_chromosomes(
+                packed, all_panel_rows, {c: loco_suite[c] for c in inter_chroms}, workers=workers,
+            )
         # Also evaluate single-chrom LOCO separately in [500, 1000) (the ONLY window with >= 8 carriers!)
         # Score leave-one-chromosome-out prediction of each of the 11 chromosomes from the other 10
         # vs M0 (out-of-pattern PC1..10 + assay + cov) on WestEurasia fit_only in [500, 1000) and [1000, 1500)!
@@ -1360,7 +1293,6 @@ def run_carpathian_and_scale3_audit(
         Z_excl = np.column_stack([pcs_std, asy_d, cov_std])
 
         # Compute leave-one-chrom-out core-over-background log-prob gain in [500, 1000) vs [1000, 1500)
-        from pattern_atlas.models.branch_models import fit_ridge_logistic_prior, predict_ridge_logistic
         inter_scores_by_w = {}
         for w_idx, w_lbl in ((16, "[0,500)"), (17, "[500,1000)"), (18, "[1000,1500)")):
             cal_m = we_mask & (win_all == w_idx)
@@ -1386,7 +1318,7 @@ def run_carpathian_and_scale3_audit(
                 gains_excl.append(float(ll1 - ll0))
 
                 # Original single-chrom LOCO baseline for comparison
-                pcs1, cg1 = project_pca_ridge(packed, all_panel_rows, loco_suite[c_hid])
+                pcs1, _ = projections[c_hid]
                 p1s = (pcs1 - pcs1[cat_idx].mean(axis=0)) / np.where(pcs1[cat_idx].std(axis=0) > 1e-6, pcs1[cat_idx].std(axis=0), 1.0)
                 Z_loc1 = np.column_stack([p1s, asy_d, cov_std])
                 b0_l0, bc_l0 = fit_ridge_logistic_prior(Z_loc1[cat_w], y_bin[cat_w], p0_w, lam_coef=5.0)
@@ -1463,45 +1395,37 @@ def run_full_scan(
 ) -> dict[str, Any]:
     """Run the full frozen multi-scale scan across all five tracks + 999-perm empirical FWER calibration."""
     t0 = time.perf_counter()
-    digests = verify_pinned_inputs(
+    data, meta, digests = load_branch_inputs(
         store_dir, panel_dir, release_dir,
         biographies_json=biographies_json,
         hierarchical_json=hierarchical_json,
     )
-    meta = _load_metadata_and_partition(store_dir, panel_dir, release_dir)
-    store: AtlasStore = meta["store"]
-    folds_fit: FoldAssignment = meta["folds"]
-    all_entries = meta["all_entries"]
-    row_to_idx = meta["row_to_idx"]
-    all_panel_rows = meta["panel_rows"]
+    folds_fit: FoldAssignment = meta.folds
+    all_entries = meta.all_entries
+    row_to_idx = meta.row_to_idx
+    all_panel_rows = meta.panel_rows
 
     # Build matching 5-fold site-family split for the sensitivity cohort `heldout_all` (fit + reference, 3,915 families)
     folds_held = build_site_family_folds(
-        fit_all_entries=meta["fit_all"] + meta["ref_all"],
-        fit_rep_entries=meta["held_reps"],
-        catalog_entries=meta["cat_all"],
-        region_by_row=meta["region_by_row"],
-        assay_by_row=meta["assay_by_row"],
-        window_by_row=meta["window_by_row"],
+        fit_all_entries=meta.fit_all + meta.ref_all,
+        fit_rep_entries=meta.held_reps,
+        catalog_entries=meta.cat_all,
+        region_by_row=meta.region_by_row,
+        assay_by_row=meta.assay_by_row,
+        window_by_row=meta.window_by_row,
         n_folds=5,
         seed_tag="branches-held-folds-v1",
     )
 
     # Precompute aligned per-individual metadata arrays (length N_all = 13,152)
-    site_ids_all = np.array([meta["site_by_row"][int(r[0])] for r in all_entries], dtype=np.int64)
-    assay_all = np.array([meta["assay_by_row"][int(r[0])] for r in all_entries], dtype=np.int8)
-    region_all = np.array([meta["region_by_row"][int(r[0])] for r in all_entries], dtype=np.int8)
-    clear_mask_all = np.array([not meta["dating_by_row"][int(r[0])].is_boundary_uncertain for r in all_entries], dtype=bool)
-    cat_idx = np.array([row_to_idx[int(r[0])] for r in meta["cat_all"]], dtype=np.int64)
-    ref_rows = np.array([int(r[0]) for r in meta["ref_all"]], dtype=np.int64)
+    site_ids_all = np.array([meta.site_by_row[int(r[0])] for r in all_entries], dtype=np.int64)
+    assay_all = np.array([meta.assay_by_row[int(r[0])] for r in all_entries], dtype=np.int8)
+    region_all = np.array([meta.region_by_row[int(r[0])] for r in all_entries], dtype=np.int8)
+    clear_mask_all = np.array([not meta.dating_by_row[int(r[0])].is_boundary_uncertain for r in all_entries], dtype=bool)
+    cat_idx = np.array([row_to_idx[int(r[0])] for r in meta.cat_all], dtype=np.int64)
+    ref_rows = np.array([int(r[0]) for r in meta.ref_all], dtype=np.int64)
 
-    # Country IDs (from panel.tsv) for country-equalized robustness check
-    import csv
-    tsv_country: dict[str, str] = {}
-    with (panel_dir / "panel.tsv").open("r", encoding="utf-8") as f:
-        for row in csv.DictReader(f, delimiter="\t"):
-            tsv_country[row["genetic_id"]] = row.get("country") or "Unknown"
-    countries_str = [tsv_country.get(str(r[6]), "Unknown") for r in all_entries]
+    countries_str = [meta.country_by_row[int(r[0])] for r in all_entries]
     uniq_cty = sorted(set(countries_str))
     cty_map = {c: i for i, c in enumerate(uniq_cty)}
     country_ids_all = np.array([cty_map[c] for c in countries_str], dtype=np.int64)
@@ -1512,80 +1436,23 @@ def run_full_scan(
 
     # Build fold-window index bundles for all 500-yr and 1,000-yr scopes
     bundles = {
-        "WE|fit|500": _build_fold_window_index(all_entries, row_to_idx, folds_fit, meta["fit_reps"], meta["region_by_row"], meta["window_by_row"], "WestEurasia", use_1000yr=False),
-        "WE|held|500": _build_fold_window_index(all_entries, row_to_idx, folds_held, meta["held_reps"], meta["region_by_row"], meta["window_by_row"], "WestEurasia", use_1000yr=False),
-        "GL|fit|500": _build_fold_window_index(all_entries, row_to_idx, folds_fit, meta["fit_reps"], meta["region_by_row"], meta["window_by_row"], "Global", use_1000yr=False),
-        "WE|fit|1000": _build_fold_window_index(all_entries, row_to_idx, folds_fit, meta["fit_reps"], meta["region_by_row"], meta["window_by_row"], "WestEurasia", use_1000yr=True),
-        "WE|held|1000": _build_fold_window_index(all_entries, row_to_idx, folds_held, meta["held_reps"], meta["region_by_row"], meta["window_by_row"], "WestEurasia", use_1000yr=True),
-        "GL|held|1000": _build_fold_window_index(all_entries, row_to_idx, folds_held, meta["held_reps"], meta["region_by_row"], meta["window_by_row"], "Global", use_1000yr=True),
+        "WE|fit|500": _build_fold_window_index(all_entries, row_to_idx, folds_fit, meta.fit_reps, meta.region_by_row, meta.window_by_row, "WestEurasia", use_1000yr=False),
+        "WE|held|500": _build_fold_window_index(all_entries, row_to_idx, folds_held, meta.held_reps, meta.region_by_row, meta.window_by_row, "WestEurasia", use_1000yr=False),
+        "GL|fit|500": _build_fold_window_index(all_entries, row_to_idx, folds_fit, meta.fit_reps, meta.region_by_row, meta.window_by_row, "Global", use_1000yr=False),
+        "WE|fit|1000": _build_fold_window_index(all_entries, row_to_idx, folds_fit, meta.fit_reps, meta.region_by_row, meta.window_by_row, "WestEurasia", use_1000yr=True),
+        "WE|held|1000": _build_fold_window_index(all_entries, row_to_idx, folds_held, meta.held_reps, meta.region_by_row, meta.window_by_row, "WestEurasia", use_1000yr=True),
+        "GL|held|1000": _build_fold_window_index(all_entries, row_to_idx, folds_held, meta.held_reps, meta.region_by_row, meta.window_by_row, "Global", use_1000yr=True),
     }
 
-    # Load packed panel, marker maps, and fit LOCO PC1..PC10 strictly on reference!
-    packed, roster, tv_map = load_packed_panel(panel_dir)
-    if any(roster[int(r[0])]["genetic_id"] != r[6] or roster[int(r[0])]["master_id"] != r[5] for r in all_entries):
-        raise ValueError("Panel identity mismatch")
-    positions, regions = physical_regions(panel_dir / "markers.snp")
+    packed, tv_map = data.packed, data.tv
     target_chroms = tuple(sorted(int(c) for c in chroms))
     loco_suite = fit_loco_pca_suite(packed, tv_map, ref_rows, target_chroms, n_components=10)
 
-    clusters_by_chrom: dict[int, list[Any]] = defaultdict(list)
-    for cl in extract_rare_clusters(store):
-        clusters_by_chrom[cl.chrom].append(cl)
-
-    sld_groups = defaultdict(lambda: defaultdict(list))
-    for v in store.vertices.values():
-        if v.builder == "short_ld":
-            sld_groups[v.chrom][(v.start_cm, v.end_cm)].append(v)
-    sld_by_chrom: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    for c in CHROMS:
-        for (s_cm, e_cm), grp in sorted(sld_groups[c].items()):
-            ordered = sorted(grp, key=lambda v: v.metadata["template_rank"])
-            payload = store.profiles[ordered[0].profile_digest]
-            cols = [int(x) for x in payload["cols"].tolist()]
-            bps = [int(positions[x]) for x in cols if x in positions]
-            if not bps:
-                continue
-            sides = {int(regions.get(x, 0)) for x in cols if x in positions}
-            side = next(iter(sides)) if len(sides) == 1 else -1
-            if side < 0:
-                continue
-            seq = np.stack([store.profiles[v.profile_digest]["seq"] for v in ordered])
-            sld_by_chrom[c].append({
-                "start_cm": float(s_cm),
-                "end_cm": float(e_cm),
-                "start_bp": min(bps),
-                "end_bp": max(bps),
-                "cols": cols,
-                "seq": seq,
-                "p_ref": np.asarray(payload["p_ref"], dtype=np.float64),
-                "side": side,
-            })
-
-    global _SCAN_CTX
-    _SCAN_CTX = {
-        "packed": packed,
-        "ref_rows": ref_rows,
-        "all_panel_rows": all_panel_rows,
-        "cat_idx": cat_idx,
-        "tv_map": tv_map,
-        "positions": positions,
-        "regions": regions,
-        "loco_suite": loco_suite,
-        "site_ids_all": site_ids_all,
-        "assay_all": assay_all,
-        "region_all": region_all,
-        "country_ids_all": country_ids_all,
-        "clear_mask_all": clear_mask_all,
-        "assay_dummies": assay_dummies,
-        "geo_dummies": geo_dummies,
-        "bundles": bundles,
-        "clusters_by_chrom": clusters_by_chrom,
-        "sld_by_chrom": sld_by_chrom,
-    }
+    patterns = index_patterns(data.store)
 
     if scale3_only:
         scale3_out = run_carpathian_and_scale3_audit(
-            meta, packed, tv_map, positions, regions, hierarchical_json, loco_suite, bundles,
+            data, meta, patterns, hierarchical_json, loco_suite, {}, workers=workers,
             n_perms_null=n_perms_null,
         )
         elapsed = time.perf_counter() - t0
@@ -1597,7 +1464,7 @@ def run_full_scan(
                 "python": sys.version.split()[0],
                 "numpy": np.__version__,
                 "pattern_atlas": __version__,
-                "toolkit": TOOLKIT_PIN,
+                "toolkit": data.versions,
             },
             "input_digests": digests,
             "fold_digests": {
@@ -1612,6 +1479,31 @@ def run_full_scan(
                 "workers": workers,
             },
         }
+
+    projections = project_chromosomes(packed, all_panel_rows, loco_suite, workers=workers)
+    markers = chromosome_markers(
+        packed, ref_rows, {c: tv_map[c] for c in target_chroms}, data.positions, data.regions,
+        workers=workers,
+    )
+
+    global _SCAN_CTX
+    _SCAN_CTX = {
+        "packed": packed,
+        "all_panel_rows": all_panel_rows,
+        "cat_idx": cat_idx,
+        "projections": projections,
+        "markers": markers,
+        "site_ids_all": site_ids_all,
+        "assay_all": assay_all,
+        "region_all": region_all,
+        "country_ids_all": country_ids_all,
+        "clear_mask_all": clear_mask_all,
+        "assay_dummies": assay_dummies,
+        "geo_dummies": geo_dummies,
+        "bundles": bundles,
+        "clusters_by_chrom": patterns.clusters,
+        "sld_by_chrom": mapped_windows(patterns, data.positions, data.regions),
+    }
 
     # Build balanced ~50 cM shard tasks sorted largest-first (eliminating single-worker tail stragglers;
     # results are strictly sorted & deduplicated downstream so output is byte-identical across worker counts!)
@@ -1659,7 +1551,7 @@ def run_full_scan(
     scale3_out = None
     if len(target_chroms) == 22:
         scale3_out = run_carpathian_and_scale3_audit(
-            meta, packed, tv_map, positions, regions, hierarchical_json, loco_suite, bundles,
+            data, meta, patterns, hierarchical_json, loco_suite, projections, workers=workers,
             n_perms_null=n_perms_null,
         )
 
@@ -1672,7 +1564,7 @@ def run_full_scan(
             "python": sys.version.split()[0],
             "numpy": np.__version__,
             "pattern_atlas": __version__,
-            "toolkit": TOOLKIT_PIN,
+            "toolkit": data.versions,
         },
         "input_digests": digests,
         "fold_digests": {

@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import ast
-from collections import Counter
 from importlib.util import resolve_name
 from pathlib import Path
 import unittest
@@ -11,27 +10,6 @@ ROOT = Path(__file__).resolve().parents[1]
 UPSTREAM = {"genetic_network", "genetic_kinship", "adaptive_kinship"}
 RAW_INPUTS = {"panel.tsv", "panel.npz", "markers.snp", "merge_manifest.tsv", "merged.jsonl", "checksums.tsv"}
 ADAPTER = "pattern_atlas.adapters.discovery"
-
-
-# Only the dependencies present in the unfinished branch checkpoint are permitted.
-# Remove each entry when its consumer switches to the shared interfaces.
-CHECKPOINT = {
-    "audits.autosomal_branches": (
-        "audits.biographies.MACRO_REGIONS", "audits.biographies.STORE_MANIFEST_PIN",
-        "audits.biographies.TOOLKIT_PIN", "audits.biographies._classify_assay",
-        "audits.biographies._classify_region", "panel.tsv", "merged.jsonl",
-    ),
-    "audits.autosomal_branches_scan": (
-        "audits.biographies.MACRO_REGIONS", "audits.biographies.TOOLKIT_PIN",
-        "audits.autosomal_branches.BIOGRAPHIES_JSON_PIN",
-        "audits.autosomal_branches.HIERARCHICAL_JSON_PIN",
-        "audits.autosomal_branches._in_masked_bp",
-        "audits.autosomal_branches._load_metadata_and_partition",
-        "audits.autosomal_branches.verify_pinned_inputs", "panel.tsv",
-        "pattern_atlas.models.branch_models._site_equalized_branch_gain",
-    ),
-    "pattern_atlas.models.branch_models": ("pattern_atlas.models.recognition._run_two_copy_em",),
-}
 
 
 def forbidden_dependencies(module: str, source: str):
@@ -79,8 +57,8 @@ class ArchitectureTests(unittest.TestCase):
             for path in sorted(folder.rglob("*.py")):
                 module = ".".join(path.relative_to(ROOT).with_suffix("").parts)
                 with self.subTest(module=module):
-                    found = Counter(forbidden_dependencies(module, path.read_text(encoding="utf-8")))
-                    self.assertFalse(found - Counter(CHECKPOINT.get(module, ())))
+                    found = list(forbidden_dependencies(module, path.read_text(encoding="utf-8")))
+                    self.assertFalse(found)
 
     def test_forbidden_dependencies_include_aliases_and_relative_imports(self):
         src = """

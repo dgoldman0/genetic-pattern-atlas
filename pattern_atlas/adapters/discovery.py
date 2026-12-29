@@ -7,7 +7,7 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Any, Iterable
+from typing import Any, Iterable, NamedTuple
 
 import numpy as np
 from adaptive_kinship import baselines
@@ -20,6 +20,30 @@ from genetic_network.model import Link, Span
 from genetic_network.reconsider import pair as canonical_pair
 
 from ..format import REVIEW_ORDER, REVIEW_RANK
+from ..models.markers import MASKED_BP, in_masked_region
+
+
+class ReferenceStatistics(NamedTuple):
+    """Keep smoothed observed frequencies separate from the integrated model estimates."""
+
+    eligible: np.ndarray
+    mean: np.ndarray
+    variance: np.ndarray
+    rare: np.ndarray
+    smoothed: np.ndarray
+
+
+def reference_statistics(
+    ref_dos: np.ndarray,
+    error: float = 0.005,
+    drift: float = 0.015,
+) -> ReferenceStatistics:
+    """Apply the atlas marker eligibility rule to the integrated reference model."""
+    counts = reference_counts(ref_dos)
+    model = FrequencyModel(error=error, reference_error=error, drift=drift)
+    ref = prepare(counts, mode="integrated", model=model)
+    eligible = ref.eligible & (ref.common | (counts.minor_profiles >= 2))
+    return ReferenceStatistics(eligible, ref.mean, ref.variance, ~ref.common, counts.smoothed)
 
 
 def estimate_reference_frequencies(
@@ -27,12 +51,9 @@ def estimate_reference_frequencies(
     error: float = 0.005,
     drift: float = 0.015,
 ) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
-    """Apply the atlas marker eligibility rule to the integrated reference model."""
-    counts = reference_counts(ref_dos)
-    model = FrequencyModel(error=error, reference_error=error, drift=drift)
-    ref = prepare(counts, mode="integrated", model=model)
-    eligible = ref.eligible & (ref.common | (counts.minor_profiles >= 2))
-    return eligible, ref.mean, ref.variance, ~ref.common
+    """Return eligibility and the integrated model estimates."""
+    stats = reference_statistics(ref_dos, error, drift)
+    return stats.eligible, stats.mean, stats.variance, stats.rare
 
 
 MARKER_MAP = "grch37_1240k_std"
@@ -137,15 +158,6 @@ def load_screened_release(
         "regional_records": list(source.regional(index, map_id=MARKER_MAP)),
         "links": [(link.a, link.b) for link in source.panel.links],
     }
-
-
-MASKED_BP = {6: (25_000_000, 35_000_000), 8: (7_000_000, 13_000_000)}
-
-
-def in_masked_region(chrom: int, start_bp: float, end_bp: float) -> bool:
-    """Test inclusive overlap with a structural exclusion on the catalog marker map."""
-    bounds = MASKED_BP.get(chrom)
-    return bounds is not None and start_bp <= bounds[1] and end_bp >= bounds[0]
 
 
 def load_marker_axes(

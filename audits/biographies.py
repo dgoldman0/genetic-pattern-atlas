@@ -49,10 +49,6 @@ from pattern_atlas.research.cohorts import MACRO_REGIONS
 from pattern_atlas.research.inputs import catalog_pins, load_catalog
 from pattern_atlas.research.patterns import index_patterns
 
-# Preserve imports used by the unfinished branch study.
-from pattern_atlas.research.cohorts import classify_assay as _classify_assay, classify_region as _classify_region
-from pattern_atlas.research.inputs import STORE_MANIFEST_PIN, TOOLKIT_PIN
-
 
 def _seed(token: str) -> int:
     return int.from_bytes(sha256(token.encode("utf-8")).digest()[:8], "little")

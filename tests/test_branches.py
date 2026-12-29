@@ -163,6 +163,18 @@ class TestBranchesPrimitives(unittest.TestCase):
             self.assertGreater(ratio, 1.5)
             self.assertLess(ratio, 2.5)
 
+    def test_split_accepts_a_different_priority_region_and_calendar(self) -> None:
+        from pattern_atlas.models.sampling import build_site_family_folds as split
+
+        entries = [[i, i, 0, 0, 0, f"M{i}", f"G{i}", 1, f"F{i}"] for i in range(6)]
+        regions = {i: i % 2 for i in range(6)}
+        windows = dict(enumerate([-1, 0, 1, 2, 2, 3]))
+        folds = split(entries, entries, [], regions, {}, windows, n_folds=3,
+                      n_windows=3, priority_region=1, seed_tag="synthetic")
+        self.assertEqual({folds.test_family_to_fold[f"F{i}"] for i in (1, 3, 5)}, {0, 1, 2})
+        with self.assertRaisesRegex(ValueError, "outside"):
+            split(entries, entries, [], regions, {}, windows, n_windows=2)
+
     def test_dual_grid_tiling_and_three_blocks(self) -> None:
         self.assertEqual(partition_three_blocks(6), ((0, 1), (2, 3), (4, 5)))
         self.assertEqual(partition_three_blocks(7), ((0, 1, 2), (3, 4), (5, 6)))
@@ -188,6 +200,12 @@ class TestBranchesPrimitives(unittest.TestCase):
         ivs2 = tile_intervals_dual_grid(6, cols, bps, cms, pref, md, sides_split)
         for iv in ivs2:
             self.assertEqual(len({sides_split[c] for c in iv.cols}), 1)
+
+    def test_marker_tiling_rejects_misaligned_columns_and_invalid_width(self) -> None:
+        with self.assertRaisesRegex(ValueError, "length"):
+            tile_intervals_dual_grid(1, [2], [], [0.1], [0.01], [1], [0])
+        with self.assertRaisesRegex(ValueError, "width"):
+            tile_intervals_dual_grid(1, [2], [10], [0.1], [0.01], [1], [0], width_cm=0.0)
 
     def test_kish_and_capacity_helpers(self) -> None:
         s1, neff = kish_effective_count(np.array([1.0] * 8 + [0.0] * 10))

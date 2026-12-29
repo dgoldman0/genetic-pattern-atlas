@@ -33,122 +33,23 @@ from .branches import (
     MIN_BRANCH_EFF_FAMILIES,
     MIN_BRANCH_SITES,
     MIN_BRANCH_SUM_PROB,
-    deterministic_seed,
-    kish_effective_count,
 )
+from .logistic import fit_ridge_logistic_prior, predict_ridge_logistic, sigmoid
+from .markers import marker_pair_counts, prescreen_visible_components
 from .recognition import (
     TwoCopyModel,
-    _run_two_copy_em,
     error_adjusted,
     fit_cohort_two_copy,
+    fit_hidden_profiles_two_copy,
+    fit_two_copy_em,
+    two_copy_hidden_probs,
     two_copy_posterior,
 )
+from .sampling import deterministic_seed, kish_effective_count, site_equalized_gain
 from .short_ld import ERROR_RATE
 
 _EPS = 1e-6
 GEN_YEARS = 29.0
-
-
-# ---------------------------------------------------------------------------
-# Fast monotone-backtracking ridge logistic regression (for M0, M2, M3_reassembly)
-# ---------------------------------------------------------------------------
-
-def _sigmoid(x: np.ndarray) -> np.ndarray:
-    x_c = np.clip(x, -30.0, 30.0)
-    return 1.0 / (1.0 + np.exp(-x_c))
-
-
-def fit_ridge_logistic_prior(
-    X: np.ndarray,
-    y: np.ndarray,
-    prior_p: float,
-    *,
-    lam_coef: float = 5.0,
-    lam_intercept: float = 0.5,
-    max_iter: int = 20,
-    tol: float = 1e-6,
-) -> tuple[float, np.ndarray]:
-    """Fit L2-regularized logistic regression with intercept shrunk toward logit(prior_p).
-
-    `X`: (N, D) float64 feature matrix (no intercept column).
-    `y`: (N,) float64 binary targets in {0.0, 1.0}.
-    Returns `(intercept, coef)` where `coef` has shape `(D,)`.
-    """
-    p0 = float(np.clip(prior_p, 1e-4, 1.0 - 1e-4))
-    b0_prior = math.log(p0 / (1.0 - p0))
-    n, d = X.shape
-    if n == 0:
-        return b0_prior, np.zeros(d, dtype=np.float64)
-    # If all targets identical or tiny n, intercept-only posterior shrinkage is clean & fast
-    y_sum = float(y.sum())
-    if d == 0 or n < 4 or y_sum == 0.0 or y_sum == float(n):
-        p_hat = (y_sum + 1.0 * p0) / (n + 1.0)
-        p_hat = float(np.clip(p_hat, 1e-4, 1.0 - 1e-4))
-        return math.log(p_hat / (1.0 - p_hat)), np.zeros(d, dtype=np.float64)
-
-    # Augment X with column of ones at index 0
-    Xa = np.empty((n, d + 1), dtype=np.float64)
-    Xa[:, 0] = 1.0
-    Xa[:, 1:] = X
-    beta = np.zeros(d + 1, dtype=np.float64)
-    beta[0] = b0_prior
-    pen = np.empty(d + 1, dtype=np.float64)
-    pen[0] = lam_intercept
-    pen[1:] = lam_coef
-    b_prior = np.zeros(d + 1, dtype=np.float64)
-    b_prior[0] = b0_prior
-
-    def _obj(b: np.ndarray) -> float:
-        eta = np.clip(Xa @ b, -30.0, 30.0)
-        # log(1 + exp(eta)) - y * eta stable form:
-        nll = float(np.sum(np.logaddexp(0.0, eta) - y * eta))
-        diff = b - b_prior
-        return nll + 0.5 * float(np.sum(pen * diff * diff))
-
-    cur_obj = _obj(beta)
-    for _ in range(max_iter):
-        eta = np.clip(Xa @ beta, -30.0, 30.0)
-        p = 1.0 / (1.0 + np.exp(-eta))
-        w = np.maximum(p * (1.0 - p), 1e-6)
-        grad = Xa.T @ (p - y) + pen * (beta - b_prior)
-        H = (Xa.T * w) @ Xa
-        H[np.arange(d + 1), np.arange(d + 1)] += pen
-        try:
-            step = np.linalg.solve(H, grad)
-        except np.linalg.LinAlgError:
-            H[np.arange(d + 1), np.arange(d + 1)] += 1e-3
-            step = np.linalg.solve(H, grad)
-        # Monotone backtracking line search
-        alpha = 1.0
-        accepted = False
-        for _ in range(10):
-            cand = beta - alpha * step
-            c_obj = _obj(cand)
-            if c_obj <= cur_obj + 1e-12:
-                beta = cand
-                accepted = True
-                delta = cur_obj - c_obj
-                cur_obj = c_obj
-                break
-            alpha *= 0.5
-        if not accepted or delta < tol:
-            break
-    return float(beta[0]), beta[1:].copy()
-
-
-def predict_ridge_logistic(
-    X: np.ndarray,
-    intercept: float,
-    coef: np.ndarray,
-    *,
-    error: float = ERROR_RATE,
-) -> np.ndarray:
-    """Predict error-bounded Bernoulli probabilities in [error, 1 - error]."""
-    if X.shape[0] == 0:
-        return np.empty(0, dtype=np.float64)
-    eta = intercept + (X @ coef if len(coef) > 0 else 0.0)
-    p = _sigmoid(eta)
-    return np.clip(p, error, 1.0 - error)
 
 
 # ---------------------------------------------------------------------------
@@ -173,166 +74,6 @@ class BranchNomination:
     disc_mass_b: float
     ext_a_cms: tuple[float, ...]
     ext_b_cms: tuple[float, ...]
-
-
-def prescreen_visible_components(
-    minor_draws: np.ndarray,
-    *,
-    z_pair_min: float = 2.5,
-    min_joint: int = 3,
-    min_callable: int = 16,
-    min_comp_size: int = 4,
-    max_comp_size: int = 24,
-) -> list[tuple[int, ...]]:
-    """Fast vectorized pairwise co-occurrence screen extracting coupled visible components.
-
-    `minor_draws`: (N, M) int8 in {-1, 0, 1}. Uses BLAS matmuls (~40 us for N=320, M=30).
-    Returns sorted list of tuples of local marker indices with size >= `min_comp_size`.
-    """
-    n, m = minor_draws.shape
-    if m < min_comp_size or n < min_callable:
-        return []
-    obs = (minor_draws >= 0).astype(np.float64)
-    y = (minor_draws == 1).astype(np.float64)
-
-    n_pair = obs.T @ obs                    # (M, M)
-    k_pair = y.T @ y                        # (M, M)
-    k_i = y.T @ obs                         # (M, M): minor count of i among callable(i, j)
-    k_j = k_i.T
-    denom = np.maximum(n_pair, 1.0)
-    exp_pair = (k_i * k_j) / denom
-    var_pair = exp_pair * np.maximum(n_pair - k_i, 0.0) * np.maximum(n_pair - k_j, 0.0) / np.maximum(
-        n_pair * (n_pair - 1.0), 1.0
-    )
-    z_pair = np.where(var_pair > 1e-12, (k_pair - exp_pair) / np.sqrt(np.maximum(var_pair, 1e-12)), 0.0)
-    np.fill_diagonal(z_pair, 0.0)
-
-    adj = (n_pair >= min_callable) & (k_pair >= min_joint) & (z_pair >= z_pair_min)
-    if not adj.any():
-        return []
-
-    visited = [False] * m
-    comps: list[tuple[int, ...]] = []
-    for start in range(m):
-        if visited[start] or not adj[start].any():
-            continue
-        stack = [start]
-        comp: list[int] = []
-        while stack:
-            u = stack.pop()
-            if visited[u]:
-                continue
-            visited[u] = True
-            comp.append(u)
-            for v in np.flatnonzero(adj[u]).tolist():
-                if not visited[v]:
-                    stack.append(v)
-        if len(comp) >= min_comp_size:
-            if len(comp) > max_comp_size:
-                # Deterministically retain highest total positive-z degree markers
-                sub_z = np.maximum(z_pair[np.ix_(comp, comp)], 0.0).sum(axis=1)
-                order = sorted(range(len(comp)), key=lambda idx: (-float(sub_z[idx]), comp[idx]))
-                comp = sorted(comp[idx] for idx in order[:max_comp_size])
-            else:
-                comp.sort()
-            comps.append(tuple(comp))
-    comps.sort()
-    return comps
-
-
-def _fast_two_copy_em(
-    draws: np.ndarray,
-    theta_init: np.ndarray,
-    pi_init: np.ndarray,
-    p_bg_prior: np.ndarray,
-    *,
-    error: float = ERROR_RATE,
-    n_iter: int = 20,
-    update_theta: bool = True,
-    update_bg: bool = True,
-    alpha_bg: float = 2.0,
-    alpha_hap: float = 0.5,
-    pi_prior: np.ndarray | None = None,
-    alpha_pi: float = 2.0,
-) -> tuple[TwoCopyModel, float, np.ndarray]:
-    """Mathematically identical pseudohaploid two-copy EM reusing precomputed indicator matrices."""
-    n, m = draws.shape
-    valid_person = (draws >= 0).any(axis=1)
-    if not valid_person.any():
-        theta = np.clip(theta_init.astype(np.float64), 0.0, 1.0)
-        pi = np.asarray(pi_init, dtype=np.float64)
-        pi = pi / pi.sum()
-        return TwoCopyModel(theta=theta, pi=pi, error=error), 0.0, np.zeros(len(pi), dtype=np.float64)
-
-    sub = draws[valid_person]
-    n_sub = sub.shape[0]
-    zeros = (sub == 0).astype(np.float64)
-    ones = (sub == 1).astype(np.float64)
-    n_eff = float(n_sub)
-
-    theta = np.clip(theta_init.astype(np.float64).copy(), 0.0, 1.0)
-    pi = np.clip(np.asarray(pi_init, dtype=np.float64).copy(), 1e-8, 1.0)
-    pi /= pi.sum()
-    s = theta.shape[0]
-    p_bg_prior = np.clip(np.asarray(p_bg_prior, dtype=np.float64), 1e-4, 1.0 - 1e-4)
-    if pi_prior is None:
-        pi_prior_vec = np.full(s, 1.0 / s, dtype=np.float64)
-    else:
-        pi_prior_vec = np.clip(np.asarray(pi_prior, dtype=np.float64), 1e-8, 1.0)
-        pi_prior_vec /= pi_prior_vec.sum()
-
-    def _estep(th: np.ndarray, p_v: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-        mu = np.clip(error_adjusted(th, error), _EPS, 1.0 - _EPS)
-        q = np.clip(0.5 * (mu[:, None, :] + mu[None, :, :]), _EPS, 1.0 - _EPS).reshape(s * s, m)
-        ll = zeros @ np.log(1.0 - q).T + ones @ np.log(q).T
-        lp = np.log(np.clip(p_v, 1e-12, 1.0))
-        joint = ll + (lp[:, None] + lp[None, :]).reshape(1, s * s)
-        mx = joint.max(axis=1, keepdims=True)
-        w = np.exp(joint - mx)
-        z = w.sum(axis=1, keepdims=True)
-        lm = mx[:, 0] + np.log(z[:, 0])
-        return (w / z).reshape(n_sub, s, s), lm, mu
-
-    log_lik = -math.inf
-    inv_span = 1.0 / (1.0 - 2.0 * error)
-    a0 = alpha_bg * p_bg_prior
-    b0 = alpha_bg * (1.0 - p_bg_prior)
-
-    for _ in range(n_iter):
-        gamma, lm, mu = _estep(theta, pi)
-        new_ll = float(lm.sum())
-        chrom_mass = gamma.sum(axis=(0, 2)) + gamma.sum(axis=(0, 1))
-        pi = (chrom_mass + alpha_pi * pi_prior_vec) / (2.0 * n_eff + alpha_pi)
-
-        if update_theta or update_bg:
-            g_flat = gamma.reshape(n_sub, s * s)
-            cnt1 = (ones.T @ g_flat).reshape(m, s, s)
-            cnt0 = (zeros.T @ g_flat).reshape(m, s, s)
-            mu_m = mu.T
-            r1 = mu_m[:, :, None] / np.maximum(mu_m[:, :, None] + mu_m[:, None, :], 1e-12)
-            r0 = (1.0 - mu_m[:, :, None]) / np.maximum(
-                (1.0 - mu_m[:, :, None]) + (1.0 - mu_m[:, None, :]), 1e-12
-            )
-            e_ones = ((cnt1 + cnt1.transpose(0, 2, 1)) * r1).sum(axis=2).T
-            e_zeros = ((cnt0 + cnt0.transpose(0, 2, 1)) * r0).sum(axis=2).T
-
-            if update_bg:
-                mu0_hat = (e_ones[0] + a0) / np.maximum(e_ones[0] + e_zeros[0] + a0 + b0, 1e-12)
-                theta[0] = np.clip((mu0_hat - error) * inv_span, 1e-4, 0.49)
-            if update_theta and s > 1:
-                muh_hat = (e_ones[1:] + alpha_hap) / np.maximum(
-                    e_ones[1:] + e_zeros[1:] + 2.0 * alpha_hap, 1e-12
-                )
-                theta[1:] = np.clip((muh_hat - error) * inv_span, 0.0, 1.0)
-
-        if abs(new_ll - log_lik) < 1e-5:
-            log_lik = new_ll
-            break
-        log_lik = new_ll
-
-    gamma, lm, _ = _estep(theta, pi)
-    chrom_mass = gamma.sum(axis=(0, 2)) + gamma.sum(axis=(0, 1))
-    return TwoCopyModel(theta=theta, pi=pi, error=error), float(lm.sum()), chrom_mass
 
 
 def _fit_k2_two_inits(
@@ -385,30 +126,20 @@ def _fit_k2_two_inits(
     c_obs = (sub_c >= 0).astype(np.float64)
     c_y = (sub_c == 1).astype(np.float64)
     c_rate = (c_y.sum(axis=0) + 0.5) / (c_obs.sum(axis=0) + 1.0)
-    # Markers present in 10%..85% of carriers are candidate branch extensions
-    ext_cands = [j for j in range(m) if 0.08 <= c_rate[j] <= 0.85]
+    ext_cands = np.flatnonzero((c_rate >= 0.08) & (c_rate <= 0.85))
     if len(ext_cands) >= 2:
-        best_pair: tuple[int, int] | None = None
-        best_score = math.inf
-        for ii in range(len(ext_cands)):
-            a = ext_cands[ii]
-            for jj in range(ii + 1, len(ext_cands)):
-                b = ext_cands[jj]
-                both_obs = (sub_c[:, a] >= 0) & (sub_c[:, b] >= 0)
-                n_ab = int(both_obs.sum())
-                if n_ab < 6:
-                    continue
-                n11 = int(((sub_c[:, a] == 1) & (sub_c[:, b] == 1)).sum())
-                n10 = int(((sub_c[:, a] == 1) & (sub_c[:, b] == 0)).sum())
-                n01 = int(((sub_c[:, a] == 0) & (sub_c[:, b] == 1)).sum())
-                if n10 >= 2 and n01 >= 2:
-                    # Low n11 / sqrt(n10 * n01) indicates mutually exclusive extensions on shared carriers
-                    sc = (n11 + 0.5) / math.sqrt(n10 * n01)
-                    if sc < best_score:
-                        best_score = sc
-                        best_pair = (a, b)
-        if best_pair is not None:
-            a, b = best_pair
+        jointly_called, joint_minor, first_minor = marker_pair_counts(sub_c[:, ext_cands])
+        # The upper triangle visits candidate pairs in the original lexicographic
+        # order. The first minimum therefore wins ties even when counts repeat.
+        i, j = np.triu_indices(len(ext_cands), k=1)
+        n11 = joint_minor[i, j]
+        n10 = first_minor[i, j] - n11
+        n01 = first_minor[j, i] - n11
+        valid = (jointly_called[i, j] >= 6) & (n10 >= 2) & (n01 >= 2)
+        if valid.any():
+            scores = (n11[valid] + 0.5) / np.sqrt(n10[valid] * n01[valid])
+            best = np.flatnonzero(valid)[np.argmin(scores)]
+            a, b = ext_cands[i[best]], ext_cands[j[best]]
             ga = (sub_c[:, a] == 1) & (sub_c[:, b] != 1)
             gb = (sub_c[:, b] == 1) & (sub_c[:, a] != 1)
             if int(ga.sum()) >= 2 and int(gb.sum()) >= 2:
@@ -418,7 +149,7 @@ def _fit_k2_two_inits(
     pi2_init = np.array([0.90, 0.05, 0.05], dtype=np.float64)
     for ha, hb in candidates:
         theta2_init = np.vstack([p0, ha, hb])
-        mod, ll, mass = _fast_two_copy_em(
+        mod, ll, mass = fit_two_copy_em(
             draws, theta2_init, pi2_init, p0,
             error=error, n_iter=n_iter, update_theta=True, update_bg=True,
             alpha_bg=alpha_bg, alpha_hap=alpha_hap, pi_prior=pi2_init, alpha_pi=1.0,
@@ -479,7 +210,7 @@ def discover_two_branch_splits(
         # K = 1 fit (background + shared core)
         theta1_init = np.vstack([p0, np.full(mc, 0.90, dtype=np.float64)])
         pi1_init = np.array([0.92, 0.08], dtype=np.float64)
-        mod1, ll1, _ = _fast_two_copy_em(
+        mod1, ll1, _ = fit_two_copy_em(
             sub, theta1_init, pi1_init, p0,
             error=error, n_iter=30, update_theta=True, update_bg=True,
             alpha_bg=alpha_bg, alpha_hap=alpha_hap, pi_prior=pi1_init, alpha_pi=1.0,
@@ -545,6 +276,7 @@ def discover_two_branch_splits(
 # Early-calibration 5-model fitting & target-window evaluation
 # ---------------------------------------------------------------------------
 
+
 @dataclass(frozen=True)
 class CalibratedFiveModels:
     """All 5 competing models fitted strictly on W_start calibration hidden targets."""
@@ -568,97 +300,6 @@ class CalibratedFiveModels:
     # Genetic distance (cM) from each hidden marker to nearest visible extension marker (for M3_recomb)
     hid_ext_dist_cm: np.ndarray         # (M_hid,)
     error: float = ERROR_RATE
-
-
-def _estimate_hidden_profiles_two_copy(
-    hid_draws: np.ndarray,
-    gamma: np.ndarray,
-    p_bg_mat: np.ndarray,
-    prior_phi: np.ndarray,
-    *,
-    alpha_prior: float = 1.0,
-    error: float = ERROR_RATE,
-    n_iter: int = 12,
-) -> np.ndarray:
-    """Estimate hidden-marker chromosome profiles phi[1..S-1, M_hid] given fixed two-copy gamma.
-
-    `hid_draws`: (N, M_hid) int8 in {-1, 0, 1}.
-    `gamma`: (N, S, S) float64 visible-data two-copy state posterior (row 0 = background).
-    `p_bg_mat`: (N, M_hid) float64 individual background allele probability from M0.
-    `prior_phi`: (S-1, M_hid) Beta shrinkage target in (0, 1).
-    """
-    n, mh = hid_draws.shape
-    s = gamma.shape[1]
-    k_states = s - 1
-    phi = np.clip(np.asarray(prior_phi, dtype=np.float64).copy(), 1e-4, 1.0 - 1e-4)
-    if phi.ndim == 1:
-        phi = np.tile(phi[None, :], (k_states, 1))
-    if n == 0 or mh == 0:
-        return phi
-
-    zeros = (hid_draws == 0).astype(np.float64)   # (N, M_hid)
-    ones = (hid_draws == 1).astype(np.float64)    # (N, M_hid)
-    inv_span = 1.0 / (1.0 - 2.0 * error)
-
-    # Precompute symmetric marginal state-pair weights for each (c1, c2) with c1 >= 1
-    # Note: p_bg varies by individual i, so we update phi[c, j] cleanly per marker j via read attribution!
-    mu_bg = np.clip(p_bg_mat, error, 1.0 - error)  # (N, M_hid)
-
-    for _ in range(n_iter):
-        mu_h = error_adjusted(phi, error)          # (K, M_hid)
-        # Expected 1-reads and 0-reads attributed to each haplotype state c in 1..K across all individuals
-        e_ones = np.zeros((k_states, mh), dtype=np.float64)
-        e_zeros = np.zeros((k_states, mh), dtype=np.float64)
-
-        for c1 in range(1, s):
-            mh1 = mu_h[c1 - 1][None, :]            # (1, M_hid)
-            # Partner c2 = 0 (background)
-            g_pair = gamma[:, c1, 0] + gamma[:, 0, c1]   # (N,)
-            r1 = mh1 / np.maximum(mh1 + mu_bg, 1e-12)
-            r0 = (1.0 - mh1) / np.maximum((1.0 - mh1) + (1.0 - mu_bg), 1e-12)
-            e_ones[c1 - 1] += (g_pair[:, None] * ones * r1).sum(axis=0)
-            e_zeros[c1 - 1] += (g_pair[:, None] * zeros * r0).sum(axis=0)
-            # Partner c2 >= 1 (other haplotype state, including homozygote c2 == c1)
-            for c2 in range(1, s):
-                mh2 = mu_h[c2 - 1][None, :]
-                g_pair2 = (2.0 * gamma[:, c1, c1]) if c2 == c1 else (gamma[:, c1, c2] + gamma[:, c2, c1])
-                r1_2 = mh1 / np.maximum(mh1 + mh2, 1e-12)
-                r0_2 = (1.0 - mh1) / np.maximum((1.0 - mh1) + (1.0 - mh2), 1e-12)
-                e_ones[c1 - 1] += (g_pair2[:, None] * ones * r1_2).sum(axis=0)
-                e_zeros[c1 - 1] += (g_pair2[:, None] * zeros * r0_2).sum(axis=0)
-
-        a_pr = alpha_prior * prior_phi
-        b_pr = alpha_prior * (1.0 - prior_phi)
-        mu_hat = (e_ones + a_pr) / np.maximum(e_ones + e_zeros + a_pr + b_pr, 1e-12)
-        new_phi = np.clip((mu_hat - error) * inv_span, 1e-4, 1.0 - 1e-4)
-        if float(np.max(np.abs(new_phi - phi))) < 1e-5:
-            phi = new_phi
-            break
-        phi = new_phi
-    return phi
-
-
-def _two_copy_hidden_probs(
-    gamma: np.ndarray,
-    p_bg_mat: np.ndarray,
-    phi_haps: np.ndarray,
-    *,
-    error: float = ERROR_RATE,
-) -> np.ndarray:
-    """Compute exact two-copy marginal P(x_hid_{i,j} = 1 | gamma_i, p_bg_{i,j}, phi_haps)."""
-    n, mh = p_bg_mat.shape
-    s = gamma.shape[1]
-    mu_bg = np.clip(p_bg_mat, error, 1.0 - error)
-    mu_h = error_adjusted(phi_haps, error)         # (S-1, M_hid)
-    # Build expected emission probability per (i, j) by summing over (c1, c2)
-    # Note: 0.5 * (mu(c1) + mu(c2)) is linear in the marginal single-copy state probabilities!
-    # Check: sum_{c1, c2} gamma(i, c1, c2) * 0.5 * (mu(c1) + mu(c2))
-    #      = sum_c copy_marg(i, c) * mu(c)
-    # where copy_marg(i, c) = 0.5 * (sum_{c2} gamma(i, c, c2) + sum_{c1} gamma(i, c1, c))!
-    # That is mathematically IDENTICAL for pseudohaploid draws and O(N * S * M_hid)!
-    copy_marg = 0.5 * (gamma.sum(axis=2) + gamma.sum(axis=1))  # (N, S), rows sum to 1
-    out = copy_marg[:, 0:1] * mu_bg + copy_marg[:, 1:] @ mu_h
-    return np.clip(out, error, 1.0 - error)
 
 
 def fit_early_calibration_models(
@@ -706,11 +347,11 @@ def fit_early_calibration_models(
     gamma2_cal, _ = two_copy_posterior(sub_vis_cal, mod2_cal, mod2_cal, mode="pseudohaploid")
 
     # 3. Fit M1 (shared core hidden profile) & M_branch (A, B hidden profiles shrunk toward core)
-    phi_core = _estimate_hidden_profiles_two_copy(
+    phi_core = fit_hidden_profiles_two_copy(
         hid_draws_cal, gamma1_cal, p_bg_cal, np.asarray(p_ref_hid, dtype=np.float64)[None, :],
         alpha_prior=alpha_core, error=error,
     )[0]
-    phi_ab = _estimate_hidden_profiles_two_copy(
+    phi_ab = fit_hidden_profiles_two_copy(
         hid_draws_cal, gamma2_cal, p_bg_cal, np.vstack([phi_core, phi_core]),
         alpha_prior=alpha_branch, error=error,
     )
@@ -807,19 +448,19 @@ def predict_window_five_models(
     p_opp_copy = np.clip(gamma2_te[:, 1, 2] + gamma2_te[:, 2, 1], 0.0, 1.0)
 
     # M0: background (vectorized across all hidden markers)
-    p_m0 = np.clip(_sigmoid(cal.m0_intercept[None, :] + cov_test_w @ cal.m0_coef.T), cal.error, 1.0 - cal.error) if n_te > 0 else np.empty((0, mh), dtype=np.float64)
+    p_m0 = np.clip(sigmoid(cal.m0_intercept[None, :] + cov_test_w @ cal.m0_coef.T), cal.error, 1.0 - cal.error) if n_te > 0 else np.empty((0, mh), dtype=np.float64)
 
     # M1: shared core alone
-    p_m1 = _two_copy_hidden_probs(gamma1_te, p_m0, cal.phi_core[None, :], error=cal.error)
+    p_m1 = two_copy_hidden_probs(gamma1_te, p_m0, cal.phi_core[None, :], error=cal.error)
 
     # M_branch: fixed branches
-    p_br = _two_copy_hidden_probs(gamma2_te, p_m0, np.vstack([cal.phi_a, cal.phi_b]), error=cal.error)
+    p_br = two_copy_hidden_probs(gamma2_te, p_m0, np.vstack([cal.phi_a, cal.phi_b]), error=cal.error)
 
     # M2: local pairwise without branches (vectorized)
     mc = sub_te.shape[1]
     X_vis_te = np.where(sub_te >= 0, sub_te.astype(np.float64) - cal.vis_means_cal[None, :], 0.0)
     X_m2_te = np.hstack([cov_test_w, X_vis_te])
-    p_m2 = np.clip(_sigmoid(cal.m2_intercept[None, :] + X_m2_te @ cal.m2_coef.T), cal.error, 1.0 - cal.error) if n_te > 0 else np.empty((0, mh), dtype=np.float64)
+    p_m2 = np.clip(sigmoid(cal.m2_intercept[None, :] + X_m2_te @ cal.m2_coef.T), cal.error, 1.0 - cal.error) if n_te > 0 else np.empty((0, mh), dtype=np.float64)
 
     # M3_recomb (flank recombination / partner-exchange alternative):
     # Under partner exchange on the same core, hidden alleles swap or decouple between branches
@@ -834,13 +475,13 @@ def predict_window_five_models(
         swap_w = np.maximum(0.5, recomb_frac)
         phi_a_exch = (1.0 - swap_w) * cal.phi_core + swap_w * cal.phi_b
         phi_b_exch = (1.0 - swap_w) * cal.phi_core + swap_w * cal.phi_a
-        p_m3_rec = _two_copy_hidden_probs(gamma2_te, p_m0, np.vstack([phi_a_exch, phi_b_exch]), error=cal.error)
+        p_m3_rec = two_copy_hidden_probs(gamma2_te, p_m0, np.vstack([phi_a_exch, phi_b_exch]), error=cal.error)
     else:
         p_m3_rec = None
 
     # M3_reassembly: ancestry x core interaction (vectorized)
     X_m3r_te = np.hstack([cov_test_w, p_core_vis[:, None], p_core_vis[:, None] * cov_test_w[:, : cal.n_anc_cols]])
-    p_m3_rea = np.clip(_sigmoid(cal.m3r_intercept[None, :] + X_m3r_te @ cal.m3r_coef.T), cal.error, 1.0 - cal.error) if n_te > 0 else np.empty((0, mh), dtype=np.float64)
+    p_m3_rea = np.clip(sigmoid(cal.m3r_intercept[None, :] + X_m3r_te @ cal.m3r_coef.T), cal.error, 1.0 - cal.error) if n_te > 0 else np.empty((0, mh), dtype=np.float64)
 
     return {
         "M0": p_m0,
@@ -931,29 +572,6 @@ def per_family_log_probs(
     return out, n_obs
 
 
-def _site_equalized_branch_gain(
-    site_ids: np.ndarray,
-    p_branch: np.ndarray,
-    fam_diff: np.ndarray,
-) -> float:
-    """Compute site-equalized, branch-probability-weighted paired gain on identical calls."""
-    ok = np.isfinite(fam_diff) & np.isfinite(p_branch)
-    if not ok.any():
-        return float("nan")
-    s_arr = site_ids[ok]
-    p_arr = p_branch[ok]
-    d_arr = fam_diff[ok]
-    uniq_s, inv = np.unique(s_arr, return_inverse=True)
-    n_sites = len(uniq_s)
-    counts = np.bincount(inv, minlength=n_sites).astype(np.float64)
-    num_site = np.bincount(inv, weights=p_arr * d_arr, minlength=n_sites) / counts
-    den_site = np.bincount(inv, weights=p_arr, minlength=n_sites) / counts
-    den_tot = float(den_site.sum())
-    if den_tot <= 1e-12:
-        return float("nan")
-    return float(num_site.sum() / den_tot)
-
-
 def score_window_branch_gains(
     site_ids: np.ndarray,
     fam_ll: dict[str, np.ndarray],
@@ -995,7 +613,7 @@ def score_window_branch_gains(
 
     # Core gain over ancestry background (weighted by visible core probability)
     d_core = fam_ll["M1"][valid] - fam_ll["M0"][valid]
-    core_gain = _site_equalized_branch_gain(s_v, pc_v, d_core)
+    core_gain = site_equalized_gain(s_v, pc_v, d_core)
 
     # Branch gains vs every active alternative and vs best alternative
     active_alts = tuple(a for a in ALT_MODEL_NAMES if a in fam_ll)
@@ -1003,8 +621,8 @@ def score_window_branch_gains(
     gains_b: dict[str, float] = {}
     for alt in active_alts:
         diff = fam_ll["M_branch"][valid] - fam_ll[alt][valid]
-        gains_a[alt] = _site_equalized_branch_gain(s_v, pa_v, diff)
-        gains_b[alt] = _site_equalized_branch_gain(s_v, pb_v, diff)
+        gains_a[alt] = site_equalized_gain(s_v, pa_v, diff)
+        gains_b[alt] = site_equalized_gain(s_v, pb_v, diff)
 
     best_alt_a = min(active_alts, key=lambda a: gains_a[a] if math.isfinite(gains_a[a]) else -math.inf)
     best_alt_b = min(active_alts, key=lambda a: gains_b[a] if math.isfinite(gains_b[a]) else -math.inf)
@@ -1438,8 +1056,8 @@ def evaluate_interval_comparison(
                 d_fix_vs_lat = np.where(valid_e, (ll_fixed_sum - ll_late_sum) / np.maximum(obs_end_tot, 1), np.nan)
                 pa_em = np.where(rc_e > 0, pa_e_acc / np.maximum(rc_e, 1), 0.0)
                 pb_em = np.where(rc_e > 0, pb_e_acc / np.maximum(rc_e, 1), 0.0)
-                ga_fl = _site_equalized_branch_gain(site_ids_all[all_end_rows][valid_e], pa_em[valid_e], d_fix_vs_lat[valid_e])
-                gb_fl = _site_equalized_branch_gain(site_ids_all[all_end_rows][valid_e], pb_em[valid_e], d_fix_vs_lat[valid_e])
+                ga_fl = site_equalized_gain(site_ids_all[all_end_rows][valid_e], pa_em[valid_e], d_fix_vs_lat[valid_e])
+                gb_fl = site_equalized_gain(site_ids_all[all_end_rows][valid_e], pb_em[valid_e], d_fix_vs_lat[valid_e])
                 late_exchange_diag = {
                     "fixed_minus_late_refit_a": round(ga_fl, 6) if math.isfinite(ga_fl) else None,
                     "fixed_minus_late_refit_b": round(gb_fl, 6) if math.isfinite(gb_fl) else None,

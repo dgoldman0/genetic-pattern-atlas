@@ -49,6 +49,84 @@ class CatalogTests(unittest.TestCase):
             "reference": [entry(2, "ref")],
         }}
 
+    def test_dated_partition_orders_and_report_pins(self):
+        from pattern_atlas.research import branch_inputs
+
+        for record in self.people.values():
+            record["mean_ce"] = -500
+        data = SimpleNamespace(plan=self.plan, cohort=self.assemble(self.plan, self.roster, self.people))
+        with patch.object(branch_inputs, "load_catalog", return_value=data) as load, \
+                patch.object(branch_inputs, "file_sha256", return_value="wrong"):
+            for key in ("biographies_json", "hierarchical_json"):
+                with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                    branch_inputs.load_branch_inputs(Path("s"), Path("p"), Path("r"), **{key: Path("x")})
+            load.assert_not_called()
+            _, dated, digests = branch_inputs.load_branch_inputs(Path("s"), Path("p"), Path("r"))
+            load.assert_called_once()
+            self.assertEqual(dated.panel_rows.tolist(), [0, 1, 2, 3])
+            self.assertEqual([r[5] for r in dated.held_reps], ["x", "y"])
+            self.assertEqual(dated.country_by_row[3], "Canada")
+            self.assertEqual(dated.parse_sources, {"panel_early_late": 4})
+            self.assertTrue(dated.dating_by_row[1].is_boundary_uncertain)
+            self.assertEqual(set(digests), {
+                "catalog_manifest", "collection", "merge_manifest.tsv", "markers.snp", "panel.tsv", "panel.npz",
+            })
+
+    def test_projection_reuse_is_scoped_to_the_panel_order_and_fit(self):
+        import numpy as np
+        from pattern_atlas.research import chromosomes
+
+        rows = np.array([5, 2, 7])
+        models = {22: 11.0, 21: 17.0}
+
+        def project(panel, order, model):
+            return order[:, None] * model, panel[order]
+
+        panel = np.arange(10)
+        with patch.object(chromosomes, "project_pca_ridge", side_effect=project) as fit:
+            result = chromosomes.project_chromosomes(panel, rows, models, workers=2)
+            for _ in range(3):
+                for c, model in models.items():
+                    pcs, coverage = result[c]
+                    np.testing.assert_array_equal(pcs[:, 0], rows * model)
+                    np.testing.assert_array_equal(coverage, panel[rows])
+                    self.assertFalse(pcs.flags.writeable or coverage.flags.writeable)
+            self.assertEqual(fit.call_count, 2)
+            changed = chromosomes.project_chromosomes(panel, rows[::-1], {22: 21.0})
+            self.assertEqual(fit.call_count, 3)
+            np.testing.assert_array_equal(changed[22][0][:, 0], rows[::-1] * 21.0)
+
+    def test_reference_marker_selection_and_partial_unpack(self):
+        import numpy as np
+        from pattern_atlas.research import chromosomes
+        from pattern_atlas.adapters import discovery
+
+        # Both minor orientations, one unrepresented marker and an unmapped column.
+        raw = np.zeros((100, 4), dtype=np.uint8)
+        raw[:4, 0] = 2
+        raw[4:, 1] = 2
+        raw[:, 2] = 3
+        raw[:4, 3] = 2
+        ref = np.arange(100)
+        axis = (np.array([0.0, 0.1, 0.2, 0.3]), np.arange(4))
+        with patch.object(chromosomes, "unpack_dosage", return_value=raw) as unpack, \
+                patch.object(discovery, "reference_counts", wraps=discovery.reference_counts) as count:
+            markers = chromosomes.reference_markers(None, ref, axis, {0: 9, 1: 10, 2: 11}, {1: 1})
+            self.assertIs(unpack.call_args.args[1], ref)
+            count.assert_called_once()
+        self.assertEqual([(m.col, m.minor_draw, m.side) for m in markers], [(0, 1, 0), (1, 0, 1)])
+        np.testing.assert_allclose([m.maf for m in markers], 4.5 / 101)
+        intervals = chromosomes.tile_reference_markers(1, markers, width_cm=0.9, offset_cm=0.45)
+        self.assertTrue(all(len(iv.cols) == 1 for iv in intervals))
+        with patch.object(chromosomes, "unpack_dosage", return_value=np.array([[0], [2], [3]])) as unpack:
+            index, draws = chromosomes.minor_draw_matrix(None, ref[:3], markers[1:])
+            np.testing.assert_array_equal(unpack.call_args.args[2], [1])
+            self.assertEqual(index, {1: 0})
+            np.testing.assert_array_equal(draws[:, 0], [1, 0, -1])
+            _, empty = chromosomes.minor_draw_matrix(None, ref[:3], [])
+            self.assertEqual(empty.shape, (3, 0))
+            unpack.assert_called_once()
+
     def test_rows_assays_and_family_representatives_are_distinct(self):
         cohort = self.assemble(self.plan, self.roster, self.people)
         self.assertEqual(cohort.panel_rows.tolist(), [3, 2, 0, 1])
@@ -132,7 +210,7 @@ class CatalogTests(unittest.TestCase):
     def test_template_index_preserves_rank_and_checks_the_entire_window_grid(self):
         import numpy as np
         from pattern_atlas.builders.inputs import CHROMS
-        from pattern_atlas.research.patterns import index_patterns
+        from pattern_atlas.research.patterns import index_patterns, mapped_windows
 
         store = SimpleNamespace(vertices={}, profiles={})
         for chrom in CHROMS:
@@ -144,7 +222,13 @@ class CatalogTests(unittest.TestCase):
                 )
                 store.profiles[key] = dict(cols=np.array([1, 5]), p_ref=np.array([0.3, 0.4]),
                                            seq=np.array([rank - 1, 1]))
-        window, = index_patterns(store).windows[1]
+        index = index_patterns(store)
+        window, = index.windows[1]
+        mapped, = mapped_windows(index, {1: 90, 5: 10}, {})[1]
+        self.assertEqual((mapped["start_bp"], mapped["end_bp"], mapped["n_templates"]), (10, 90, 2))
+        self.assertEqual(mapped["cols"], [1, 5])
+        self.assertEqual(mapped_windows(index, {1: 90, 5: 10}, {5: 1})[1], [])
+        self.assertEqual(mapped_windows(index, {}, {})[1], [])
         self.assertEqual(window["vids"], ["chr1-1", "chr1-2"])
         np.testing.assert_array_equal(window["seq"], [[0, 1], [1, 1]])
         for field in ("cols", "p_ref"):

@@ -25,8 +25,7 @@ from scipy.stats import ks_2samp, wilcoxon
 
 from pattern_atlas import __version__, canonical_json
 from pattern_atlas.adapters.discovery import (
-    estimate_reference_frequencies,
-    reference_counts,
+    reference_statistics,
     unpack_dosage,
 )
 from pattern_atlas.builders.inputs import CHROMS
@@ -333,8 +332,8 @@ def _scan_rare_chrom(chrom: int) -> dict[str, Any]:
     for begin in range(0, len(cols), 512):
         batch = cols[begin:begin + 512]
         raw = unpack_dosage(st.packed, st.ref_rows, batch)
-        eligible, _, _, _ = estimate_reference_frequencies(raw)
-        freq = reference_counts(raw).smoothed
+        stats = reference_statistics(raw)
+        eligible, freq = stats.eligible, stats.smoothed
         picked = np.flatnonzero(eligible & (np.minimum(freq, 1.0 - freq) < 0.03))
         if not len(picked):
             continue

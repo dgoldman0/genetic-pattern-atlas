@@ -15,7 +15,6 @@ from __future__ import annotations
 import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
-import csv
 import json
 import math
 import multiprocessing
@@ -27,232 +26,34 @@ from typing import Any
 
 import numpy as np
 
-from pattern_atlas import AtlasStore, __version__, canonical_json
-from pattern_atlas.adapters.discovery import (
-    estimate_reference_frequencies,
-    file_sha256,
-    load_packed_panel,
-    physical_regions,
-    reference_counts,
-    toolkit_versions,
-    unpack_dosage,
-)
-from pattern_atlas.builders.partition import build_catalog_partition
-from pattern_atlas.builders.populate import CHROMS, COLLECTION, GRID, PINS, check_partition, representative_rows
+from pattern_atlas import __version__, canonical_json
+from pattern_atlas.adapters.discovery import file_sha256, unpack_dosage
+from pattern_atlas.builders.inputs import CHROMS
 from pattern_atlas.models.branches import (
-    DURATIONS_YR,
-    GRID_END_CE,
-    GRID_START_CE,
-    LOCAL_HALF_OFFSET_CM,
-    LOCAL_INTERVAL_CM,
-    LONGER_MAX_SPAN_CM,
-    MASKED_BP_WINDOWS,
-    MIN_BRANCH_EFF_FAMILIES,
-    MIN_BRANCH_SITES,
-    N_GRID_WINDOWS,
-    WINDOW_WIDTH_YR,
-    DatingDistribution,
-    DurationComparisonSpec,
-    FoldAssignment,
-    TiledInterval,
-    binomial_tail_ge_k,
-    build_site_family_folds,
-    enumerate_1000yr_comparisons,
-    enumerate_duration_comparisons,
-    grid_window_bounds,
-    grid_window_index,
-    grid_window_label,
-    parse_dating_distribution,
-    perfect_recognition_window_feasible,
-    tile_intervals_dual_grid,
+    DURATIONS_YR, LONGER_MAX_SPAN_CM, MIN_BRANCH_EFF_FAMILIES, MIN_BRANCH_SITES,
+    DurationComparisonSpec, enumerate_1000yr_comparisons, enumerate_duration_comparisons,
 )
-from pattern_atlas.models.recognition import extract_rare_clusters
+from pattern_atlas.models.dating import (
+    N_GRID_WINDOWS, DatingDistribution, grid_window_label,
+)
+from pattern_atlas.models.markers import (
+    LOCAL_HALF_OFFSET_CM, LOCAL_INTERVAL_CM, TiledInterval, in_masked_region,
+    prescreen_visible_components,
+)
+from pattern_atlas.models.sampling import FoldAssignment, binomial_tail_ge_k
 from pattern_atlas.models.short_ld import single_draws
 from pattern_atlas.models.branch_models import (
-    SYNTHETIC_SCENARIOS,
     evaluate_interval_comparison,
-    prescreen_visible_components,
     simulate_synthetic_interval,
 )
-from audits.biographies import MACRO_REGIONS, STORE_MANIFEST_PIN, TOOLKIT_PIN, _classify_assay, _classify_region
-
-BIOGRAPHIES_JSON_PIN = "e047ea7d69f3f4c062f26f483cb6ae1d0d4fcb5c3e25474b6078aace79003ff7"
-HIERARCHICAL_JSON_PIN = "c1932ca844d86460759d95fad50d5dc6f0454023b3ccef6d39896755735c4168"
+from pattern_atlas.research.branch_inputs import load_branch_inputs
+from pattern_atlas.research.chromosomes import reference_markers, tile_reference_markers
+from pattern_atlas.research.patterns import index_patterns, mapped_windows
 
 PREVALENCE_GRID: tuple[float, ...] = (0.02, 0.05, 0.10, 0.15, 0.20, 0.30)
 
 # Fork-shared read-only census state
 _CENSUS_CTX: dict[str, Any] | None = None
-
-
-def _in_masked_bp(chrom: int, start_bp: int, end_bp: int) -> bool:
-    bounds = MASKED_BP_WINDOWS.get(chrom)
-    if bounds is None:
-        return False
-    return not (end_bp < bounds[0] or start_bp > bounds[1])
-
-
-def verify_pinned_inputs(
-    store_dir: Path,
-    panel_dir: Path,
-    release_dir: Path,
-    biographies_json: Path | None = None,
-    hierarchical_json: Path | None = None,
-) -> dict[str, str]:
-    """Verify all pinned SHA-256 digests and toolkit versions; stop on any mismatch."""
-    tv = toolkit_versions()
-    if tv != TOOLKIT_PIN:
-        raise ValueError(f"Toolkit version mismatch: {tv} != {TOOLKIT_PIN}")
-
-    manifest_sha = file_sha256(store_dir / "manifest.json")
-    if manifest_sha != STORE_MANIFEST_PIN:
-        raise ValueError(f"Store manifest digest mismatch: {manifest_sha} != {STORE_MANIFEST_PIN}")
-
-    col_sha = file_sha256(release_dir / "checksums.tsv")
-    if col_sha != COLLECTION:
-        raise ValueError(f"Genetic Networks collection mismatch: {col_sha} != {COLLECTION}")
-
-    pins = PINS["catalog"]
-    digests: dict[str, str] = {
-        "catalog_manifest": manifest_sha,
-        "collection": col_sha,
-    }
-    for fname, expected in (
-        ("merge_manifest.tsv", pins["merge_manifest.tsv"]),
-        ("panel.tsv", pins["panel.tsv"]),
-        ("panel.npz", pins["panel.npz"]),
-        ("markers.snp", GRID),
-    ):
-        actual = file_sha256(panel_dir / fname)
-        if actual != expected:
-            raise ValueError(f"Panel input mismatch for {fname}: {actual} != {expected}")
-        digests[fname] = actual
-
-    if biographies_json is not None:
-        b_sha = file_sha256(biographies_json)
-        if b_sha != BIOGRAPHIES_JSON_PIN:
-            raise ValueError(f"biographies.json mismatch: {b_sha} != {BIOGRAPHIES_JSON_PIN}")
-        digests["biographies.json"] = b_sha
-
-    if hierarchical_json is not None:
-        h_sha = file_sha256(hierarchical_json)
-        if h_sha != HIERARCHICAL_JSON_PIN:
-            raise ValueError(f"hierarchical.json mismatch: {h_sha} != {HIERARCHICAL_JSON_PIN}")
-        digests["hierarchical.json"] = h_sha
-
-    return digests
-
-
-def _load_metadata_and_partition(
-    store_dir: Path,
-    panel_dir: Path,
-    release_dir: Path,
-) -> dict[str, Any]:
-    """Load store metadata, exact family partition, dating distributions, and 5-fold split."""
-    store = AtlasStore.load(store_dir, load_profiles=True)
-    plan, part_census = build_catalog_partition(
-        release_dir=release_dir,
-        roster_path=panel_dir / "panel.tsv",
-        chroms=CHROMS,
-        markers_path=panel_dir / "markers.snp",
-        expected_collection=COLLECTION,
-        review_policy="catalog_with_udg_damage",
-    )
-    check_partition(store, plan)
-
-    tsv_by_gid: dict[str, dict[str, str]] = {}
-    with (panel_dir / "panel.tsv").open("r", encoding="utf-8") as f:
-        for row in csv.DictReader(f, delimiter="\t"):
-            tsv_by_gid[row["genetic_id"]] = row
-
-    merged_by_gid: dict[str, dict[str, Any]] = {}
-    with (release_dir / "merged.jsonl").open("r", encoding="utf-8") as f:
-        for line in f:
-            rec = json.loads(line)
-            if rec.get("kind") == "person":
-                merged_by_gid[rec["id"]] = rec
-
-    fit_all = plan["roles"]["fit"]
-    ref_all = plan["roles"]["reference"]
-    cat_all = plan["roles"]["catalog"]
-    fit_reps = representative_rows(fit_all)
-    ref_reps = representative_rows(ref_all)
-    held_reps = representative_rows(fit_all + ref_all)
-
-    # Map panel row index -> rich metadata for all 13,152 assigned individuals
-    all_entries = ref_all + cat_all + fit_all
-    all_entries.sort(key=lambda r: int(r[0]))
-    panel_rows = np.array([int(r[0]) for r in all_entries], dtype=np.int64)
-    row_to_idx = {int(r[0]): i for i, r in enumerate(all_entries)}
-
-    region_by_row: dict[int, int] = {}
-    assay_by_row: dict[int, int] = {}
-    window_by_row: dict[int, int] = {}
-    dating_by_row: dict[int, DatingDistribution] = {}
-    site_by_row: dict[int, int] = {}
-    fam_by_row: dict[int, str] = {}
-    role_by_row: dict[int, str] = {}
-
-    for role_name, entries in (("reference", ref_all), ("catalog", cat_all), ("fit", fit_all)):
-        for r in entries:
-            role_by_row[int(r[0])] = role_name
-
-    parse_sources: Counter[str] = Counter()
-    for r in all_entries:
-        prow = int(r[0])
-        gid = str(r[6])
-        t = tsv_by_gid[gid]
-        m = merged_by_gid[gid]
-        reg = _classify_region(m["source_networks"], t.get("owning_panel", ""), t.get("country", ""))
-        asy = _classify_assay(str(m.get("assay") or t.get("assay") or ""))
-        dd = parse_dating_distribution(
-            mean_ce=float(m["mean_ce"]),
-            panel_early=t.get("early"),
-            panel_late=t.get("late"),
-            date_str=m.get("date"),
-        )
-        parse_sources[dd.source] += 1
-        region_by_row[prow] = reg
-        assay_by_row[prow] = asy
-        window_by_row[prow] = dd.point_window
-        dating_by_row[prow] = dd
-        site_by_row[prow] = int(r[1])
-        fam_by_row[prow] = str(r[8])
-
-    folds = build_site_family_folds(
-        fit_all_entries=fit_all,
-        fit_rep_entries=fit_reps,
-        catalog_entries=cat_all,
-        region_by_row=region_by_row,
-        assay_by_row=assay_by_row,
-        window_by_row=window_by_row,
-        n_folds=5,
-        seed_tag="branches-folds-v1",
-    )
-
-    return {
-        "store": store,
-        "plan": plan,
-        "part_census": part_census,
-        "all_entries": all_entries,
-        "panel_rows": panel_rows,
-        "row_to_idx": row_to_idx,
-        "fit_all": fit_all,
-        "ref_all": ref_all,
-        "cat_all": cat_all,
-        "fit_reps": fit_reps,
-        "ref_reps": ref_reps,
-        "held_reps": held_reps,
-        "region_by_row": region_by_row,
-        "assay_by_row": assay_by_row,
-        "window_by_row": window_by_row,
-        "dating_by_row": dating_by_row,
-        "site_by_row": site_by_row,
-        "fam_by_row": fam_by_row,
-        "role_by_row": role_by_row,
-        "parse_sources": dict(sorted(parse_sources.items())),
-        "folds": folds,
-    }
 
 
 def _census_chrom_worker(chrom: int) -> dict[str, Any]:
@@ -262,82 +63,19 @@ def _census_chrom_worker(chrom: int) -> dict[str, Any]:
     packed = ctx["packed"]
     ref_rows = ctx["ref_rows"]
     all_panel_rows = ctx["all_panel_rows"]
-    cm_arr, tv_cols = ctx["tv_map"][chrom]
-    positions = ctx["positions"]
-    regions = ctx["regions"]
-
-    # 1. Identify strictly reference-eligible transversions (<3% rare, <5%, <25% Option A, and all eligible)
-    #    Reads ONLY `ref_rows` genotypes (the reference partition).
-    rare3_cols: list[int] = []
-    rare3_bps: list[int] = []
-    rare3_cms: list[float] = []
-    rare3_pref: list[float] = []
-    rare3_md: list[int] = []
-    rare3_sides: list[int] = []
-
-    maf25_cols: list[int] = []
-    maf25_bps: list[int] = []
-    maf25_cms: list[float] = []
-    maf25_pref: list[float] = []
-    maf25_md: list[int] = []
-    maf25_sides: list[int] = []
-
-    n_elig_all = 0
-    n_elig_rare5 = 0
-
-    for begin in range(0, len(tv_cols), 512):
-        batch = tv_cols[begin : begin + 512]
-        raw_ref = unpack_dosage(packed, ref_rows, batch)
-        eligible, _, _, _ = estimate_reference_frequencies(raw_ref)
-        freq = reference_counts(raw_ref).smoothed
-        maf = np.minimum(freq, 1.0 - freq)
-        for j in range(len(batch)):
-            col = int(batch[j])
-            if col not in positions:
-                continue
-            if not bool(eligible[j]):
-                continue
-            n_elig_all += 1
-            m_val = float(maf[j])
-            if m_val < 0.05:
-                n_elig_rare5 += 1
-            if m_val < 0.25:
-                maf25_cols.append(col)
-                maf25_bps.append(int(positions[col]))
-                maf25_cms.append(float(cm_arr[begin + j]))
-                maf25_pref.append(m_val)
-                maf25_md.append(int(freq[j] < 0.5))
-                maf25_sides.append(int(regions.get(col, 0)))
-            if m_val < 0.03:
-                rare3_cols.append(col)
-                rare3_bps.append(int(positions[col]))
-                rare3_cms.append(float(cm_arr[begin + j]))
-                rare3_pref.append(m_val)
-                rare3_md.append(int(freq[j] < 0.5))
-                rare3_sides.append(int(regions.get(col, 0)))
-
-    # 2. Tile <3% MAF (Scale 1a/1c) and <25% MAF (Scale 1b Option A) transversions into dual-grid 0.9 cM intervals
-    intervals = tile_intervals_dual_grid(
-        chrom=chrom,
-        cols=rare3_cols,
-        bps=rare3_bps,
-        cms=rare3_cms,
-        p_ref_minor=rare3_pref,
-        minor_draws=rare3_md,
-        region_sides=rare3_sides,
-        width_cm=LOCAL_INTERVAL_CM,
-        offset_cm=LOCAL_HALF_OFFSET_CM,
+    axis = ctx["tv_map"][chrom]
+    markers = reference_markers(packed, ref_rows, axis, ctx["positions"], ctx["regions"])
+    rare3 = [m for m in markers if m.maf < 0.03]
+    maf25 = [m for m in markers if m.maf < 0.25]
+    rare3_cols = [m.col for m in rare3]
+    maf25_cols = [m.col for m in maf25]
+    n_elig_all = len(markers)
+    n_elig_rare5 = sum(m.maf < 0.05 for m in markers)
+    intervals = tile_reference_markers(
+        chrom, rare3, width_cm=LOCAL_INTERVAL_CM, offset_cm=LOCAL_HALF_OFFSET_CM,
     )
-    intervals_maf25 = tile_intervals_dual_grid(
-        chrom=chrom,
-        cols=maf25_cols,
-        bps=maf25_bps,
-        cms=maf25_cms,
-        p_ref_minor=maf25_pref,
-        minor_draws=maf25_md,
-        region_sides=maf25_sides,
-        width_cm=LOCAL_INTERVAL_CM,
-        offset_cm=LOCAL_HALF_OFFSET_CM,
+    intervals_maf25 = tile_reference_markers(
+        chrom, maf25, width_cm=LOCAL_INTERVAL_CM, offset_cm=LOCAL_HALF_OFFSET_CM,
     )
 
     # Read ONLY binary callability (`single_draws >= 0`) on all 13,152 individuals for maf25 (superset of rare3)!
@@ -684,7 +422,7 @@ def _census_chrom_worker(chrom: int) -> dict[str, Any]:
         "ge10_markers": 0,
     }
     for cl in arch_clusters:
-        if _in_masked_bp(chrom, int(cl.bps[0]), int(cl.bps[-1])):
+        if in_masked_region(chrom, int(cl.bps[0]), int(cl.bps[-1])):
             continue
         arch_summary["total_unmasked"] += 1
         m = cl.n_markers
@@ -699,7 +437,7 @@ def _census_chrom_worker(chrom: int) -> dict[str, Any]:
 
     # 4. Scale 2 (Longer linked <= 2.5 cM via short_ld windows & local_combinations) callability census
     sld_windows = ctx["sld_by_chrom"][chrom]
-    sld_unmasked = [w for w in sld_windows if not _in_masked_bp(chrom, w["start_bp"], w["end_bp"])]
+    sld_unmasked = [w for w in sld_windows if not in_masked_region(chrom, w["start_bp"], w["end_bp"])]
     # Build <= 2.5 cM multi-window spans: for each short_ld window as left anchor, take all
     # unmasked short_ld windows on same region_side within 2.5 cM total span that have >= 3 windows
     # (so 1 window can serve as rotatable hidden block while >= 2 remain visible for core + flanks).
@@ -799,7 +537,7 @@ def _census_chrom_worker(chrom: int) -> dict[str, Any]:
 
     return {
         "chrom": chrom,
-        "n_tv_all": int(len(tv_cols)),
+        "n_tv_all": int(len(axis[1])),
         "n_elig_all_tv": n_elig_all,
         "n_elig_rare5": n_elig_rare5,
         "n_elig_rare3": len(rare3_cols),
@@ -831,21 +569,19 @@ def run_blind_census(
 ) -> dict[str, Any]:
     """Execute Stage 1 strictly hidden-allele-blind coverage and capacity census."""
     t0 = time.perf_counter()
-    digests = verify_pinned_inputs(
+    data, meta, digests = load_branch_inputs(
         store_dir, panel_dir, release_dir,
         biographies_json=biographies_json,
         hierarchical_json=hierarchical_json,
     )
-    meta = _load_metadata_and_partition(store_dir, panel_dir, release_dir)
-    store: AtlasStore = meta["store"]
-    folds: FoldAssignment = meta["folds"]
-    row_to_idx: dict[int, int] = meta["row_to_idx"]
-    all_panel_rows: np.ndarray = meta["panel_rows"]
-    region_by_row: dict[int, int] = meta["region_by_row"]
-    assay_by_row: dict[int, int] = meta["assay_by_row"]
-    window_by_row: dict[int, int] = meta["window_by_row"]
-    dating_by_row: dict[int, DatingDistribution] = meta["dating_by_row"]
-    site_by_row: dict[int, int] = meta["site_by_row"]
+    folds: FoldAssignment = meta.folds
+    row_to_idx: dict[int, int] = meta.row_to_idx
+    all_panel_rows: np.ndarray = meta.panel_rows
+    region_by_row: dict[int, int] = meta.region_by_row
+    assay_by_row: dict[int, int] = meta.assay_by_row
+    window_by_row: dict[int, int] = meta.window_by_row
+    dating_by_row: dict[int, DatingDistribution] = meta.dating_by_row
+    site_by_row: dict[int, int] = meta.site_by_row
 
     # Load biographies.json metadata ONLY to identify the descriptive strata (73 K=2 clusters & 1,092 persistent)
     k2_cluster_ids: set[str] = set()
@@ -864,10 +600,10 @@ def run_blind_census(
                 rep_persistent_ids.add(str(cid))
 
     # Build cohort membership row lists (indices into all_panel_rows)
-    fit_rep_prows = [int(r[0]) for r in meta["fit_reps"]]
-    held_rep_prows = [int(r[0]) for r in meta["held_reps"]]
-    cat_prows = [int(r[0]) for r in meta["cat_all"]]
-    ref_prows = np.array([int(r[0]) for r in meta["ref_all"]], dtype=np.int64)
+    fit_rep_prows = [int(r[0]) for r in meta.fit_reps]
+    held_rep_prows = [int(r[0]) for r in meta.held_reps]
+    cat_prows = [int(r[0]) for r in meta.cat_all]
+    ref_prows = np.array([int(r[0]) for r in meta.ref_all], dtype=np.int64)
 
     def _cohort_prows(scope: str, cohort: str) -> list[int]:
         reg_ok = {0} if scope == "WestEurasia" else {0, 1, 2, 3, 4}
@@ -975,7 +711,7 @@ def run_blind_census(
     # Fold balance & leakage summary
     fold_summary = []
     for f in range(folds.n_folds):
-        f_fit = [r for r in meta["fit_reps"] if folds.test_family_to_fold[str(r[8])] == f]
+        f_fit = [r for r in meta.fit_reps if folds.test_family_to_fold[str(r[8])] == f]
         f_we = [r for r in f_fit if region_by_row[int(r[0])] == 0]
         disc = folds.fold_catalog_discovery_rows[f]
         cal = folds.fold_catalog_calibration_rows[f]
@@ -1057,68 +793,27 @@ def run_blind_census(
                 }
             demographic_duration_summary[key] = by_dur
 
-    # 2. Load packed panel & marker maps for reference-only eligibility + callability (>=0) census
-    packed, roster, tv_map = load_packed_panel(panel_dir)
-    if any(roster[int(r[0])]["genetic_id"] != r[6] or roster[int(r[0])]["master_id"] != r[5] for r in meta["all_entries"]):
-        raise ValueError("Panel identity mismatch against partition")
-    positions, regions = physical_regions(panel_dir / "markers.snp")
-
-    # Group archived rare clusters, short_ld windows, and local_combinations by chromosome
-    clusters = extract_rare_clusters(store)
-    clusters_by_chrom: dict[int, list[Any]] = defaultdict(list)
-    for cl in clusters:
-        clusters_by_chrom[cl.chrom].append(cl)
-
-    sld_groups: dict[int, dict[tuple[float, float], list[Any]]] = defaultdict(lambda: defaultdict(list))
-    lc_unmasked_by_chrom: Counter[int] = Counter()
-    for v in store.vertices.values():
-        if v.builder == "short_ld":
-            sld_groups[v.chrom][(v.start_cm, v.end_cm)].append(v)
-        elif v.builder == "local_combination":
-            # Check masked status using component blocks / cM approximate or constituent bp
-            lc_unmasked_by_chrom[v.chrom] += 1
-
-    sld_by_chrom: dict[int, list[dict[str, Any]]] = defaultdict(list)
-    for c in CHROMS:
-        for (s_cm, e_cm), grp in sorted(sld_groups[c].items()):
-            ordered = sorted(grp, key=lambda v: v.metadata["template_rank"])
-            payload = store.profiles[ordered[0].profile_digest]
-            cols = [int(x) for x in payload["cols"].tolist()]
-            bps = [int(positions[x]) for x in cols if x in positions]
-            if not bps:
-                continue
-            sides = {int(regions.get(x, 0)) for x in cols if x in positions}
-            side = next(iter(sides)) if len(sides) == 1 else -1
-            if side < 0:
-                continue
-            sld_by_chrom[c].append({
-                "start_cm": float(s_cm),
-                "end_cm": float(e_cm),
-                "start_bp": min(bps),
-                "end_bp": max(bps),
-                "cols": cols,
-                "side": side,
-                "n_templates": len(ordered),
-            })
+    patterns = index_patterns(data.store)
+    sld_by_chrom = mapped_windows(patterns, data.positions, data.regions)
 
     global _CENSUS_CTX
     _CENSUS_CTX = {
-        "packed": packed,
+        "packed": data.packed,
         "ref_rows": ref_prows,
         "all_panel_rows": all_panel_rows,
-        "tv_map": tv_map,
-        "positions": positions,
-        "regions": regions,
+        "tv_map": data.tv,
+        "positions": data.positions,
+        "regions": data.regions,
         "cohort_win_rows": cohort_win_rows,
         "cohort_1k_rows": cohort_1k_rows,
         "cohort_iv_rows": cohort_iv_rows,
         "dur_specs": dur_specs,
         "dur_specs_1k": dur_specs_1k,
-        "clusters_by_chrom": clusters_by_chrom,
+        "clusters_by_chrom": patterns.clusters,
         "k2_cluster_ids": k2_cluster_ids,
         "replicated_persistent_cluster_ids": rep_persistent_ids,
         "sld_by_chrom": sld_by_chrom,
-        "lc_unmasked_by_chrom": lc_unmasked_by_chrom,
+        "lc_unmasked_by_chrom": {c: len(items) for c, items in patterns.combinations.items()},
     }
 
     if workers > 1:
@@ -1270,11 +965,11 @@ def run_blind_census(
             "python": sys.version.split()[0],
             "numpy": np.__version__,
             "pattern_atlas": __version__,
-            "toolkit": TOOLKIT_PIN,
+            "toolkit": data.versions,
         },
         "input_digests": digests,
-        "partition_census": meta["part_census"],
-        "dating_parse_sources": meta["parse_sources"],
+        "partition_census": data.census,
+        "dating_parse_sources": meta.parse_sources,
         "fold_assignment_digest": folds.assignment_digest,
         "fold_summary": fold_summary,
         "marker_and_interval_totals": totals,

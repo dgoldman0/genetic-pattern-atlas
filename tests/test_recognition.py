@@ -29,6 +29,71 @@ class RecognitionModelTests(unittest.TestCase):
         self.np = np
         self.rec = rec
 
+    def test_shared_two_copy_fit_recomputes_exact_posterior_after_updates(self):
+        np, rec = self.np, self.rec
+        rng = np.random.default_rng(23)
+        draws = rng.integers(-1, 2, (17, 7), dtype=np.int8)
+        draws[0] = -1
+        for states in (2, 3, 5):
+            theta = rng.random((states, 7))
+            prior = rng.random(states)
+            prior /= prior.sum()
+            for update_bg, update_theta in ((True, True), (False, True), (True, False), (False, False)):
+                model, ll, mass = rec.fit_two_copy_em(
+                    draws, theta, prior, theta[0], n_iter=4, update_bg=update_bg,
+                    update_theta=update_theta, pi_prior=prior, error=0.01,
+                )
+                gamma, lm = rec.two_copy_posterior(draws[1:], model)
+                self.assertEqual(ll, float(lm.sum()))
+                np.testing.assert_array_equal(mass, gamma.sum(axis=(0, 2)) + gamma.sum(axis=(0, 1)))
+                self.assertAlmostEqual(mass.sum(), 32.0)
+                if not update_bg:
+                    np.testing.assert_array_equal(model.theta[0], theta[0])
+                if not update_theta:
+                    np.testing.assert_array_equal(model.theta[1:], theta[1:])
+        model, ll, mass = rec.fit_two_copy_em(draws[:1], theta, prior, theta[0])
+        self.assertEqual(ll, 0.0)
+        np.testing.assert_array_equal(mass, 0.0)
+        with self.assertRaisesRegex(ValueError, "Shape mismatch"):
+            rec.fit_two_copy_em(draws, theta[:, :-1], prior, theta[0])
+
+    def test_hidden_profiles_respect_asymmetric_pairs_and_missing_calls(self):
+        np, rec = self.np, self.rec
+        gamma = np.zeros((3, 3, 3))
+        gamma[0, 0, 1] = gamma[1, 2, 0] = gamma[2, 1, 1] = 1.0
+        background = np.array([[0.1, 0.2], [0.3, 0.4], [0.5, 0.6]])
+        phi = np.array([[0.8, 0.2], [0.1, 0.9]])
+        expected = [(background[0] + phi[0]) / 2, (phi[1] + background[1]) / 2, phi[0]]
+        np.testing.assert_allclose(rec.two_copy_hidden_probs(gamma, background, phi, error=0), expected)
+        hidden = np.array([[1, -1], [0, -1], [1, -1]], dtype=np.int8)
+        fitted = rec.fit_hidden_profiles_two_copy(hidden, gamma, background, phi, error=0)
+        self.assertGreater(fitted[0, 0], phi[0, 0])
+        self.assertLess(fitted[1, 0], phi[1, 0])
+        np.testing.assert_allclose(fitted[:, 1], phi[:, 1])
+
+    def test_marker_pair_counts_reproduce_joint_call_masks(self):
+        from pattern_atlas.models.markers import marker_pair_counts
+
+        np = self.np
+        draws = np.random.default_rng(31).integers(-1, 2, (310, 8), dtype=np.int8)
+        draws[:, 0] = -1
+        obs, both, first = marker_pair_counts(draws)
+        for i, x in enumerate(draws.T):
+            for j, y in enumerate(draws.T):
+                self.assertEqual(obs[i, j], ((x >= 0) & (y >= 0)).sum())
+                self.assertEqual(both[i, j], ((x == 1) & (y == 1)).sum())
+                self.assertEqual(first[i, j] - both[i, j], ((x == 1) & (y == 0)).sum())
+
+    def test_site_equalized_gain_treats_repeated_site_as_one_unit(self):
+        from pattern_atlas.models.sampling import site_equalized_gain
+
+        np = self.np
+        sites = np.array([10, 10, 20, 30])
+        weights = np.array([1.0, 0.5, 0.25, 1.0])
+        diff = np.array([0.2, 0.4, -0.4, np.nan])
+        self.assertAlmostEqual(site_equalized_gain(sites, weights, diff), 0.1)
+        self.assertTrue(np.isnan(site_equalized_gain(sites, np.zeros_like(weights), diff)))
+
     def _make_rare_store(self):
         store = AtlasStore(name="test-atlas")
         pairs = [
