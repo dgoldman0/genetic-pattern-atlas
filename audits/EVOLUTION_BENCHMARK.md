@@ -137,9 +137,28 @@ Applying the pre-registered gating rule strictly without post-hoc retuning parti
 | **Unanchored Ship-of-Theseus (`H1b`) vs. Fusion (`H3`) / Branching (`H2a`) discrimination** | **Abstain-only on unphased `L = 4` (`H1` precision `23.8%` on `M1 L3`, `45.5%` on `Mixed_L6`)** | Although `H1b_loc` is recovered (`14/21` at `L=4`, `15/21` `H1b` at `L=6`), collapsed `H3` (`38/64`) and `H2a` (`9/64`) trials mimic `H1`. Separating `H1` from `H2a`/`H3` on ancient DNA requires either diploid imputed cohorts (approaching `L1`'s `86.5%` precision) or a dedicated pairwise pre-vs.-post exclusivity/fusion test that does not depend on single-epoch `K = 2` EM. |
 | **Higher-order conditional interactions (`Tier S2`: `H2b`, `H4b`, `H5a_S2`) & orthogonal-flank origins (`H5b`)** | **Abstain-only on unphased pseudohaploid ancient DNA (`0/192` `S2` recall, `2/32` `H5b` on `L3`)** | Phase-limited (`L1` achieves `170/170` and `152/153` called accuracy, `F1 = 0.88–0.94`); directly motivates testing on phased diploid ancient imputations (`GLIMPSE2`) or modern phased controls (`1000G`). |
 
+## Post-v1 patch verification: cross-epoch Fisher-`z` effect-size detector
+
+To test whether aggregating within-epoch cross-chromosome residuals across early (`H0–H1`) versus late (`H2–H4`) periods resolves the `K = 2 → K = 1` Fusion (`H3`) and Branching (`H2a`) collapse without altering the frozen v1 benchmark record, we added a discovery-nominated, replication-scored Fisher-`z` effect-size change detector (`Z_Δζ = (ζ_late − ζ_early) / sqrt(1/W_early + 1/W_late)`) to `pattern_atlas/models/evolution.py`. Each test enforces explicit minimum joint observability weights (`min_pair_w = 80`, `min_excl_w = 20`) alongside exact-mask vectorized pairwise caching (`<= 10⁻¹²` parity with two-pass scalar correlations). Comparing inverse-variance-weighted correlation effect sizes rather than raw z-score growth—and refusing to treat unobserved pairs as zero correlation—prevents false evolutionary calls across all five synthetic negative controls in `tests/test_evolution.py`: static two-branch coexistence with `3×` sample growth, constant association with `N_early = 32` or `96` vs. `N_late = 1,024–1,500`, zero early joint observation across halves, and uneven `55%` vs. `0%` SNP missingness.
+
+Re-calibrating strictly on the disjoint Calibration half (`split_half = 0`, `9` candidate tuples) and evaluating on both the paired v1 `Grid M1` seeds and a fresh unseen `evo-bench-v2` Evaluation split (`audits/evolution_benchmark_patch.json`, SHA-256 `075f968f851ca288a698b59f53683d9f537ad5e1f212d2e2e5f6512b6551c8f7`, verified byte-identical across `16`-worker `731.6 s` and `12`-worker `900.4 s` runs) yields the following updated resolution map:
+
+| Evaluation slice (`patch v2`) | Precision (called `k/n`) | Recall (`k/n`) | Macro F1 (`H1–H5`) | `H2` (`k/n`, prec) | `H3` (`k/n`, prec) | `H4` (`k/n`, prec) | `H1b` (`k/n`) | `N1a` / `N1b` FPR | `N2a` abstain / false `H4` |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Paired v1 `Grid M1` · `L1` | `292/310` (`94.2%`) | `292/320` (`91.3%`) | **`0.8900`** | `60/64` (`60/62`, `96.8%`) | `61/64` (`61/63`, `96.8%`) | `55/64` (`55/58`, `94.8%`) | `37/42` | `0/64` / `—` | `31/32` / `1` |
+| Paired v1 `Grid M1` · `L2` | `186/244` (`76.2%`) | `186/320` (`58.1%`) | `0.6380` | `19/64` (`19/23`, `82.6%`) | `42/64` (`42/44`, `95.5%`) | `50/64` (`50/57`, `87.7%`) | `28/42` | `3/64` / `—` | `32/32` / `0` |
+| Paired v1 `Grid M1` · `L3` | `125/174` (`71.8%`) | `125/320` (`39.1%`) | `0.4564` | `1/64` (`1/1`) | `30/64` (`30/31`, `96.8%`) | `50/64` (`50/58`, `86.2%`) | `20/42` | `0/64` / `0/64` | `32/32` / `0` |
+| **Unseen v2 `M1_L3` (`Mixed`, `L=4`)** | `127/166` (`76.5%`) | `127/320` (`39.7%`) | `0.4887` | `6/64` (`6/6`) | `29/64` (`29/30`, `96.7%`) | `44/64` (`44/48`, `91.7%`) | `16/42` | `0/64` / `0/64` | `31/32` / `1` |
+| **Unseen v2 `Mixed_L6` (`L=6`, `L3`)** | **`106/119` (`89.1%`)** | `106/160` (`66.3%`) | **`0.7231`** | **`29/32` (`29/30`, `96.7%`)** | **`21/32` (`21/24`, `87.5%`)** | `21/32` (`21/26`, `80.8%`) | `13/21` | `2/32` / `—` | `16/16` / `0` |
+| **Unseen v2 `Rare_L4` (`L=4`, `L3`)** | `103/128` (`80.5%`) | `103/160` (`64.4%`) | **`0.6930`** | `9/32` (`9/9`) | **`29/32` (`29/30`, `96.7%`)** | **`31/32` (`31/34`, `91.2%`)** | `10/21` | `0/32` / `—` | `16/16` / `0` |
+
+On the unseen `evo-bench-v2` `M1_L3` split, `EvolutionTracker` beats `HardBinary` by `+0.4497` macro F1 (`95%` CI `[+0.3939, +0.5013]`), `AnchoredCore` by `+0.1464` (`[+0.1119, +0.1799]`, `H1b` `16/42` vs. `1/42`), `SingleLocus_Marginal` by `+0.4887` (`[+0.4361, +0.5369]`), and `Unadjusted_Raw` by `+62.50` pp in `N1a` specificity (`0/64` vs. `40/64`; `0/64` vs. `42/64` on `N1b`).
+
+**Updated Phase 2 empirical gate:** Across `L3` ancient sparsity, the patched detector lifts macro F1 by `+0.14` to `+0.25` without inflating empirical `N1b` false histories (`0/64` on both `v1` and `v2`) or weakening `N2a` abstention (`32/32` on `v1`, `31/32` on `v2`, `16/16` on `Mixed_L6` and `Rare_L4`). Aggregate `Mixed L = 4` precision (`76.5%`) still sits below `90%` because `16/64` `H3` and `8/64` `H2a` trials fall back into `H1` when one parent relies on common `short_ld` windows. By contrast, **rare-anchored `L >= 4` (`Rare_L4`) and broad `L >= 6` (`Mixed_L6`) constellations** achieve `80.5–89.1%` overall precision—including `29/30` (`96.7%`) on `H2a` (`Mixed_L6`), `29/30` (`96.7%`) on `H3` (`Rare_L4`), and `31/34` (`91.2%`) on `H4a` (`Rare_L4`)—defining the concrete operating envelope for Phase 2 empirical evaluation on `atlas-catalog` (with `Tier S2`, `H5b`, and `L <= 3` remaining strictly abstain-only on unphased 1240K data).
+
 ## Verification and reproduction
 
-Two independent runs on the pinned Linux compute environment (Python `3.13.18`, NumPy `2.5.5`, Discovery `0.4.1`/`0.8.5`/`0.2.5`, `OPENBLAS_NUM_THREADS=1`) with `--workers 16` (`851.2 s`, `7,014.2 MiB` peak RSS) and `--workers 12` (`1,046.7 s`, `7,014.8 MiB` peak RSS) produced byte-identical JSON reports (`cmp` exit `0`, `57,013` bytes, SHA-256 `d303a56be1397084d82a5acbf1571a2c4d8bbe8137503a2eed7a5e5eafe0b24c`).
+Two independent runs on the pinned Linux compute environment (Python `3.13.18`, NumPy `2.5.5`, Discovery `0.4.1`/`0.8.5`/`0.2.5`, `OPENBLAS_NUM_THREADS=1`) with `--workers 16` (`851.2 s`, `7,014.2 MiB` peak RSS) and `--workers 12` (`1,046.7 s`, `7,014.8 MiB` peak RSS) produced byte-identical v1 JSON reports (`cmp` exit `0`, `57,013` bytes, SHA-256 `d303a56be1397084d82a5acbf1571a2c4d8bbe8137503a2eed7a5e5eafe0b24c`). The post-v1 `--patch-eval` runs (`--workers 16`, `731.6 s`, `7,018.6 MiB`; `--workers 12`, `900.4 s`, `7,019.7 MiB`) likewise produced byte-identical JSON reports (`cmp` exit `0`, `34,679` bytes, SHA-256 `075f968f851ca288a698b59f53683d9f537ad5e1f212d2e2e5f6512b6551c8f7`).
 
 ```sh
 set -eu
@@ -158,4 +177,16 @@ nice -n 15 python3 -B -W error -m audits.evolution_benchmark \
   --out work/evolution-repeat.json --workers 12
 cmp work/evolution-primary.json work/evolution-repeat.json
 cmp audits/evolution_benchmark.json work/evolution-primary.json
+
+# Post-v1 patch verification (paired v1 M1 + unseen evo-bench-v2)
+nice -n 15 python3 -B -W error -m audits.evolution_benchmark --patch-eval \
+  --store work/archives/atlas-catalog/store \
+  --panel-dir "$PANEL" --release-dir "$RELEASE" \
+  --out work/evolution-patch-primary.json --workers 16
+nice -n 15 python3 -B -W error -m audits.evolution_benchmark --patch-eval \
+  --store work/archives/atlas-catalog/store \
+  --panel-dir "$PANEL" --release-dir "$RELEASE" \
+  --out work/evolution-patch-repeat.json --workers 12
+cmp work/evolution-patch-primary.json work/evolution-patch-repeat.json
+cmp audits/evolution_benchmark_patch.json work/evolution-patch-primary.json
 ```

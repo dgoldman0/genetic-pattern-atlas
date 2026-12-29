@@ -343,6 +343,234 @@ class EvolutionModelTests(unittest.TestCase):
         self.assertEqual(c_n2b.label, "H1")
         self.assertEqual(c_n2b.subtype, "H1_flank")
 
+    def test_cross_epoch_pairwise_patch_rescues_h2a_and_h3_without_k2_em(self):
+        # Force single-epoch K=2 EM completely off (theta_k2 = 1e6) and verify cross-epoch
+        # pairwise coupling rescues weak/sparse H2a (Branching) and H3 (Fusion) without hurting H1b/N1
+        th_no_k2 = evo.TrackerThresholds(theta_adj=4.0, theta_k2=1e6)
+
+        def _make_sparse(mode: str, seed: int) -> list[evo.EpochData]:
+            rng = np.random.default_rng(seed)
+            n_c = 10
+            eps = []
+            for t in range(5):
+                def _g(n: int):
+                    cov = rng.normal(0.0, 1.0, size=(n, 2))
+                    z = (rng.random((n, n_c)) < 0.03).astype(np.int8)
+                    if mode == "H3":
+                        if t < 2:
+                            u = rng.random(n)
+                            c1 = u < 0.08
+                            c2 = (u >= 0.08) & (u < 0.16)
+                            for c in (0, 1):
+                                z[c1, c] = (rng.random(int(c1.sum())) < 0.72).astype(np.int8)
+                            for c in (2, 3):
+                                z[c2, c] = (rng.random(int(c2.sum())) < 0.72).astype(np.int8)
+                        else:
+                            car = rng.random(n) < 0.10
+                            for c in (0, 1, 2, 3):
+                                z[car, c] = (rng.random(int(car.sum())) < 0.72).astype(np.int8)
+                    elif mode == "H2a":
+                        if t < 2:
+                            car = rng.random(n) < 0.12
+                            for c in (0, 1, 2, 3):
+                                z[car, c] = (rng.random(int(car.sum())) < 0.75).astype(np.int8)
+                        else:
+                            u = rng.random(n)
+                            c1 = u < 0.09
+                            c2 = (u >= 0.09) & (u < 0.18)
+                            for c in (0, 1, 4, 5):
+                                z[c1, c] = (rng.random(int(c1.sum())) < 0.78).astype(np.int8)
+                            for c in (0, 1, 6, 7):
+                                z[c2, c] = (rng.random(int(c2.sum())) < 0.78).astype(np.int8)
+                    elif mode == "H1b_loc":
+                        car = rng.random(n) < 0.10
+                        for c in (t, t + 1, t + 2, t + 3):
+                            z[car, c] = (rng.random(int(car.sum())) < 0.75).astype(np.int8)
+                    locs = []
+                    for c in range(n_c):
+                        # Simulate ~40% missingness and soft partial posteriors
+                        p = np.where(z[:, c] == 1, 0.78, 0.03)
+                        p[rng.random(n) < 0.40] = np.nan
+                        locs.append(evo.locus_obs_from_binary_posterior(
+                            p, 0.08, locus_id=f"c{c}", chrom=c + 1, tier="rare_pair",
+                        ))
+                    return tuple(locs), cov
+                ld, cd = _g(1200)
+                lr, cr = _g(700)
+                eps.append(evo.EpochData(epoch=t, loci_disc=ld, loci_rep=lr, cov_disc=cd, cov_rep=cr))
+            return eps
+
+        c_h3 = evo.classify_evolution(_make_sparse("H3", 301), th_no_k2, seed_token="p_h3")
+        self.assertEqual(c_h3.label, "H3")
+        self.assertTrue(all(k <= 1 for k in c_h3.epoch_k))
+        self.assertTrue(c_h3.diagnostics.get("fuse", {}).get("pair_fusion", False))
+
+        c_h2 = evo.classify_evolution(_make_sparse("H2a", 302), th_no_k2, seed_token="p_h2")
+        self.assertEqual(c_h2.label, "H2")
+        self.assertTrue(all(k <= 1 for k in c_h2.epoch_k))
+        self.assertTrue(c_h2.diagnostics.get("branch", {}).get("pair_branching", False))
+
+        c_h1 = evo.classify_evolution(_make_sparse("H1b_loc", 303), th_no_k2, seed_token="p_h1")
+        self.assertEqual(c_h1.label, "H1")
+        self.assertEqual(c_h1.subtype, "H1b_loc")
+
+    def test_vectorized_exact_mask_pair_corr_matches_scalar_and_cache(self):
+        rng = np.random.default_rng(401)
+        n, u = 320, 14
+        raw = rng.normal(0.0, 1.0, size=(n, u))
+        # Inject correlated pairs + heterogeneous missingness including zero-overlap pair (0, 1)
+        raw[:, 2] = 0.6 * raw[:, 0] + rng.normal(0.0, 0.8, size=n)
+        raw[:, 5] = -0.5 * raw[:, 3] + rng.normal(0.0, 0.9, size=n)
+        obs = rng.random((n, u)) > rng.uniform(0.25, 0.65, size=(1, u))
+        obs[:160, 0] = True
+        obs[160:, 0] = False
+        obs[:160, 1] = False
+        obs[160:, 1] = True  # exact zero joint observation between 0 and 1
+        chroms = np.array([1, 2, 3, 4, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13], dtype=np.int64)
+
+        std_r = evo._std_resid_matrix(raw, obs)
+        zeta_m, w_m, z_m = evo._epoch_pair_corr_mats(std_r, obs, chroms)
+        for i in range(u):
+            for j in range(u):
+                if i == j or chroms[i] == chroms[j]:
+                    self.assertEqual(zeta_m[i, j], 0.0)
+                    self.assertEqual(w_m[i, j], 0.0)
+                    self.assertEqual(z_m[i, j], 0.0)
+                    continue
+                cs = evo._corr_stats(std_r[:, i], std_r[:, j], obs[:, i] & obs[:, j])
+                if cs is None:
+                    self.assertEqual(w_m[i, j], 0.0)
+                    self.assertEqual(z_m[i, j], 0.0)
+                else:
+                    self.assertAlmostEqual(zeta_m[i, j], cs.zeta, places=12)
+                    self.assertAlmostEqual(w_m[i, j], cs.w, places=12)
+                    self.assertAlmostEqual(z_m[i, j], cs.z, places=12)
+        # Zero-overlap pair (0, 1) must have weight 0 (unobserved, not treated as powered r=0)
+        self.assertEqual(w_m[0, 1], 0.0)
+
+    def test_negative_controls_never_invent_fusion_or_branching(self):
+        # Verify all 4 negative controls cannot trigger false Fusion (H3) or Branching (H2):
+        # 1) Static two branches across all 5 epochs with growing late N (300 -> 1024)
+        # 2a) Constant 4-locus association with small early N (32) vs large late N (1024)
+        # 2b) Constant 4-locus association with powered early N (96, W>80) vs large late N (1500)
+        # 3) Continuous 4-locus pattern with zero early joint observation across halves ({0,1} vs {2,3})
+        # 4) Constant 4-locus association with uneven early (55%) vs late (0%) SNP missingness
+        th_std = evo.TrackerThresholds(theta_adj=4.0, theta_k2=3.0)
+        th_no_k2 = evo.TrackerThresholds(theta_adj=4.0, theta_k2=1e6)
+
+        def _make_const_epochs(
+            *,
+            n_early: int,
+            n_late: int,
+            miss_early: float,
+            miss_late: float,
+            disjoint_early_halves: bool = False,
+            static_two_branches: bool = False,
+            seed: int = 500,
+        ) -> list[evo.EpochData]:
+            rng = np.random.default_rng(seed)
+            n_c = 10
+            eps = []
+            for t in range(5):
+                n_d = n_early if t < 2 else n_late
+                n_r = n_early if t < 2 else n_late
+                miss = miss_early if t < 2 else miss_late
+
+                def _g(n: int):
+                    cov = rng.normal(0.0, 1.0, size=(n, 2))
+                    z = (rng.random((n, n_c)) < 0.025).astype(np.int8)
+                    if static_two_branches:
+                        u = rng.random(n)
+                        c1 = u < 0.10
+                        c2 = (u >= 0.10) & (u < 0.20)
+                        for c in (0, 1, 4, 5):
+                            z[c1, c] = (rng.random(int(c1.sum())) < 0.78).astype(np.int8)
+                        for c in (0, 1, 6, 7):
+                            z[c2, c] = (rng.random(int(c2.sum())) < 0.78).astype(np.int8)
+                    else:
+                        car = rng.random(n) < 0.12
+                        for c in (0, 1, 2, 3):
+                            z[car, c] = (rng.random(int(car.sum())) < 0.76).astype(np.int8)
+                    locs = []
+                    half = n // 2
+                    for c in range(n_c):
+                        p = np.where(z[:, c] == 1, 0.80, 0.025)
+                        if miss > 0.0:
+                            p[rng.random(n) < miss] = np.nan
+                        if disjoint_early_halves and t < 2:
+                            if c in (0, 1):
+                                p[half:] = np.nan
+                            elif c in (2, 3):
+                                p[:half] = np.nan
+                        locs.append(evo.locus_obs_from_binary_posterior(
+                            p, 0.08, locus_id=f"c{c}", chrom=c + 1, tier="rare_pair",
+                        ))
+                    return tuple(locs), cov
+
+                ld, cd = _g(n_d)
+                lr, cr = _g(n_r)
+                eps.append(evo.EpochData(epoch=t, loci_disc=ld, loci_rep=lr, cov_disc=cd, cov_rep=cr))
+            return eps
+
+        # Control 1: Static two branches across all 5 epochs with 3x sample growth
+        eps_static_br = _make_const_epochs(
+            n_early=320, n_late=1024, miss_early=0.25, miss_late=0.25,
+            static_two_branches=True, seed=501,
+        )
+        for th_cur in (th_std, th_no_k2):
+            c1 = evo.classify_evolution(eps_static_br, th_cur, seed_token="neg1")
+            self.assertNotEqual(c1.label, "H2", f"Static two branches falsely called H2: {c1}")
+            self.assertNotEqual(c1.label, "H3", f"Static two branches falsely called H3: {c1}")
+
+        # Control 2a: Constant association with N_early=32 vs N_late=1024
+        eps_small_early = _make_const_epochs(
+            n_early=32, n_late=1024, miss_early=0.0, miss_late=0.0, seed=502,
+        )
+        for th_cur in (th_std, th_no_k2):
+            c2a = evo.classify_evolution(eps_small_early, th_cur, seed_token="neg2a")
+            self.assertNotEqual(c2a.label, "H3", f"Low-N early constant falsely called H3: {c2a}")
+            self.assertNotEqual(c2a.label, "H2", f"Low-N early constant falsely called H2: {c2a}")
+
+        # Control 2b: Constant association with powered N_early=96 (W>80) vs N_late=1500
+        eps_asym_n = _make_const_epochs(
+            n_early=96, n_late=1500, miss_early=0.0, miss_late=0.0, seed=503,
+        )
+        for th_cur in (th_std, th_no_k2):
+            c2b = evo.classify_evolution(eps_asym_n, th_cur, seed_token="neg2b")
+            self.assertNotEqual(c2b.label, "H3", f"Asymmetric-N constant falsely called H3: {c2b}")
+            self.assertNotEqual(c2b.label, "H2", f"Asymmetric-N constant falsely called H2: {c2b}")
+
+        # Control 3: Continuous pattern whose halves {0,1} and {2,3} are never jointly observed in H0-H1
+        eps_disjoint_obs = _make_const_epochs(
+            n_early=800, n_late=800, miss_early=0.0, miss_late=0.0,
+            disjoint_early_halves=True, seed=504,
+        )
+        for th_cur in (th_std, th_no_k2):
+            c3 = evo.classify_evolution(eps_disjoint_obs, th_cur, seed_token="neg3")
+            self.assertNotEqual(c3.label, "H3", f"Unobserved early overlap falsely called H3: {c3}")
+            self.assertNotEqual(c3.label, "H2", f"Unobserved early overlap falsely called H2: {c3}")
+
+        # Control 4: Constant association under uneven early (55%) vs late (0%) missingness
+        eps_uneven_miss = _make_const_epochs(
+            n_early=600, n_late=600, miss_early=0.55, miss_late=0.0, seed=505,
+        )
+        for th_cur in (th_std, th_no_k2):
+            c4 = evo.classify_evolution(eps_uneven_miss, th_cur, seed_token="neg4")
+            self.assertNotEqual(c4.label, "H3", f"Uneven-missingness constant falsely called H3: {c4}")
+            self.assertNotEqual(c4.label, "H2", f"Uneven-missingness constant falsely called H2: {c4}")
+
+        # Also verify prepare_cross_epoch_cache reproduces uncached classification identically
+        sums_c = [evo.summarize_epoch(ep, th_std) for ep in eps_uneven_miss]
+        cache_c = evo.prepare_cross_epoch_cache(sums_c)
+        a = evo.classify_evolution(eps_uneven_miss, th_std, precomputed_summaries=sums_c, seed_token="eq")
+        b = evo.classify_evolution(
+            eps_uneven_miss, th_std, precomputed_summaries=sums_c, cross_epoch_cache=cache_c, seed_token="eq"
+        )
+        self.assertEqual(a.label, b.label)
+        self.assertEqual(a.subtype, b.subtype)
+        self.assertEqual(a.scores, b.scores)
+        self.assertEqual(a.diagnostics, b.diagnostics)
+
 
 if __name__ == "__main__":
     unittest.main()

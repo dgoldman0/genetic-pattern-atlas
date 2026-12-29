@@ -56,6 +56,7 @@ from pattern_atlas.models.evolution import (
     classify_evolution,
     locus_obs_from_binary_posterior,
     locus_obs_from_two_copy,
+    prepare_cross_epoch_cache,
     summarize_epoch,
 )
 from pattern_atlas.models.recognition import (
@@ -1149,10 +1150,12 @@ def _run_task(task: dict[str, Any]) -> dict[str, Any]:
         res_by_lad: dict[str, Any] = {}
         for lad in ladders:
             eps = ep_map[lad]
-            # Fit EM summaries once so AnchoredCore reuses the exact same fitted modules with zero extra EM
+            # Fit EM summaries and cross-epoch cache once so AnchoredCore reuses them with zero extra work
             sums_main = [summarize_epoch(ep, th, use_covariates=True, hard_binary=False) for ep in eps]
+            ce_cache = prepare_cross_epoch_cache(sums_main)
             call = classify_evolution(
-                eps, th, seed_token=f"{task['seed_token']}|{lad}", precomputed_summaries=sums_main
+                eps, th, seed_token=f"{task['seed_token']}|{lad}",
+                precomputed_summaries=sums_main, cross_epoch_cache=ce_cache,
             )
             entry: dict[str, Any] = {
                 "label": call.label,
@@ -1172,7 +1175,7 @@ def _run_task(task: dict[str, Any]) -> dict[str, Any]:
                 c_bin = classify_evolution(eps, th, hard_binary=True, seed_token=f"{task['seed_token']}|bin")
                 c_anc = classify_evolution(
                     eps, th, anchored_core_only=True, seed_token=f"{task['seed_token']}|anc",
-                    precomputed_summaries=sums_main,
+                    precomputed_summaries=sums_main, cross_epoch_cache=ce_cache,
                 )
                 c_raw = classify_evolution(eps, th, use_covariates=False, seed_token=f"{task['seed_token']}|raw")
                 c_sgl = classify_evolution(eps, th, single_locus_only=True, seed_token=f"{task['seed_token']}|sgl")
@@ -1450,6 +1453,7 @@ def _build_tasks_for_grid(
     thresholds: TrackerThresholds,
     run_baselines: bool = False,
     sparse_tail: bool = False,
+    seed_prefix: str = "evo-bench-v1",
 ) -> list[dict[str, Any]]:
     tasks: list[dict[str, Any]] = []
     th_dict = asdict(thresholds)
@@ -1472,7 +1476,7 @@ def _build_tasks_for_grid(
                 "thresholds": th_dict,
                 "run_baselines": run_baselines,
                 "sparse_tail": sparse_tail,
-                "seed_token": f"evo-bench-v1|{grid}|{cell}|h{split_half}|{reg}|{sub}|{rep}",
+                "seed_token": f"{seed_prefix}|{grid}|{cell}|h{split_half}|{reg}|{sub}|{rep}",
             })
     return tasks
 
@@ -1586,14 +1590,18 @@ def _run_cal_multi_task(task: dict[str, Any]) -> dict[str, Any]:
         seed_token=task["seed_token"],
     )
     eps = ep_map["L3"]
-    # Fit EM once per Calibration replicate (permissive theta_adj=12 ensures raw_k1 is computed whenever adj<12)
+    # Fit EM and cross-epoch nominations once per Calibration replicate
     base_th = TrackerThresholds(theta_adj=12.0, theta_k2=3.0)
     sums_once = [summarize_epoch(ep, base_th, use_covariates=True, hard_binary=False) for ep in eps]
-    # Evaluate all candidate threshold configs on the exact same precomputed EpochSummary objects
+    ce_cache = prepare_cross_epoch_cache(sums_once)
+    # Evaluate all candidate threshold configs on the exact same precomputed EpochSummary + cache
     calls_by_cand: dict[str, dict[str, str]] = {}
     for ci, th_dict in enumerate(task["candidate_thresholds"]):
         th = TrackerThresholds(**th_dict)
-        c = classify_evolution(eps, th, seed_token=f"{task['seed_token']}|c{ci}", precomputed_summaries=sums_once)
+        c = classify_evolution(
+            eps, th, seed_token=f"{task['seed_token']}|c{ci}",
+            precomputed_summaries=sums_once, cross_epoch_cache=ce_cache,
+        )
         calls_by_cand[str(ci)] = {"label": c.label, "subtype": c.subtype}
     return {
         "regime": task["regime"],
@@ -1609,11 +1617,63 @@ def _calibrate_thresholds_on_cal_half(
 ) -> tuple[TrackerThresholds, dict[str, Any]]:
     """Select decision thresholds strictly on the disjoint Calibration half (split_half=0) on L3."""
     candidates = [
-        TrackerThresholds(theta_adj=4.0, theta_raw=5.0, theta_k2=3.0, theta_decouple=2.8, theta_flank_cont=2.0, theta_flank_orth=-2.0),
-        TrackerThresholds(theta_adj=5.5, theta_raw=6.0, theta_k2=4.0, theta_decouple=3.5, theta_flank_cont=2.0, theta_flank_orth=-2.0),
-        TrackerThresholds(theta_adj=7.0, theta_raw=7.5, theta_k2=5.0, theta_decouple=4.0, theta_flank_cont=2.0, theta_flank_orth=-2.0),
-        TrackerThresholds(theta_adj=9.0, theta_raw=9.0, theta_k2=6.5, theta_decouple=4.5, theta_flank_cont=2.5, theta_flank_orth=-2.5),
-        TrackerThresholds(theta_adj=12.0, theta_raw=12.0, theta_k2=8.0, theta_decouple=5.0, theta_flank_cont=2.5, theta_flank_orth=-2.5),
+        # theta_adj=4.0 with 3 Fisher-z effect-size change strictness levels
+        TrackerThresholds(
+            theta_adj=4.0, theta_raw=5.0, theta_k2=3.0, theta_decouple=2.8,
+            theta_flank_cont=2.0, theta_flank_orth=-2.0,
+            theta_pair_within=1.8, theta_pair_late_min=2.6, theta_pair_jump=2.2,
+            theta_br_anc=1.8, theta_br_attach=2.0, theta_br_excl=1.8, theta_br_jump=1.6,
+        ),
+        TrackerThresholds(
+            theta_adj=4.0, theta_raw=5.0, theta_k2=3.0, theta_decouple=2.8,
+            theta_flank_cont=2.0, theta_flank_orth=-2.0,
+            theta_pair_within=2.0, theta_pair_late_min=3.0, theta_pair_jump=2.5,
+            theta_br_anc=2.0, theta_br_attach=2.2, theta_br_excl=2.0, theta_br_jump=1.9,
+        ),
+        TrackerThresholds(
+            theta_adj=4.0, theta_raw=5.0, theta_k2=3.0, theta_decouple=2.8,
+            theta_flank_cont=2.0, theta_flank_orth=-2.0,
+            theta_pair_within=2.3, theta_pair_late_min=3.3, theta_pair_jump=2.8,
+            theta_br_anc=2.2, theta_br_attach=2.4, theta_br_excl=2.3, theta_br_jump=2.2,
+        ),
+        # theta_adj=5.5 with 3 Fisher-z effect-size change strictness levels
+        TrackerThresholds(
+            theta_adj=5.5, theta_raw=6.0, theta_k2=4.0, theta_decouple=3.5,
+            theta_flank_cont=2.0, theta_flank_orth=-2.0,
+            theta_pair_within=1.8, theta_pair_late_min=2.6, theta_pair_jump=2.2,
+            theta_br_anc=1.8, theta_br_attach=2.0, theta_br_excl=1.8, theta_br_jump=1.6,
+        ),
+        TrackerThresholds(
+            theta_adj=5.5, theta_raw=6.0, theta_k2=4.0, theta_decouple=3.5,
+            theta_flank_cont=2.0, theta_flank_orth=-2.0,
+            theta_pair_within=2.1, theta_pair_late_min=3.1, theta_pair_jump=2.6,
+            theta_br_anc=2.0, theta_br_attach=2.3, theta_br_excl=2.1, theta_br_jump=2.0,
+        ),
+        TrackerThresholds(
+            theta_adj=5.5, theta_raw=6.0, theta_k2=4.0, theta_decouple=3.5,
+            theta_flank_cont=2.0, theta_flank_orth=-2.0,
+            theta_pair_within=2.4, theta_pair_late_min=3.4, theta_pair_jump=2.9,
+            theta_br_anc=2.2, theta_br_attach=2.5, theta_br_excl=2.4, theta_br_jump=2.3,
+        ),
+        # Higher theta_adj=7.0 and 9.0 guards
+        TrackerThresholds(
+            theta_adj=7.0, theta_raw=7.5, theta_k2=5.0, theta_decouple=4.0,
+            theta_flank_cont=2.0, theta_flank_orth=-2.0,
+            theta_pair_within=2.1, theta_pair_late_min=3.1, theta_pair_jump=2.6,
+            theta_br_anc=2.0, theta_br_attach=2.3, theta_br_excl=2.1, theta_br_jump=2.0,
+        ),
+        TrackerThresholds(
+            theta_adj=7.0, theta_raw=7.5, theta_k2=5.0, theta_decouple=4.0,
+            theta_flank_cont=2.0, theta_flank_orth=-2.0,
+            theta_pair_within=2.5, theta_pair_late_min=3.5, theta_pair_jump=3.0,
+            theta_br_anc=2.3, theta_br_attach=2.6, theta_br_excl=2.5, theta_br_jump=2.4,
+        ),
+        TrackerThresholds(
+            theta_adj=9.0, theta_raw=9.0, theta_k2=6.5, theta_decouple=4.5,
+            theta_flank_cont=2.5, theta_flank_orth=-2.5,
+            theta_pair_within=2.6, theta_pair_late_min=3.6, theta_pair_jump=3.2,
+            theta_br_anc=2.4, theta_br_attach=2.6, theta_br_excl=2.6, theta_br_jump=2.5,
+        ),
     ]
     cand_dicts = [asdict(th) for th in candidates]
     tasks: list[dict[str, Any]] = []
@@ -1655,6 +1715,10 @@ def _calibrate_thresholds_on_cal_half(
             "cand_idx": ci,
             "theta_adj": th.theta_adj,
             "theta_k2": th.theta_k2,
+            "theta_pair_within": th.theta_pair_within,
+            "theta_pair_jump": th.theta_pair_jump,
+            "theta_br_excl": th.theta_br_excl,
+            "theta_br_jump": th.theta_br_jump,
             "n1_fpr": summ["n1_fpr"],
             "n2a_abstain_rate": summ["n2a_abstain_rate"],
             "n2a_false_h4_rate": summ["n2a_false_h4_rate"],
@@ -1917,6 +1981,123 @@ def run_benchmark(args: argparse.Namespace) -> dict[str, Any]:
         _STATE = None
         return out
 
+    if args.patch_eval:
+        # Focused paired Phase 1 M1 + fresh unseen evo-bench-v2 evaluation of cross-epoch H2a/H3 patch
+        n_cal = args.n_cal
+        n_eval = args.n_eval_m1
+        n_m2 = args.n_eval_m2
+        print(f"[{time.time()-t_start:.1f}s] Calibrating patched tracker on Calibration half (n={n_cal}/regime)...", flush=True)
+        frozen_th, cal_report = _calibrate_thresholds_on_cal_half(args.workers, n_cal)
+        print(f"[{time.time()-t_start:.1f}s] Frozen calibrated thresholds: {asdict(frozen_th)}", flush=True)
+
+        print(f"[{time.time()-t_start:.1f}s] Evaluating paired Phase 1 Grid M1 (L1/L2/L3 + baselines + N1b)...", flush=True)
+        m1_v1_tasks = _build_tasks_for_grid(
+            "M1", "Mixed_L4_C12", split_half=1, n_per_regime=n_eval,
+            freq_tier="Mixed", breadth_l=4, n_cand=12, ladders=("L1", "L2", "L3"),
+            thresholds=frozen_th, run_baselines=True, seed_prefix="evo-bench-v1",
+        )
+        m1_v1_rows = _parallel(_run_task, m1_v1_tasks, args.workers)
+        n1b_v1_tasks = [
+            {
+                "kind": "N1b", "grid": "M1", "cell": "N1b_empirical", "split_half": 1, "rep": rep,
+                "n_cand": 12, "ladders": ["L3"], "thresholds": asdict(frozen_th),
+                "seed_token": f"evo-bench-v1|M1|N1b|h1|{rep}",
+            }
+            for rep in range(n_eval)
+        ]
+        n1b_v1_rows = _parallel(_run_task, n1b_v1_tasks, args.workers)
+
+        print(f"[{time.time()-t_start:.1f}s] Evaluating fresh unseen evo-bench-v2 split (M1_L3, Mixed_L6, Rare_L4, N1b)...", flush=True)
+        v2_m1_tasks = _build_tasks_for_grid(
+            "M1", "Mixed_L4_C12", split_half=1, n_per_regime=n_eval,
+            freq_tier="Mixed", breadth_l=4, n_cand=12, ladders=("L3",),
+            thresholds=frozen_th, run_baselines=True, seed_prefix="evo-bench-v2",
+        )
+        v2_l6_tasks = _build_tasks_for_grid(
+            "M2", "Mixed_L6_C16", split_half=1, n_per_regime=n_m2,
+            freq_tier="Mixed", breadth_l=6, n_cand=16, ladders=("L3",),
+            thresholds=frozen_th, seed_prefix="evo-bench-v2",
+        )
+        v2_r4_tasks = _build_tasks_for_grid(
+            "M2", "Rare_L4_C12", split_half=1, n_per_regime=n_m2,
+            freq_tier="Rare", breadth_l=4, n_cand=12, ladders=("L3",),
+            thresholds=frozen_th, seed_prefix="evo-bench-v2",
+        )
+        v2_n1b_tasks = [
+            {
+                "kind": "N1b", "grid": "M1", "cell": "N1b_v2", "split_half": 1, "rep": rep,
+                "n_cand": 12, "ladders": ["L3"], "thresholds": asdict(frozen_th),
+                "seed_token": f"evo-bench-v2|M1|N1b|h1|{rep}",
+            }
+            for rep in range(n_eval)
+        ]
+        v2_all_rows = _parallel(_run_task, v2_m1_tasks + v2_l6_tasks + v2_r4_tasks + v2_n1b_tasks, args.workers)
+        v2_m1_rows = [r for r in v2_all_rows if r["cell"] == "Mixed_L4_C12"]
+        v2_l6_rows = [r for r in v2_all_rows if r["cell"] == "Mixed_L6_C16"]
+        v2_r4_rows = [r for r in v2_all_rows if r["cell"] == "Rare_L4_C12"]
+        v2_n1b_rows = [r for r in v2_all_rows if r["cell"] == "N1b_v2"]
+
+        def _pack_m1(rows: list[dict[str, Any]], n1b_r: list[dict[str, Any]], lads: tuple[str, ...]) -> dict[str, Any]:
+            return {
+                "by_ladder": {lad: _summarize_records(rows, lad) for lad in lads},
+                "baselines_L3": {
+                    bkey: _summarize_records(rows, "L3", baseline_key=bkey)
+                    for bkey in ("HardBinary", "AnchoredCore", "Unadjusted_Raw", "SingleLocus_Marginal")
+                },
+                "paired_bootstrap_vs_baselines_L3": {
+                    bkey: _paired_bootstrap_f1_diff(rows, "L3", bkey, n_boot=10000, seed_token=f"eval-boot-v2|{bkey}")
+                    for bkey in ("HardBinary", "AnchoredCore", "Unadjusted_Raw", "SingleLocus_Marginal")
+                },
+                "empirical_null_N1b_L3": {
+                    "n_replicates": len(n1b_r),
+                    "false_history": sum(r["results"]["L3"]["label"] in ("H1", "H2", "H3", "H4", "H5") for r in n1b_r),
+                    "label_counts": dict(sorted(Counter(r["results"]["L3"]["label"] for r in n1b_r).items())),
+                    "unadjusted_raw_false_history": sum(
+                        r["results"]["L3"]["baselines"]["Unadjusted_Raw"]["label"] in ("H1", "H2", "H3", "H4", "H5")
+                        for r in n1b_r
+                    ),
+                },
+            }
+
+        m1_v1_sum = _pack_m1(m1_v1_rows, n1b_v1_rows, ("L1", "L2", "L3"))
+        m1_v2_sum = _pack_m1(v2_m1_rows, v2_n1b_rows, ("L3",))
+        l3_v2 = m1_v2_sum["by_ladder"]["L3"]
+        n1b_v2 = m1_v2_sum["empirical_null_N1b_L3"]
+        gates_v2 = {
+            "gate1_n1a_fpr_le_005": (l3_v2["n1_fpr"] is not None and l3_v2["n1_fpr"] <= 0.05),
+            "gate1_n1b_fpr_le_005": (n1b_v2["false_history"] / max(n1b_v2["n_replicates"], 1) <= 0.05),
+            "gate2_n2a_abstain_ge_080": (l3_v2["n2a_abstain_rate"] is not None and l3_v2["n2a_abstain_rate"] >= 0.80),
+            "gate2_n2a_false_h4_le_005": (l3_v2["n2a_false_h4_rate"] is not None and l3_v2["n2a_false_h4_rate"] <= 0.05),
+            "gate3_precision_ge_090": (l3_v2["precision_among_called"] is not None and l3_v2["precision_among_called"] >= 0.90),
+            "gate4_h1b_positive_recall": (l3_v2["h1b_recall"] is not None and l3_v2["h1b_recall"] > 0.0),
+        }
+        payload = {
+            "mode": "patch_eval_v2",
+            "environment": {
+                "python": sys.version.split()[0],
+                "numpy": np.__version__,
+                "pattern_atlas": __version__,
+                "toolkit": toolkit_versions(),
+            },
+            "pins": {
+                "store_manifest": STORE_MANIFEST_PIN,
+                "collection": COLLECTION,
+                "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
+                "markers_snp": GRID,
+                "panel_tsv": PINS["catalog"]["panel.tsv"],
+                "panel_npz": PINS["catalog"]["panel.npz"],
+            },
+            "calibration": cal_report,
+            "paired_v1_grid_m1": m1_v1_sum,
+            "unseen_v2_grid_m1_L3": m1_v2_sum,
+            "unseen_v2_Mixed_L6_L3": _summarize_records(v2_l6_rows, "L3"),
+            "unseen_v2_Rare_L4_L3": _summarize_records(v2_r4_rows, "L3"),
+            "gates_unseen_v2_M1_L3": gates_v2,
+        }
+        _STATE = None
+        print(f"[{time.time()-t_start:.1f}s] Patch evaluation complete.", flush=True)
+        return payload
+
     # --- Full pre-registered benchmark ---
     n_cal = args.n_cal
     n_eval_m1 = args.n_eval_m1
@@ -2098,6 +2279,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--out", type=Path, default=None, help="Output canonical JSON path")
     ap.add_argument("--workers", type=int, default=4, help="Worker processes (1..16)")
     ap.add_argument("--pilot", action="store_true", help="Run <30s timing/RAM pilot (4 reps/regime on L3)")
+    ap.add_argument("--patch-eval", action="store_true", help="Run paired v1 M1 + fresh unseen v2 evaluation of H2a/H3 patch")
     ap.add_argument("--n-cal", type=int, default=32, help="Calibration replicates per regime")
     ap.add_argument("--n-eval-m1", type=int, default=64, help="Evaluation replicates per regime for Grids M1 and M3")
     ap.add_argument("--n-eval-m2", type=int, default=32, help="Evaluation replicates per regime for Grids M2 and M4")
