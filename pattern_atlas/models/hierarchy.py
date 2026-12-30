@@ -32,6 +32,7 @@ from typing import Any
 
 import numpy as np
 
+from ..components import pattern_node_id
 from .correlations import (
     CorrStats,
     block_signal,
@@ -136,13 +137,6 @@ class PatternHierarchyDAG:
     trace: tuple[SplitTraceEntry, ...]
     upward_trace: tuple[UpwardTraceEntry, ...] = ()
     rounds: tuple[RoundSummary, ...] = ()
-
-
-def pattern_node_id(chroms: tuple[int, ...], pattern_ids: tuple[str, ...]) -> str:
-    """Deterministic content-addressed identifier for a distinct-chromosome pattern set."""
-    canon = sorted(zip(chroms, pattern_ids, strict=True))
-    payload = "|".join(f"{c}:{pid}" for c, pid in canon).encode("utf-8")
-    return f"hpat_{sha256(payload).hexdigest()[:12]}"
 
 
 def split_catalog_families_two_way(

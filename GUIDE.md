@@ -9,6 +9,8 @@ Genetic Pattern Atlas is **pattern-centric**; upstream [genetic-networks](https:
 - **Use Genetic Pattern Atlas when asking about loci and haplotypes:** which competing chromosome copies occupy a 6–12 cM locus, what alleles co-travel along each copy (for predicting withheld or missing markers), and which 0.5 cM population haplotypes nest inside (`contains_scale`) or branch off the flanks (`flank_short_ld_*`, `cross_scale_branch`) of a specific copy—especially when rescuing sparse observations.
 - **Use `genetic-networks` and `genetic-network-discovery` when asking about people and pedigrees:** who shares measured IBD segments with whom, ranking closest pairwise donors inside dense hubs, reconciling specimen identities or holds, and reconstructing multi-generation family trees.
 
+For questions about a pattern through time, use [the `history` command](HISTORY.md#build-and-query). A catalog vertex can belong to several overlapping patterns. The command retrieves their dated assessments, source records and proposed relationships in each study.
+
 ## 2. Verify a store before reading it
 
 Every `AtlasStore` directory carries a `manifest.json` pinning exact byte sizes, row counts, and SHA-256 digests for the five record files and any binary archives. Verification runs strictly on the Python 3.10+ standard library.

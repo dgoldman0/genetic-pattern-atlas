@@ -15,8 +15,8 @@ from ..adapters.discovery import (
 from ..builders.inputs import CHROMS, COLLECTION, GRID, PINS, VERSIONS
 from ..builders.partition import check_partition, partition_catalog_release
 from .cohorts import Cohort, assemble_cohort
+from .pins import STORE_MANIFEST_PIN
 
-STORE_MANIFEST_PIN = "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
 TOOLKIT_PIN = VERSIONS
 REVIEW_POLICY = "catalog_with_udg_damage"
 

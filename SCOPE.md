@@ -15,10 +15,12 @@ Genetic Networks also maintains the [shared historical genotype bundle](https://
 ## What lives inside Genetic Pattern Atlas
 
 1. **Canonical pattern-graph representation (`pattern_atlas.format`, `pattern_atlas.store`).** The five `schema: 1` record types, global biological-person and nuclear-family split isolation, cross-scale edge accounting, and deterministic serialization.
-2. **Zero-dependency verification and querying (`pattern_atlas.cli`).** Standard-library commands (`verify`, `find`, `inspect`, `observations`, `person`) that validate digests and graph invariants and answer locus, competing-copy, flanking-extension, and provenance queries on built stores.
+2. **Zero-dependency verification and querying (`pattern_atlas.cli`).** Standard-library commands (`verify`, `find`, `inspect`, `observations`, `person`, `history`) that validate digests and graph invariants and answer locus, competing-copy, flanking-extension, and provenance queries on built stores.
 3. **Multi-scale pattern builders (`pattern_atlas.builders`, `pattern_atlas.models.short_ld`).** Cohort eligibility, atomic family partitioning, core boundary selection, 0.5 cM short-LD template fitting, direct searches for low-frequency allele pairs and conditional local combinations, per-copy interior and flanking cross-scale edge construction, and held-out prediction calibration.
 4. **Narrow upstream adapter (`pattern_atlas/adapters/discovery.py`).** Pins the atlas map, review classes, and reference marker eligibility rule while delegating registry screening, packed genotype I/O, $C$-copy quadrature EM, and LOCO ancestry baselines to the three Discovery packages.
 5. **Audits and historical validation record (`audits/`, `studies/`).** Exploratory audits of production builds alongside the 16 frozen pre-production studies that set error budgets, controls, and design constraints.
+
+The [history graph](HISTORY.md) binds timelines, constituent sets and alternative evolutionary networks to one catalog manifest. It lives alongside the store and leaves all five record types unchanged. A shared constituent gives a membership link. An ancestry proposal needs its own dated endpoints and evidence.
 
 ## Current utility and operating boundaries
 

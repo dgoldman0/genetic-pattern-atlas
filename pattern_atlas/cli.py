@@ -125,6 +125,33 @@ def _cmd_observations(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_history(args: argparse.Namespace) -> int:
+    from .history import Catalog, HistoryGraph
+
+    graph = HistoryGraph.load(args.graph, Catalog.open(args.store), sources=args.sources)
+    if args.node:
+        if not args.context or not args.scenario:
+            raise ValueError("Tracing a node requires --context and --scenario")
+        scenario = graph.scenarios[args.context, args.scenario]
+        if not any(args.node in e.before + e.after for e in scenario.events):
+            raise ValueError("Node does not occur in this scenario")
+        result = {
+            "node": args.node, "context": args.context, "scenario": args.scenario,
+            "ancestors": scenario.relatives(args.node, ancestors=True),
+            "descendants": scenario.relatives(args.node),
+            "shape": scenario.shape(),
+        }
+    elif args.scenario:
+        raise ValueError("--scenario requires --node")
+    elif args.pattern or args.context or args.vertex or args.member:
+        result = graph.inspect(pattern=args.pattern, vertex=args.vertex,
+                               member=args.member, context=args.context)
+    else:
+        result = graph.census()
+    print(json.dumps(result, sort_keys=True, indent=2))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pattern-atlas", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -177,6 +204,19 @@ def build_parser() -> argparse.ArgumentParser:
     p_obs.add_argument("--all", action="store_true", help="Include nonmatches and abstentions")
     p_obs.add_argument("--limit", type=int, default=25, help="Maximum rows (0 for all)")
     p_obs.set_defaults(func=_cmd_observations)
+
+    history = sub.add_parser("history", help="Verify a companion graph and query pattern histories")
+    history.add_argument("store", type=Path)
+    history.add_argument("graph", type=Path, help="Companion directory")
+    history.add_argument("--sources", type=Path, help="Also verify the original report files")
+    history.add_argument("--context", help="Limit results to one analysis")
+    target = history.add_mutually_exclusive_group()
+    target.add_argument("--pattern", help="Show the timeline and links of a composite pattern")
+    target.add_argument("--vertex", help="Find timelines referring to a catalog vertex")
+    target.add_argument("--member", help="Find timelines using an exact constituent state")
+    target.add_argument("--node", help="Trace proposed ancestry of a dated node in one scenario")
+    history.add_argument("--scenario", help="Name of one alternative network for --node")
+    history.set_defaults(func=_cmd_history)
     return parser
 
 

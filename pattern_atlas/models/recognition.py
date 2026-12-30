@@ -11,14 +11,13 @@ Separates pattern recognition in sparse genomes from pattern discovery:
 """
 from __future__ import annotations
 
-from collections import defaultdict
 from dataclasses import dataclass
 import math
 from typing import Any
 
 import numpy as np
 
-from ..format import content_id
+from ..components import rare_components
 from .short_ld import ERROR_RATE
 
 _EPS = 1e-6
@@ -108,76 +107,18 @@ def polarize_minor_diploid(dosages: np.ndarray, minor_draws: np.ndarray) -> np.n
 
 def extract_rare_clusters(store: Any) -> list[RareCluster]:
     """Assemble connected components of `rare_pair` vertices from an AtlasStore."""
-    rare_verts = {vid: v for vid, v in store.vertices.items() if v.builder == "rare_pair"}
-    if not rare_verts:
-        return []
-
-    col_meta: dict[int, tuple[int, int, float, int, float]] = {}
-    col_to_vids: dict[int, list[str]] = defaultdict(list)
-    for vid, v in sorted(rare_verts.items()):
-        markers = v.metadata.get("markers")
-        if not markers or len(markers) != 2:
-            raise ValueError(f"Expected 2 marker records on rare_pair vertex {vid}")
-        for m in markers:
-            col = int(m["col"])
-            draw = int(m["draw"])
-            p_ref = float(m["p_ref"])
-            p_minor = p_ref if draw == 1 else (1.0 - p_ref)
-            rec = (int(v.chrom), int(m["bp"]), float(m["cm"]), draw, float(p_minor))
-            prev = col_meta.get(col)
-            if prev is not None:
-                if prev[0] != rec[0] or prev[1] != rec[1] or prev[3] != rec[3]:
-                    raise ValueError(f"Conflicting marker metadata on column {col}: {prev} vs {rec}")
-            else:
-                col_meta[col] = rec
-            col_to_vids[col].append(vid)
-
-    adj: dict[str, set[str]] = defaultdict(set)
-    for vids in col_to_vids.values():
-        if len(vids) > 1:
-            for a in vids:
-                adj[a].update(vids)
-                adj[a].discard(a)
-
-    seen: set[str] = set()
-    clusters: list[RareCluster] = []
-    for vid in sorted(rare_verts):
-        if vid in seen:
-            continue
-        stack = [vid]
-        comp: list[str] = []
-        while stack:
-            cur = stack.pop()
-            if cur in seen:
-                continue
-            seen.add(cur)
-            comp.append(cur)
-            stack.extend(sorted(adj[cur] - seen))
-        comp.sort()
-        cols_set = {int(m["col"]) for x in comp for m in rare_verts[x].metadata["markers"]}
-        ordered = sorted(cols_set, key=lambda c: (col_meta[c][1], c))
-        chrom = col_meta[ordered[0]][0]
-        if any(col_meta[c][0] != chrom for c in ordered):
-            raise ValueError(f"Cross-chromosome rare cluster containing {comp[0]}")
-        local_idx = {c: i for i, c in enumerate(ordered)}
-        pairs = []
-        for x in comp:
-            m0, m1 = rare_verts[x].metadata["markers"]
-            i0, i1 = local_idx[int(m0["col"])], local_idx[int(m1["col"])]
-            pairs.append((min(i0, i1), max(i0, i1)))
-        clusters.append(RareCluster(
-            cluster_id=content_id("rcl", [chrom, ordered]),
-            chrom=chrom,
-            cols=np.array(ordered, dtype=np.int64),
-            bps=np.array([col_meta[c][1] for c in ordered], dtype=np.int64),
-            cms=np.array([col_meta[c][2] for c in ordered], dtype=np.float64),
-            minor_draws=np.array([col_meta[c][3] for c in ordered], dtype=np.int8),
-            p_ref_minor=np.array([col_meta[c][4] for c in ordered], dtype=np.float64),
-            vertex_ids=tuple(comp),
-            pair_local_indices=tuple(pairs),
-        ))
-    clusters.sort(key=lambda c: (c.chrom, int(c.bps[0]), int(c.cols[0])))
-    return clusters
+    return [
+        RareCluster(
+            cluster_id=c.cluster_id, chrom=c.chrom,
+            cols=np.asarray(c.cols, dtype=np.int64),
+            bps=np.asarray(c.bps, dtype=np.int64),
+            cms=np.asarray(c.cms, dtype=np.float64),
+            minor_draws=np.asarray(c.minor_draws, dtype=np.int8),
+            p_ref_minor=np.asarray(c.p_ref_minor, dtype=np.float64),
+            vertex_ids=c.vertex_ids, pair_local_indices=c.pair_local_indices,
+        )
+        for c in rare_components(store)
+    ]
 
 
 def _pseudohaploid_ll(

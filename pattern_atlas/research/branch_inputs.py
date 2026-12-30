@@ -13,9 +13,9 @@ from ..builders.partition import representative_rows
 from ..models.dating import DatingDistribution, parse_dating_distribution
 from ..models.sampling import FoldAssignment, build_site_family_folds
 from .inputs import CatalogInputs, catalog_pins, load_catalog
+from .pins import HIERARCHICAL_JSON_PIN
 
 BIOGRAPHIES_JSON_PIN = "e047ea7d69f3f4c062f26f483cb6ae1d0d4fcb5c3e25474b6078aace79003ff7"
-HIERARCHICAL_JSON_PIN = "c1932ca844d86460759d95fad50d5dc6f0454023b3ccef6d39896755735c4168"
 
 
 @dataclass(frozen=True)

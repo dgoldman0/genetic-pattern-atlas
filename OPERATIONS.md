@@ -4,7 +4,7 @@ This document covers compute execution discipline, deterministic build verificat
 
 ## Numerical environment
 
-The five read-only commands need only the core package. For new builds use [Discovery revision `cf2993e9baef8b4f8733fd94149068c3627b5eda`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda). It supplies Genetic Network Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
+The six read-only commands need only the core package. For new builds use [Discovery revision `cf2993e9baef8b4f8733fd94149068c3627b5eda`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda). It supplies Genetic Network Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
 
 Set `DISCOVERY` to a local copy of the Discovery repository containing that revision. From the atlas root, in a fresh Python environment, export the source to an empty working directory and install the three projects together.
 
@@ -121,6 +121,8 @@ Repeat in a second fresh directory with three catalog workers and two benchmark 
 After verification, archive the complete output under `$ARCHIVE/by-manifest/<sha256>`, using the full digest of `$OUT/store/manifest.json`. If the directory already exists, compare its contents with the output and reuse it only on an exact match. To make a verified snapshot current, point the relative link `$ARCHIVE/atlas-catalog` at that directory. Keep every snapshot used by an existing study available at its recorded path.
 
 #### Replaying catalog studies
+
+Build the [companion history graph](HISTORY.md#build-and-query) from the verified catalog and the three pinned reports. Keep each graph under `$ARCHIVE/history/<graph_sha256>/`. Compare its manifest byte for byte with [the expected manifest](audits/history_manifest.json). The graph contains the dated observations and hypotheses used in subsequent comparisons.
 
 Use the catalog manifest and the verified `PANEL` and `RELEASE` above. The reports for [recognition](audits/RECOGNITION.md#verification-and-reproduction), [biographies](audits/BIOGRAPHIES.md#verification-and-reproduction), [evolution](audits/EVOLUTION.md#verification-and-reproduction), [hierarchy](audits/HIERARCHICAL.md#verification-and-reproduction), and [autosomal branches](audits/AUTOSOMAL_BRANCHES.md#verification-and-reproduction) give the commands and expected files. Run each study in fresh output paths and compare its JSON output byte for byte with the archived report.
 
