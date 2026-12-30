@@ -30,6 +30,8 @@ The completed [autosomal branch longevity audit](AUTOSOMAL_BRANCHES.md) ([design
 
 The [pattern history graph](../HISTORY.md) records shared parts and proposed descent separately. The [concordance study](CONCORDANCE.md) tests how well an earlier grouping of four parts predicts their association in later families. It compares local, linked, distant and cross-chromosome scales and checks the named diagnostics of the branch candidate separately.
 
+The [simulation stress test](CONCORDANCE_STRESS.md) separates three questions. Do the same parts stay paired, can we follow the group as members change, and can we identify its predecessors? With simulated replacement and ancient gaps, providing true ancestry left most moderate pairings unresolved. Strong overlapping groups could remain traceable through complete turnover. Joint ancestry at a fusion remained unreliable even when the initial pairing recurred.
+
 ## 2. Unsupervised outlier-to-source discovery
 
 Supervised regional screening requires naming a candidate donor and background population beforehand. Because every rare cluster and `local_combination` carries an empirical distribution across all 45 ancient panels and eras, the atlas supports reverse lookup without a pre-specified donor: given a burial or cemetery, identify carried multi-marker patterns whose copy-aware posterior is high in that burial yet near zero in its matched local/temporal neighborhood, then retrieve the ancient horizons where those exact patterns recur. Controls must separate genuine carried haplotypes (`>= 2` minor calls or strong cluster posterior across transversions) from single-marker sequencing errors and assay-specific artifacts.

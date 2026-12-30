@@ -157,3 +157,36 @@ class DecisionTests(unittest.TestCase):
         item["events"][0][2] = [groups[0][0],[0,1,2,5]]
         with self.assertRaisesRegex(ValueError, "endpoint"):
             structure(item)
+
+    def test_archived_families_and_histories(self):
+        from hashlib import sha256
+        import json
+        from pathlib import Path
+        from audits.verify_concordance_stress import interval
+
+        folder = Path(__file__).resolve().parents[1] / "audits"
+        summary = json.loads((folder / "concordance_stress.json").read_bytes())
+        design = (folder / "CONCORDANCE_STRESS_DESIGN.md").read_bytes()
+        self.assertEqual(summary["inputs"]["design_sha256"], sha256(design).hexdigest())
+        self.assertEqual(summary["stage"], "evaluation")
+        self.assertEqual(summary["replicates"], 128)
+        self.assertEqual(list(map(sum, summary["inputs"]["horizon_counts"])), [8273, 1853])
+        counts = {"population": (0, 0), "replacement": (0, 0), "reassembly": (4, 3),
+                  "branching": (8, 6), "fusion": (7, 5)}
+        for case, levels in summary["comparison"].items():
+            nodes, edges = counts.get(case, (5, 4))
+            self.assertEqual(set(levels), set(summary["levels"]))
+            for level, methods in levels.items():
+                self.assertEqual(set(methods), set(summary["modes"]))
+                for mode, d in methods.items():
+                    with self.subTest(case=case, level=level, mode=mode):
+                        self.assertEqual(d["nodes_correct"] + d["nodes_missed"], nodes*128)
+                        self.assertEqual(d["events_correct"] + d["events_missed"], edges*128)
+                        self.assertEqual(d["nominated"] + d["early_inadequate"] + d["early_close"], 128)
+                        self.assertEqual(d["repeat"]+d["disagree"]+d["late_close"]+d["late_inadequate"],
+                                         d["nominated"])
+                        self.assertEqual(d["target_interval"], interval(d["target_success"], 128))
+                        self.assertEqual(d["target_success"] - methods["current"]["target_success"],
+                                         d["only_this"] - d["only_current"])
+                        if case == "refuge":
+                            self.assertEqual(d["reassembly_extra"], 0)
