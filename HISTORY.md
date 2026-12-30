@@ -2,6 +2,50 @@
 
 The history graph attaches dated evidence and proposed relationships to a specific Genetic Pattern Atlas catalog. A study can follow overlapping patterns across chromosomes, including several loci on one chromosome. Each analysis retains its own sampling scope and ancestry adjustment.
 
+## Query the cumulative biographies
+
+The [current graph](audits/biography_history_manifest.json) adds the [28 empirical biographies](audits/PATTERN_LIVES.md) to the three original studies. It contains 708 timelines for the same 605 definitions. A pattern query returns the original interpretations alongside the subsequent family counts, geographic observations, adjustment comparisons and overlap checks. A pair query isolates two named members and shows where their association agrees or disagrees with their membership in the earlier fit.
+
+From the repository root, set `ARCHIVE` to the Atlas archive root. To restore either graph, copy its digest directory from `genetic-pattern-atlas/archives/history` in the compute archive. Use the earlier [three-study graph](#build-and-query) when a study pins that digest.
+
+```sh
+set -eu
+ARCHIVE=work/archives
+STORE="$ARCHIVE/by-manifest/91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41/store"
+GRAPH="$ARCHIVE/history/f77344056d877460301d2c17b28b0122cee5df5254a5ff83a65c8658a02c0f6f"
+cmp audits/biography_history_manifest.json "$GRAPH/manifest.json"
+python3 -BS -m pattern_atlas.cli history "$STORE" "$GRAPH" --sources audits \
+  --pattern hpat_e7a7b55f1bc9 --pair 7 12
+```
+
+Omit `--pair 7 12` to see the complete history of this sixteen-member pattern. Add `--context biographies:Global` to see only the later worldwide assessment. The other scope is `biographies:WestEurasia`. The pair shortcut applies to the 28 definitions with exactly one member per chromosome. A different definition can use different states on the same chromosomes. Both state identifiers accompany each pair result.
+
+In this example, the earlier model included both members in the second and fifth periods. In the third period it included neither, yet six of 253 observable replication families had evidence for both. The adjusted association passed on separate marker blocks in that period. These observations describe a pair and its membership in a larger group, two distinct questions.
+
+* `measured` counts families with observations at both loci. `both_flagged` counts those meeting both member criteria using all markers. `both_minor` counts families with two observed minor calls at each of two rare clusters. `sites` counts the sites contributing families with both flags.
+* `adjusted_split` and `unadjusted_split` compare disjoint marker blocks across separate sets of families. `adjusted_full` allows both sets to use all markers. Each result is `passed`, `below` the threshold or `unsupported` for insufficient evidence. The last state leaves the association unresolved.
+* The new timeline state `tested` records an assessment. Its `evolution_timeline` identifies the earlier fit. A present member flag, a correlation and a proposed historical relationship have different meanings. The later study adds no descent edges or class probabilities.
+* The timeline source is the [verified study summary](audits/pattern_lives.json). Its digest identifies the external archive. The record gives the file and JSON pointer for this observation. The summary binds the family counts, the supplementary pair counts and the full network and control ledger. The graph retains the min, median and max across the 20 date draws and 16 shuffles. Use the [full recount](audits/PATTERN_LIVES.md#recount-without-genomes) for individual trials.
+
+### Rebuild the cumulative graph
+
+Use the same `ARCHIVE` and `STORE` as above. The input archive is the one used for the empirical census. Rebuilding requires neither genotypes nor the presentation files.
+
+```sh
+set -eu
+BIO="$ARCHIVE/pattern-lives/c741fd49bbc06e897d87bde45ece96a08e1e58ff03691c0e6dbf7ba759bd4a59"
+OUT=$(mktemp -d "$PWD/work/history.XXXXXXXX")
+for build in primary repeat
+do
+  python3 -BS -m pattern_atlas.research.history --store "$STORE" --reports audits \
+    --biographies "$BIO" --out-dir "$OUT/$build"
+  cmp "$OUT/$build/manifest.json" audits/biography_history_manifest.json
+done
+diff -qr "$OUT/primary" "$OUT/repeat"
+```
+
+The importer first reproduces the original graph digest. It verifies all four files of the census archive and checks the pattern, period, original assessment, members and chromosome order before attaching each timeline. Two builds produced identical files. Comparison with the archive verified all 140 new periods, 12,480 pair counts by period, 37,440 association decisions and 960 overlap checks. All 680 earlier timelines, structural links and proposed scenarios were unchanged.
+
 ## Verification design
 
 The question for this build is whether the graph preserves what the source studies can distinguish. The unit of comparison is one pattern in one analysis and time interval. These checks test representation and retrieval. They do not score ancient genomes again or estimate the accuracy of the original classifiers.

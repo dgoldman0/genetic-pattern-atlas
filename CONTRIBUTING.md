@@ -44,6 +44,8 @@ Each member retains the screened registry and panel records in `member.registry`
 
 Evolution and hierarchy call `research.evolution.build_evolution_state(data, patterns, workers=workers)` to fit pattern observations and project ancestry covariates. The functions in `research.controls` fit residual models on discovery rows, then apply them to held-out rows. Pass the study's explicit split and penalty choices through the analysis. Keep inherited pattern selections in [verified study inputs](OPERATIONS.md#replaying-catalog-studies).
 
+For named constituents, use `research.measurements.member_flags` for observed, flagged and minor-call masks. To compare disjoint marker blocks, retain the requested local combinations with `retain_chains` when building the state, then call `research.measurements.measure_members`. The underlying `models.recognition.masked_carrier_posterior` and `models.observations.pair_counts` operate on supplied arrays. The shared archive readers in `research.lives` and the history importer in `research.biographies` work with the standard library. Keep study selection, control schedules and scoring decisions in the study that defines them.
+
 ### Sharing operations across studies
 
 The branch census and scan use `research.branch_inputs.load_branch_inputs` to verify inherited reports and build the same dated partition in panel order. To reuse parts of this calculation, `models.dating` parses calendar bounds and date ranges. The function `models.sampling.build_site_family_folds` uses every member to connect sites and families, then balances the folds using one representative per family. Each study supplies its own split and time comparisons.

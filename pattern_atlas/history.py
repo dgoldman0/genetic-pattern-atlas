@@ -350,6 +350,10 @@ class HistoryGraph:
         }
         return (canonical_json(data) + "\n").encode()
 
+    def digest(self) -> str:
+        """Identify the validated graph before a subsequent study adds evidence."""
+        return sha256(self._payload()).hexdigest()
+
     def _manifest(self, payload: bytes) -> dict[str, Any]:
         return {
             "format": FORMAT, "catalog_manifest_sha256": self.catalog.manifest_sha256,
