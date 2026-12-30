@@ -4,7 +4,7 @@ Genetic Pattern Atlas asks which allele patterns recur together in sparse ancien
 
 **[Explore 28 empirical pattern biographies](audits/pattern_lives.html)** or read the [study report](audits/PATTERN_LIVES.md). In 25 patterns, at least one pair of constituents passed the adjusted association test in two or more periods. The biographies show when the same families also had evidence for both members, which sites contributed and how the interpretation changes with ancestry adjustment.
 
-The [cumulative history query](HISTORY.md#query-the-cumulative-biographies) retrieves each biography alongside earlier interpretations. You can also follow a pair of constituents through all five periods. The [adopted research sequence](audits/PATTERN_QUESTIONS.md#adopted-sequence-for-pattern-biographies) continues with two ancient patterns and a backward search from independently selected modern patterns.
+The [cumulative history query](HISTORY.md#query-the-cumulative-biographies) retrieves each biography alongside earlier interpretations. You can also follow a pair of constituents through all five periods. In [two ancient cases](audits/INTERNAL_PATTERNS.md), the smaller worldwide group helped predict its own members but lost accuracy when predicting the rest of the larger group. The [adopted research sequence](audits/PATTERN_QUESTIONS.md#adopted-sequence-for-pattern-biographies) also includes a backward search from independently selected modern patterns.
 
 **Deferred research question.** Revisit [continuous pattern differentiation](audits/PATTERN_QUESTIONS.md#deferred-research-decision--continuous-pattern-differentiation) when an empirical biography reaches a limit because the present methods cannot distinguish one variable pattern from two diverging patterns.
 

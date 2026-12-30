@@ -150,3 +150,44 @@ def pair_history(graph: HistoryGraph, pattern: str, chromosomes, context=None) -
             "source": row.source, "record": row.record, "scope": row.evidence["scope"],
             "chromosomes": [a, b], "members": selected, "periods": periods,
             "member_flags": row.evidence["member_flags"], "evidence_scope": row.evidence["evidence_scope"]}
+
+
+def attach_predictions(graph: HistoryGraph, reports: Path) -> None:
+    """Keep held-family prediction separate from earlier history classifications."""
+    name = "internal_patterns.json"
+    pin = "01e898285059bc7cb0d9ba1952a99a35aed59e75a7046110843fab0084dc94dd"
+    report = json.loads(_read(reports / name, pin))
+    if report["pins"]["graph"] != graph.digest():
+        raise ValueError("Prediction study requires the cumulative biography graph")
+    staged = []
+    for key, case in report["cases"].items():
+        parent = case["pattern"]
+        source, = [t for t in graph.timelines.values() if t.pattern_id == parent and t.source == SUMMARY]
+        by_chrom = source.evidence["members_by_chromosome"]
+        predictors = [by_chrom[str(c)] for c in case["predictor"]]
+        targets = [by_chrom[str(c)] for c in case["targets"]]
+        pid = graph.catalog.identify(tuple(predictors + targets))
+        if pid not in graph.patterns:
+            raise ValueError("Unrecognized prediction group")
+        evidence = {
+            "predictors": predictors, "targets": targets,
+            "full_definition": source.key,
+            "evidence_scope": "exploratory_prediction_of_member_scores",
+            "controls": report["controls"],
+            "overall": {label: result["all"] for label, result in case["results"].items()},
+        }
+        periods = []
+        for i, old in enumerate(source.periods):
+            measures = {}
+            for label, result in case["results"].items():
+                # Flag counts always reference the full definition even for a subset query.
+                measures[label] = {"prediction": result["periods"][i],
+                                   "full_definition_counts": result["observations"][i]}
+            periods.append(Period(old.start, old.end, "tested", measures=measures))
+        evidence["count_chromosome_order"] = case["chromosomes"]
+        staged.append(Timeline("prediction:" + source.evidence["scope"], pid, tuple(periods),
+                               name, "/cases/" + key, evidence, key))
+    graph.sources[name] = pin
+    for row in staged:
+        graph.add_timeline(row)
+    graph.validate()

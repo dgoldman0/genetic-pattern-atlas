@@ -176,13 +176,20 @@ def main() -> None:
     parser.add_argument("--store", type=Path, required=True)
     parser.add_argument("--reports", type=Path, required=True)
     parser.add_argument("--biographies", type=Path, help="Include the verified empirical biography archive")
+    parser.add_argument("--predictions", action="store_true",
+                        help="With --biographies, include the two selected ancient cases")
     parser.add_argument("--out-dir", type=Path, required=True)
     args = parser.parse_args()
+    if args.predictions and not args.biographies:
+        parser.error("--predictions requires --biographies")
     catalog = Catalog.open(args.store, STORE_MANIFEST_PIN)
     graph = build_history(catalog, args.reports)
     if args.biographies:
         from .biographies import attach_biographies
         attach_biographies(graph, args.reports, args.biographies)
+    if args.predictions:
+        from .biographies import attach_predictions
+        attach_predictions(graph, args.reports)
     manifest = graph.save(args.out_dir)
     HistoryGraph.load(args.out_dir, catalog, sources=args.reports)
     print(json.dumps(manifest, indent=2, sort_keys=True))

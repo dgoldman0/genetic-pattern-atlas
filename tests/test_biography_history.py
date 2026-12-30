@@ -76,3 +76,37 @@ class BiographyTests(unittest.TestCase):
             lives.read_pairs(entries, payload, "source", "design")
         with self.assertRaisesRegex(ValueError, "Wrong descriptive"):
             lives.read_pairs(entries, payload, "other", "design")
+
+
+class PredictionRecords(unittest.TestCase):
+    def test_archived_predictions(self):
+        before = json.loads((REPORTS / "biography_history_manifest.json").read_bytes())
+        after = json.loads((REPORTS / "prediction_history_manifest.json").read_bytes())
+        raw = (REPORTS / "internal_patterns.json").read_bytes()
+        self.assertEqual(after["sources"], {**before["sources"], "internal_patterns.json": sha256(raw).hexdigest()})
+        report = json.loads(raw)
+        self.assertEqual(report["pins"]["graph"], before["graph_sha256"])
+        self.assertEqual(report["pins"]["design"], sha256((REPORTS / "INTERNAL_PATTERNS_DESIGN.md").read_bytes()).hexdigest())
+        expected = before["census"]
+        expected["contexts"].update({"prediction:Global": 2, "prediction:WestEurasia": 1})
+        expected["timelines"] += 3
+        expected["periods"]["tested"] += 15
+        self.assertEqual(after["census"], expected)
+        for case in report["cases"].values():
+            for label, result in case["results"].items():
+                self.assertEqual(len(result["cells"]), 5 * len(case["targets"]))
+                for i, stats in enumerate(result["periods"] + [result["all"]]):
+                    fits = [c for c in result["cells"] if (i == 5 or c["period"] == i) and c["status"] == "tested"]
+                    self.assertEqual(len(fits), stats["tested"])
+                    self.assertEqual(sum(c["replication"] for c in fits), stats["predictions"])
+                    losses = [sum(c["losses"][j] for c in fits) for j in range(3)]
+                    self.assertEqual(losses, stats["losses"])
+                    for key, a, b in (("constant", 0, 1), ("varying", 0, 2), ("over_constant", 1, 2)):
+                        gain = 100 * (losses[a] - losses[b]) / losses[a]
+                        self.assertAlmostEqual(gain, stats["gains"][key])
+                        control = stats["controls"][key]
+                        self.assertEqual(control["eligible"], 99)
+                        self.assertEqual(control["exceeds"], gain > max(0, control["limits"][2]))
+                for obs in result["observations"]:
+                    self.assertEqual(sum(obs["predictor_flags_among_flagged"]), obs["flagged"])
+                    self.assertLessEqual(sum(obs["lost_if_removed"]), 2*obs["flagged"])

@@ -4,7 +4,7 @@ The history graph attaches dated evidence and proposed relationships to a specif
 
 ## Query the cumulative biographies
 
-The [current graph](audits/biography_history_manifest.json) adds the [28 empirical biographies](audits/PATTERN_LIVES.md) to the three original studies. It contains 708 timelines for the same 605 definitions. A pattern query returns the original interpretations alongside the subsequent family counts, geographic observations, adjustment comparisons and overlap checks. A pair query isolates two named members and shows where their association agrees or disagrees with their membership in the earlier fit.
+The [current graph](audits/prediction_history_manifest.json) adds the [28 empirical biographies](audits/PATTERN_LIVES.md) and [three prediction comparisons](audits/INTERNAL_PATTERNS.md) to the three original studies. It contains 711 timelines for the same 605 definitions. A pattern query returns the original interpretations alongside the subsequent family counts, geographic observations, adjustment comparisons and overlap checks. A pair query isolates two named members and shows where their association agrees or disagrees with their membership in the earlier fit.
 
 From the repository root, set `ARCHIVE` to the Atlas archive root. To restore either graph, copy its digest directory from `genetic-pattern-atlas/archives/history` in the compute archive. Use the earlier [three-study graph](#build-and-query) when a study pins that digest.
 
@@ -12,11 +12,13 @@ From the repository root, set `ARCHIVE` to the Atlas archive root. To restore ei
 set -eu
 ARCHIVE=work/archives
 STORE="$ARCHIVE/by-manifest/91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41/store"
-GRAPH="$ARCHIVE/history/f77344056d877460301d2c17b28b0122cee5df5254a5ff83a65c8658a02c0f6f"
-cmp audits/biography_history_manifest.json "$GRAPH/manifest.json"
+GRAPH="$ARCHIVE/history/7c063243dd75480ec958526776f3dfe8f7113fc9436a87d88bac333003ee96cb"
+cmp audits/prediction_history_manifest.json "$GRAPH/manifest.json"
 python3 -BS -m pattern_atlas.cli history "$STORE" "$GRAPH" --sources audits \
   --pattern hpat_e7a7b55f1bc9 --pair 7 12
 ```
+
+For the smaller group, use `--pattern hpat_a23560e85d63 --context prediction:Global` in place of the final line. The prediction timeline lists the exact predictor and target states and compares gains with control ranges. Its `full_definition_counts` refer to the enclosing sixteen-member pattern. For the other twelve members, query `hpat_e7a7b55f1bc9` in that same context. Use `hpat_685c92bd9ef3` and `prediction:WestEurasia` for the comparison with the early three.
 
 Omit `--pair 7 12` to see the complete history of this sixteen-member pattern. Add `--context biographies:Global` to see only the later worldwide assessment. The other scope is `biographies:WestEurasia`. The pair shortcut applies to the 28 definitions with exactly one member per chromosome. A different definition can use different states on the same chromosomes. Both state identifiers accompany each pair result.
 
@@ -38,13 +40,15 @@ OUT=$(mktemp -d "$PWD/work/history.XXXXXXXX")
 for build in primary repeat
 do
   python3 -BS -m pattern_atlas.research.history --store "$STORE" --reports audits \
-    --biographies "$BIO" --out-dir "$OUT/$build"
-  cmp "$OUT/$build/manifest.json" audits/biography_history_manifest.json
+    --biographies "$BIO" --predictions --out-dir "$OUT/$build"
+  cmp "$OUT/$build/manifest.json" audits/prediction_history_manifest.json
 done
 diff -qr "$OUT/primary" "$OUT/repeat"
 ```
 
-The importer first reproduces the original graph digest. It verifies all four files of the census archive and checks the pattern, period, original assessment, members and chromosome order before attaching each timeline. Two builds produced identical files. Comparison with the archive verified all 140 new periods, 12,480 pair counts by period, 37,440 association decisions and 960 overlap checks. All 680 earlier timelines, structural links and proposed scenarios were unchanged.
+To reproduce the [708-timeline input](audits/biography_history_manifest.json) used by the prediction study, omit `--predictions` and compare with `audits/biography_history_manifest.json`. Its graph digest is `f77344056d877460301d2c17b28b0122cee5df5254a5ff83a65c8658a02c0f6f`.
+
+The importer first reproduces the original graph digest. It verifies all four files of the census archive and checks the pattern, period, original assessment, members and chromosome order before attaching each timeline. Two builds produced identical files. Comparison with the archive verified all 140 new periods, 12,480 pair counts by period, 37,440 association decisions and 960 overlap checks. All 680 earlier timelines, structural links and proposed scenarios were unchanged. The prediction study contributes 15 further period assessments in three timelines with the original pattern identifiers.
 
 ## Verification design
 
