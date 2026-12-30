@@ -55,3 +55,21 @@ def discovery_and_replication(data):
     if len({cohort.members[i].family for i in rows}) != len(rows):
         raise ValueError("Repeated family in association comparison")
     return rows
+
+
+def measure_states(data, rows, windows, block, minimum):
+    """Match complete local definitions to single draws on a specified marker block."""
+    from ..adapters.discovery import unpack_dosage
+    from ..models.constellations import agreement
+    from ..models.short_ld import single_draws
+
+    panel_rows = data.cohort.panel_rows[rows]
+    measured = []
+    for window in windows:
+        if [data.positions[col] for col in window["cols"]] != window["positions"]:
+            raise ValueError("Marker coordinates disagree with the frozen definition")
+        cols = np.asarray(window["cols"][block], np.int64)
+        state = np.asarray(window["first_allele"][block], np.int8)
+        draws = single_draws(unpack_dosage(data.packed, panel_rows, cols))
+        measured.append(agreement(draws, state, minimum))
+    return np.column_stack(measured)

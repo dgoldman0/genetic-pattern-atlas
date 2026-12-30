@@ -94,3 +94,57 @@ def control_range(score, controls):
                 limits=[min(valid), float(np.median(valid)), max(valid)] if valid else None,
                 exceeds=bool(valid and len(valid) == len(controls) and score is not None
                              and score > max(0., max(valid))))
+
+
+def agreement(draws, state, minimum):
+    """Score only observed alleles. Negative entries denote unavailable draws."""
+    if (draws.ndim != 2 or draws.shape[1:] != state.shape or not 1 <= minimum <= len(state)
+            or not np.isin(state, (0, 1)).all() or not np.isin(draws, (-1, 0, 1)).all()):
+        raise ValueError("Expected aligned single draws and a binary state")
+    n = (draws >= 0).sum(axis=1)
+    matches = (draws == state).sum(axis=1)
+    return np.divide(matches, n, out=np.full(len(n), np.nan), where=n >= minimum)
+
+
+def direct_score(values, group, minimum):
+    """Measure association between two anchors and two targets, requiring all four."""
+    predictors = values[:, group[:2]].mean(axis=1)
+    targets = values[:, group[2:]].mean(axis=1)
+    return correlation(predictors, targets, minimum)
+
+
+def nominate(values, chromosomes, group, minimum, number=2):
+    """Rank available candidates against a complete group on the supplied rows."""
+    reference = values[:, group].mean(axis=1)
+    used = set(chromosomes[group])
+    eligible = []
+    tested = 0
+    for j, chrom in enumerate(chromosomes):
+        if chrom in used:
+            continue
+        n, r = correlation(reference, values[:, j], minimum)
+        if r is not None:
+            tested += 1
+            if r > 0:
+                eligible.append((r, j, n))
+    winners = []
+    for r, j, n in sorted(eligible, key=lambda item: (-item[0], item[1])):
+        if chromosomes[j] not in used:
+            used.add(chromosomes[j])
+            winners.append(dict(window=j, r=r, n=n))
+            if len(winners) == number:
+                break
+    return dict(tested=tested, positive=len(eligible), winners=winners)
+
+
+def compare_extension(values, group, extra, minimum):
+    """Compare equal-weight forecasts of the targets on identical complete rows."""
+    if len(group) != 4 or len(extra) != 2 or len(set(group + extra)) != 6:
+        raise ValueError("Expected four distinct members and two distinct nominees")
+    complete = values[:, group + extra]
+    observed = complete[np.isfinite(complete).all(axis=1)]
+    targets = observed[:, 2:4].mean(axis=1)
+    n, direct = correlation(observed[:, :2].mean(axis=1), targets, minimum)
+    _, extended = correlation(observed[:, [0, 1, 4, 5]].mean(axis=1), targets, minimum)
+    gain = None if direct is None or extended is None else extended - direct
+    return dict(n=n, direct=direct, extended=extended, gain=gain)
