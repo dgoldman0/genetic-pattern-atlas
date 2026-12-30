@@ -355,6 +355,9 @@ def _load_one_chrom_real(chrom: int, ctx: dict[str, Any] | None = None) -> dict[
             "kind": "binary",
             "pi_global": pi_g,
         }
+        if pid in ctx["retain_chains"]:
+            # Let a study mask marker blocks under this exact fitted chain.
+            tc_specs[pid].update(chain=ch_mod, part_draws=part_draws, target_states=target_states)
 
     # 4. Top <= 20 non-overlapping (>= 2 cM spaced) short_ld windows for Pool M (selected strictly on catalog)
     sld_ranked = sorted(
@@ -426,6 +429,7 @@ def build_evolution_state(
     index: PatternIndex,
     *,
     workers: int = 1,
+    retain_chains: frozenset[str] = frozenset(),
 ) -> EvolutionState:
     """Fit templates on catalog rows and estimate ancestry axes from reference rows."""
     if workers < 1:
@@ -473,6 +477,7 @@ def build_evolution_state(
         "clusters_by_chrom": index.clusters,
         "sld_by_chrom": index.windows,
         "lc_by_chrom": index.combinations,
+        "retain_chains": retain_chains,
     }
     if workers == 1:
         chrom_res = [_load_one_chrom_real(c, context) for c in CHROMS]
