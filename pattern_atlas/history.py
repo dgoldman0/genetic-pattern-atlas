@@ -1,15 +1,15 @@
 """Dated pattern observations and alternative evolutionary graphs for one catalog."""
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from dataclasses import asdict, dataclass, field
+from collections import ChainMap, Counter, defaultdict
+from dataclasses import asdict, dataclass, field, replace
 from hashlib import sha256
 import json
 import math
 from pathlib import Path
-from typing import Any, Iterable
+from typing import Any, Iterable, Mapping
 
-from .components import CatalogMember, catalog_members, pattern_node_id
+from .components import CatalogMember, MarkerState, catalog_members, pattern_node_id
 from .format import canonical_json
 from .store import AtlasStore, StoreInvariantError
 
@@ -35,6 +35,13 @@ def _digest(value: str) -> bool:
     return isinstance(value, str) and len(value) == 64 and all(c in "0123456789abcdef" for c in value)
 
 
+def _identify(index: Mapping[str, CatalogMember | MarkerState], members: tuple[str, ...]) -> str:
+    _check(members and len(set(members)) == len(members), "Empty or repeated constituent")
+    for member in members:
+        _check(member in index, f"Unknown catalog constituent or marker state {member}")
+    return pattern_node_id(tuple(index[m].chrom for m in members), members)
+
+
 @dataclass(frozen=True)
 class Catalog:
     """Small in-memory index derived from a verified store. Never serialized."""
@@ -52,10 +59,7 @@ class Catalog:
         return cls(digest, catalog_members(store), Path(folder).resolve())
 
     def identify(self, members: tuple[str, ...]) -> str:
-        _check(members and len(set(members)) == len(members), "Empty or repeated constituent")
-        for member in members:
-            _check(member in self.members, f"Unknown catalog constituent {member}")
-        return pattern_node_id(tuple(self.members[m].chrom for m in members), members)
+        return _identify(self.members, members)
 
 
 @dataclass(frozen=True)
@@ -151,14 +155,45 @@ class HistoryGraph:
     def __init__(self, catalog: Catalog, sources: dict[str, str]):
         self.catalog = catalog
         self.sources = dict(sources)
+        self.marker_states: dict[str, MarkerState] = {}
         self.patterns: dict[str, tuple[str, ...]] = {}
         self.timelines: dict[str, Timeline] = {}
         self.containment: set[Containment] = set()
         self.scenarios: dict[tuple[str, str], Scenario] = {}
 
+    @property
+    def members(self) -> Mapping[str, CatalogMember | MarkerState]:
+        return ChainMap(self.catalog.members, self.marker_states)
+
+    def _check_marker(self, token: str, state: MarkerState) -> None:
+        _check(token == state.identifier and token not in self.catalog.members,
+               "Conflicting marker state identity")
+        _check(state.source in self.sources and isinstance(state.record, str) and state.record and
+               isinstance(state.build, str) and state.build and
+               _digest(state.grid_sha256), f"Missing marker source for {token}")
+        n = len(state.positions)
+        _check(type(state.chrom) is int and 1 <= state.chrom <= 22 and n > 0 and
+               len(state.sequence) == len(state.cols) == len(state.first_allele) == n and
+               isinstance(state.sequence, str) and set(state.sequence) <= set("ACGT") and
+               all(type(p) is int and p > 0 for p in state.positions) and
+               tuple(sorted(set(state.positions))) == state.positions and
+               all(type(c) is int and c >= 0 for c in state.cols) and len(set(state.cols)) == n and
+               all(type(x) is int and x in (0, 1) for x in state.first_allele),
+               f"Invalid marker state {token}")
+
+    def add_marker_state(self, state: MarkerState) -> str:
+        """Attach a source-backed definition to this graph only."""
+        token = state.identifier
+        self._check_marker(token, state)
+        first = self.marker_states.setdefault(token, state)
+        # Later studies cite their own rows on timelines. Retain the original definition.
+        _check(replace(state, source=first.source, record=first.record) == first,
+               f"Conflicting marker state {token}")
+        return token
+
     def define(self, members: Iterable[str]) -> str:
         parts = tuple(sorted(members))
-        pid = self.catalog.identify(parts)
+        pid = _identify(self.members, parts)
         _check(self.patterns.setdefault(pid, parts) == parts, f"Pattern collision at {pid}")
         return pid
 
@@ -253,8 +288,11 @@ class HistoryGraph:
         for name, digest in self.sources.items():
             _check(name and name != ".." and Path(name).name == name and _digest(digest),
                    f"Invalid source {name}")
+        for token, state in self.marker_states.items():
+            self._check_marker(token, state)
+        index = self.members
         for pid, parts in self.patterns.items():
-            _check(self.catalog.identify(parts) == pid and tuple(sorted(parts)) == parts,
+            _check(_identify(index, parts) == pid and tuple(sorted(parts)) == parts,
                    f"Changed pattern definition {pid}")
         nodes = {}
         for key, row in self.timelines.items():
@@ -294,7 +332,7 @@ class HistoryGraph:
         if vertex:
             _check(vertex in self.catalog.members, f"Unknown vertex {vertex}")
         if member:
-            _check(member in self.catalog.members, f"Unknown constituent {member}")
+            _check(member in self.members, f"Unknown constituent {member}")
         selected = set()
         for key, row in self.timelines.items():
             if context and context != row.context or pattern and pattern != row.pattern_id:
@@ -302,7 +340,8 @@ class HistoryGraph:
             parts = self.patterns[row.pattern_id]
             if member and member not in parts:
                 continue
-            if vertex and not any(vertex in self.catalog.members[m].vertices for m in parts):
+            if vertex and not any(vertex in self.catalog.members[m].vertices for m in parts
+                                  if m in self.catalog.members):
                 continue
             selected.add(key)
         _check(selected, "No matching history records")
@@ -311,6 +350,7 @@ class HistoryGraph:
             return {"matches": [
                 {"timeline": row.key, "pattern_id": row.pattern_id, "context": row.context,
                  "source": row.source, "record": row.record,
+                 **({"label": row.evidence["label"]} if "label" in row.evidence else {}),
                  "history_call": row.evidence.get("history_call"),
                  "history_state": row.evidence.get("history_state")} for row in rows
             ]}
@@ -322,7 +362,7 @@ class HistoryGraph:
                                    "weight": scenario.weight, **asdict(event)})
         return {
             "pattern_id": pattern,
-            "members": {m: asdict(self.catalog.members[m]) for m in self.patterns[pattern]},
+            "members": {m: asdict(self.members[m]) for m in self.patterns[pattern]},
             "timelines": [
                 {**asdict(row), "timeline": row.key,
                  "periods": [{"node": row.node(i), **asdict(p)} for i, p in enumerate(row.periods)]}
@@ -348,6 +388,8 @@ class HistoryGraph:
             "containment": [asdict(c) for c in sorted(self.containment)],
             "scenarios": scenarios,
         }
+        if self.marker_states:
+            data["marker_states"] = {key: asdict(state) for key, state in self.marker_states.items()}
         return (canonical_json(data) + "\n").encode()
 
     def digest(self) -> str:
@@ -387,6 +429,10 @@ class HistoryGraph:
                    sha256(payload).hexdigest() == manifest["graph_sha256"], "History digest mismatch")
             data = json.loads(payload)
             graph = cls(catalog, data["sources"])
+            for token, spec in data.get("marker_states", {}).items():
+                for field_name in ("positions", "cols", "first_allele"):
+                    spec[field_name] = tuple(spec[field_name])
+                _check(graph.add_marker_state(MarkerState(**spec)) == token, "Invalid marker state ID")
             for pid, members in data["patterns"].items():
                 _check(graph.define(members) == pid, f"Invalid pattern ID {pid}")
             for row in data["timelines"]:

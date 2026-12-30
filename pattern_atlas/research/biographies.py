@@ -20,7 +20,8 @@ SUMMARY_SHA256 = "c741fd49bbc06e897d87bde45ece96a08e1e58ff03691c0e6dbf7ba759bd4a
 MODES = {"adjusted": "adjusted_split", "raw": "unadjusted_split", "whole": "adjusted_full"}
 
 
-def _read(path: Path, expected: str) -> bytes:
+def read_pinned(path: Path, expected: str) -> bytes:
+    """Reject any change to the evidence before importing a biography."""
     raw = path.read_bytes()
     if sha256(raw).hexdigest() != expected:
         raise ValueError(f"Biography evidence digest mismatch for {path.name}")
@@ -94,11 +95,11 @@ def biography_timeline(source, index, entry, chroms, pairs, trials):
 
 def attach_biographies(graph: HistoryGraph, reports: Path, folder: Path) -> None:
     """Verify the entire archive and stage all timelines before changing the graph."""
-    summary = json.loads(_read(reports / SUMMARY, SUMMARY_SHA256))
-    _read(folder / "summary.json", SUMMARY_SHA256)
+    summary = json.loads(read_pinned(reports / SUMMARY, SUMMARY_SHA256))
+    read_pinned(folder / "summary.json", SUMMARY_SHA256)
     if graph.digest() != summary["pins"]["graph"] or graph.catalog.manifest_sha256 != summary["pins"]["store_manifest"]:
         raise ValueError("Biographies require their original history graph and catalog")
-    data = json.loads(_read(folder / "observations.json", summary["observations_sha256"]))
+    data = json.loads(read_pinned(folder / "observations.json", summary["observations_sha256"]))
     if data["pins"] != summary["pins"] or data["ledger_sha256"] != summary["ledger_sha256"]:
         raise ValueError("Wrong biography inputs")
     sources = {k: asdict(r) for k, r in graph.timelines.items() if r.context.startswith("evolution:")}
@@ -107,7 +108,7 @@ def attach_biographies(graph: HistoryGraph, reports: Path, folder: Path) -> None
         raise ValueError("Incomplete coverage of evolution timelines")
     rows = lives.read_networks(data, (folder / "networks.jsonl.gz").read_bytes())
     counts = summary["pair_counts"]
-    pairs = lives.read_pairs(entries, _read(folder / "pairs.json.gz", counts["sha256"]),
+    pairs = lives.read_pairs(entries, read_pinned(folder / "pairs.json.gz", counts["sha256"]),
                              summary["observations_sha256"], counts["design"])
     staged = []
     for i, entry in enumerate(entries):
@@ -128,7 +129,8 @@ def attach_biographies(graph: HistoryGraph, reports: Path, folder: Path) -> None
 def pair_history(graph: HistoryGraph, pattern: str, chromosomes, context=None) -> dict:
     """Read an exact pair in one fixed definition, including every unsupported period."""
     a, b = sorted(chromosomes)
-    matches = [r for r in graph.timelines.values() if r.pattern_id == pattern and r.source == SUMMARY
+    matches = [r for r in graph.timelines.values() if r.pattern_id == pattern
+               and (r.source == SUMMARY or "pairs_from" in r.evidence)
                and (context is None or r.context == context)]
     if len(matches) != 1:
         raise ValueError("Select a pattern with one empirical biography in this graph and context")
@@ -137,9 +139,14 @@ def pair_history(graph: HistoryGraph, pattern: str, chromosomes, context=None) -
     if a == b or str(a) not in members or str(b) not in members:
         raise ValueError("Choose two distinct chromosomes in this definition")
     selected = [members[str(a)], members[str(b)]]
-    original = graph.timelines[row.evidence["evolution_timeline"]]
+    census = graph.timelines[row.evidence.get("pairs_from", row.key)]
+    if census.source != SUMMARY or any(
+            census.evidence["members_by_chromosome"][str(c)] != m
+            for c, m in zip((a, b), selected, strict=True)):
+        raise ValueError("Pair does not match the original assessment")
+    original = graph.timelines[census.evidence["evolution_timeline"]]
     periods = []
-    for obs, earlier in zip(row.periods, original.periods, strict=True):
+    for obs, earlier in zip(census.periods, original.periods, strict=True):
         periods.append({
             "start": obs.start, "end": obs.end, "earlier_state": earlier.state,
             "earlier_active": None if earlier.active_members is None else
@@ -147,16 +154,17 @@ def pair_history(graph: HistoryGraph, pattern: str, chromosomes, context=None) -
             **obs.measures["pairs"][f"{a}+{b}"],
         })
     return {"timeline": row.key, "evolution_timeline": original.key,
-            "source": row.source, "record": row.record, "scope": row.evidence["scope"],
+            **({"pairs_from": census.key} if census.key != row.key else {}),
+            "source": census.source, "record": census.record, "scope": census.evidence["scope"],
             "chromosomes": [a, b], "members": selected, "periods": periods,
-            "member_flags": row.evidence["member_flags"], "evidence_scope": row.evidence["evidence_scope"]}
+            "member_flags": census.evidence["member_flags"], "evidence_scope": row.evidence["evidence_scope"]}
 
 
 def attach_predictions(graph: HistoryGraph, reports: Path) -> None:
     """Keep held-family prediction separate from earlier history classifications."""
     name = "internal_patterns.json"
     pin = "01e898285059bc7cb0d9ba1952a99a35aed59e75a7046110843fab0084dc94dd"
-    report = json.loads(_read(reports / name, pin))
+    report = json.loads(read_pinned(reports / name, pin))
     if report["pins"]["graph"] != graph.digest():
         raise ValueError("Prediction study requires the cumulative biography graph")
     staged = []

@@ -110,6 +110,25 @@ class CatalogMember:
     vertices: tuple[str, ...]
 
 
+@dataclass(frozen=True)
+class MarkerState:
+    """An exact allele sequence on a physical marker grid, independent of catalog fits."""
+    build: str
+    chrom: int
+    positions: tuple[int, ...]
+    sequence: str
+    grid_sha256: str
+    cols: tuple[int, ...]
+    first_allele: tuple[int, ...]
+    source: str
+    record: str
+
+    @property
+    def identifier(self) -> str:
+        # Sample, window rank and allele coding can change without changing the state.
+        return content_id("state", [self.build, self.chrom, self.positions, self.sequence])
+
+
 def catalog_members(store: Any) -> dict[str, CatalogMember]:
     """Resolve study tokens to their locus and underlying catalog vertex IDs."""
     members = {}

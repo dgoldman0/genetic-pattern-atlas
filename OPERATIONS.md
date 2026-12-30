@@ -90,7 +90,7 @@ The catalog uses the Tàrrega-inclusive bundle and the `catalog_with_udg_damage`
 
 The [marker recovery procedure](audits/POPULATION_INPUTS.md) in `builders.populate` reconstructs the grids in the historical inputs. Standard numerical loads check each grid against its evidence block. Fresh fits include the grid in the profile key.
 
-The [modern backward pilot](audits/MODERN_REPRODUCE.md) uses the same assay grid and adds public Phase 3 inputs for modern discovery. Verify the two modern placement files before loading historical genotypes. The three frozen modern groups retain their own marker definitions outside the catalog.
+The [modern backward pilot](audits/MODERN_REPRODUCE.md) uses the same assay grid and adds public Phase 3 inputs for modern discovery. Verify the two modern placement files before loading historical genotypes. The three frozen modern groups and their candidate expansions retain their own marker definitions in the companion history graph. The catalog stays unchanged.
 
 #### Reproduce the local graph and family check
 
@@ -134,7 +134,7 @@ The [overlap experiment and follow-up](audits/OVERLAP.md#verification-and-reprod
 
 The [28 pattern biographies](audits/PATTERN_LIVES.md#verification-and-reproduction) use the history graph and the overlap calibration. Keep the observations, compressed network ledger, compressed pair counts and summary together under `pattern-lives/<summary SHA-256>/`. The [recount](audits/verify_pattern_lives.py) compares both summaries and the data embedded in the [offline viewer](audits/pattern_lives.html) without loading genomes.
 
-The [cumulative history graph](HISTORY.md#query-the-cumulative-biographies) incorporates these observations in a separate digest directory under `history/`. Use the [prediction study manifest](audits/prediction_history_manifest.json) for current queries. The [biography manifest](audits/biography_history_manifest.json) identifies the prior graph required to [reproduce the prediction study](audits/INTERNAL_PATTERNS.md#verification-and-reproduction). The original [three-study manifest](audits/history_manifest.json) remains the input to the census and earlier studies.
+The [cumulative history graph](HISTORY.md#query-the-cumulative-biographies) incorporates these observations in a separate digest directory under `history/`. Use the [candidate history manifest](audits/candidate_history_manifest.json) for current queries. The [prediction study manifest](audits/prediction_history_manifest.json) identifies the graph before the new subgroup and modern definitions. The [biography manifest](audits/biography_history_manifest.json) identifies the input required to [reproduce the prediction study](audits/INTERNAL_PATTERNS.md#verification-and-reproduction). The original [three-study manifest](audits/history_manifest.json) remains the input to the census and earlier studies.
 
 Use the catalog manifest and the verified `PANEL` and `RELEASE` above. The reports for [recognition](audits/RECOGNITION.md#verification-and-reproduction), [biographies](audits/BIOGRAPHIES.md#verification-and-reproduction), [evolution](audits/EVOLUTION.md#verification-and-reproduction), [hierarchy](audits/HIERARCHICAL.md#verification-and-reproduction), and [autosomal branches](audits/AUTOSOMAL_BRANCHES.md#verification-and-reproduction) give the commands and expected files. Run each study in fresh output paths and compare its JSON output byte for byte with the archived report.
 
