@@ -17,7 +17,6 @@ from .correlations import (
 )
 from .group_prediction import member_mean
 from .hierarchy import centered_affinity, two_means_1d
-from .quartets import permute_features
 from .sampling import deterministic_seed
 
 
@@ -772,6 +771,19 @@ def _score_predictor_gain(
     return float(100.0 * (1.0 - model_sse / base_sse)), n_preds
 
 
+def _permute_1d_grouped(
+    vec: np.ndarray,
+    groups: list[np.ndarray],
+    seed: int,
+) -> np.ndarray:
+    """Fast exact equivalent of `permute_features(vec[None, :], strata, seed=seed)[0]` using pre-indexed groups."""
+    rng = np.random.default_rng(seed)
+    out = vec.copy()
+    for idx in groups:
+        out[idx] = rng.permutation(vec[idx])
+    return out
+
+
 def evaluate_degradation_curve(
     x_pred: np.ndarray,
     y_target: np.ndarray,
@@ -781,6 +793,7 @@ def evaluate_degradation_curve(
     core_order: list[int] | np.ndarray,
     fractions: tuple[float, ...] = (0.0, 0.125, 0.25, 0.375, 0.5, 0.625, 0.75, 0.875),
     substitute_pool: np.ndarray | None = None,
+    include_dropout: bool = True,
     n_random: int = 32,
     n_controls: int = 99,
     min_n: int = 80,
@@ -796,6 +809,12 @@ def evaluate_degradation_curve(
     order_desc = [int(i) for i in core_order]
     order_asc = list(reversed(order_desc))
     rng = np.random.default_rng(seed)
+
+    # Pre-index strata groups ONCE instead of O(N * n_strata) linear scanning inside every shuffle
+    order_s = np.argsort(strata, kind="mergesort")
+    sorted_s = strata[order_s]
+    splits = np.flatnonzero(np.diff(sorted_s)) + 1
+    strata_groups = [g for g in np.split(order_s, splits) if len(g) > 1]
 
     def _build_score_vec(drop_idxs: set[int], replace: bool) -> np.ndarray | None:
         if replace:
@@ -818,7 +837,7 @@ def evaluate_degradation_curve(
         nulls: list[float] = []
         for c_i in range(n_controls):
             c_seed = deterministic_seed(f"deg|{seed}|{tag}|{c_i}")
-            xp = permute_features(vec[None, :], strata, seed=c_seed)[0]
+            xp = _permute_1d_grouped(vec, strata_groups, c_seed)
             g_c, _ = _score_predictor_gain(xp, y_target, train_mask, min_n=min_n)
             if g_c is not None:
                 nulls.append(g_c)
@@ -859,7 +878,10 @@ def evaluate_degradation_curve(
             actual_f = round(k_drop / m_s, 4)
 
             c_res = _eval_vec_with_controls(_build_score_vec(set(order_desc[:k_drop]), replace), f"c|{replace}|{k_drop}")
-            p_res = _eval_vec_with_controls(_build_score_vec(set(order_asc[:k_drop]), replace), f"p|{replace}|{k_drop}")
+            if k_drop == 0 or (replace and k_drop == m_s):
+                p_res = c_res
+            else:
+                p_res = _eval_vec_with_controls(_build_score_vec(set(order_asc[:k_drop]), replace), f"p|{replace}|{k_drop}")
             core_curve.append({"fraction": actual_f, "k_removed": k_drop, **c_res})
             periph_curve.append({"fraction": actual_f, "k_removed": k_drop, **p_res})
 
@@ -869,18 +891,17 @@ def evaluate_degradation_curve(
                 r_gains: list[float] = []
                 r_exceeds = 0
                 r_null_max: list[float] = []
-                for r_i in range(n_random):
+                n_ceil = max(
+                    c_res["null_max"] if c_res["null_max"] is not None else 0.0,
+                    p_res["null_max"] if p_res["null_max"] is not None else 0.0,
+                    0.0,
+                )
+                for _ in range(n_random):
                     chosen = set(rng.choice(m_s, size=k_drop, replace=False).tolist())
                     vec = _build_score_vec(chosen, replace)
                     g_r, _ = _score_predictor_gain(vec, y_target, train_mask, min_n=min_n) if vec is not None else (None, 0)
                     if g_r is not None:
                         r_gains.append(g_r)
-                        # Compare against the same-step control ceiling from core/periphery
-                        n_ceil = max(
-                            c_res["null_max"] if c_res["null_max"] is not None else 0.0,
-                            p_res["null_max"] if p_res["null_max"] is not None else 0.0,
-                            0.0,
-                        )
                         r_null_max.append(n_ceil)
                         if g_r > n_ceil:
                             r_exceeds += 1
@@ -912,7 +933,9 @@ def evaluate_degradation_curve(
             },
         }
 
-    out = {"m_predictors": m_s, "m_targets": int(y_target.shape[1]), "dropout": _run_mode(False)}
+    out: dict[str, Any] = {"m_predictors": m_s, "m_targets": int(y_target.shape[1])}
+    if include_dropout:
+        out["dropout"] = _run_mode(False)
     if substitute_pool is not None:
         out["replacement"] = _run_mode(True)
     return out
