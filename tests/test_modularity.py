@@ -167,6 +167,29 @@ class ModularityModelTests(unittest.TestCase):
         self.assertGreater(res["auc_a_gt_b"], 0.90)
         self.assertLessEqual(res["perm_p_one_sided"], 0.01)
 
+    def test_vectorized_pair_matrices_matches_scalar_weighted(self):
+        from pattern_atlas.models.correlations import pool_correlations
+        from pattern_atlas.models.modularity import vectorized_pair_matrices, weighted_pair_stats
+
+        rng = np.random.default_rng(77)
+        std_h = [rng.normal(0.0, 1.0, size=(60, 6)), rng.normal(0.0, 1.0, size=(50, 6))]
+        obs_h = [rng.random((60, 6)) > 0.2, rng.random((50, 6)) > 0.2]
+        w_h = [rng.uniform(0.2, 2.0, size=60), rng.uniform(0.2, 2.0, size=50)]
+        for wt in (None, w_h):
+            zv, wv, _ = vectorized_pair_matrices(std_h, obs_h, (0, 1), weights_by_h=wt, min_n=12)
+            for i in range(6):
+                for j in range(i + 1, 6):
+                    per = [
+                        weighted_pair_stats(std_h[t][:, i], std_h[t][:, j], obs_h[t][:, i] & obs_h[t][:, j], None if wt is None else wt[t], min_n=12)
+                        for t in (0, 1)
+                    ]
+                    ref = pool_correlations(per)
+                    if ref is None:
+                        self.assertEqual(wv[i, j], 0.0)
+                    else:
+                        self.assertAlmostEqual(zv[i, j], ref.zeta, places=10)
+                        self.assertAlmostEqual(wv[i, j], ref.w, places=10)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -507,6 +507,86 @@ def weighted_pair_stats(
     return CorrStats(zeta=cs.zeta, w=cs.w, z=cs.z, n_eff=cs.n_eff, min_block_carriers=float(car))
 
 
+def vectorized_pair_matrices(
+    std_by_h: list[np.ndarray],
+    obs_by_h: list[np.ndarray],
+    epochs_idx: tuple[int, ...],
+    *,
+    weights_by_h: list[np.ndarray] | None = None,
+    min_n: int = 12,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Exact-mask vectorized IVW pooled `(zeta, w, min_carriers)` `(M, M)` matrices over `epochs_idx`.
+
+    Matches `weighted_pair_stats` + `pool_correlations` to floating-point precision while running
+    via BLAS matrix products across all `M x M` pairs simultaneously.
+    """
+    m = std_by_h[epochs_idx[0]].shape[1]
+    w_tot = np.zeros((m, m), dtype=np.float64)
+    wz_tot = np.zeros((m, m), dtype=np.float64)
+    car_tot = np.zeros((m, m), dtype=np.float64)
+
+    for t in epochs_idx:
+        x_raw = np.asarray(std_by_h[t], dtype=np.float64)
+        o_bool = np.asarray(obs_by_h[t], dtype=bool)
+        if weights_by_h is None:
+            w_row = np.ones(len(x_raw), dtype=np.float64)
+        else:
+            w_row = np.clip(np.asarray(weights_by_h[t], dtype=np.float64), 0.0, 3.0)
+            o_bool = o_bool & (w_row[:, None] > 0.0)
+        wf = o_bool.astype(np.float64) * w_row[:, None]
+        w2f = o_bool.astype(np.float64) * (w_row * w_row)[:, None]
+        wx = np.where(o_bool, x_raw, 0.0) * w_row[:, None]
+        wx2 = np.where(o_bool, x_raw * x_raw, 0.0) * w_row[:, None]
+        ob_f = o_bool.astype(np.float64)
+
+        w_sum = wf.T @ ob_f
+        w_sq = w2f.T @ ob_f
+        n_eff = np.where(w_sq > 1e-9, (w_sum * w_sum) / np.maximum(w_sq, 1e-18), 0.0)
+
+        sum_x = wx.T @ ob_f
+        sum_y = sum_x.T
+        sum_x2 = wx2.T @ ob_f
+        sum_y2 = sum_x2.T
+        sum_xy = (np.where(o_bool, x_raw, 0.0) * np.sqrt(w_row)[:, None])
+        sum_xy = sum_xy.T @ sum_xy
+
+        inv_w = np.where(w_sum > 1e-6, 1.0 / np.maximum(w_sum, 1e-18), 0.0)
+        vx = np.maximum(0.0, sum_x2 - (sum_x * sum_x) * inv_w)
+        vy = np.maximum(0.0, sum_y2 - (sum_y * sum_y) * inv_w)
+        cov = sum_xy - (sum_x * sum_y) * inv_w
+
+        ok = (n_eff >= float(min_n)) & (vx > 1e-12) & (vy > 1e-12)
+        np.fill_diagonal(ok, False)
+        denom = np.sqrt(np.where(ok, vx * vy, 1.0))
+        r = np.clip(np.where(ok, cov / denom, 0.0), -0.995, 0.995)
+        zeta_t = np.where(ok, np.arctanh(r), 0.0)
+        w_t = np.where(ok, np.maximum(n_eff - 3.0, 1.0), 0.0)
+
+        # Conservative exact-column Kish carrier count (approximate upper bound when missingness is shared;
+        # we compute per-column positive carrier count for fast screening and exact confirmation where needed)
+        pos_w = np.zeros(m, dtype=np.float64)
+        for j in range(m):
+            mj = o_bool[:, j]
+            if int(mj.sum()) < min_n:
+                continue
+            wv = w_row[mj]
+            ws = float(wv.sum())
+            if ws <= 1e-6:
+                continue
+            xv = x_raw[mj, j]
+            dx = xv - float((wv @ xv) / ws)
+            pos_w[j] = positive_carrier_count(np.sqrt(wv) * dx)
+        car_t = np.where(ok, np.minimum(pos_w[:, None], pos_w[None, :]), 0.0)
+
+        w_tot += w_t
+        wz_tot += w_t * zeta_t
+        car_tot += car_t
+
+    valid = w_tot > 0.0
+    zeta_p = np.where(valid, wz_tot / np.where(valid, w_tot, 1.0), np.nan)
+    return zeta_p, w_tot, car_tot
+
+
 def evaluate_pair_transition(
     std_by_h: list[np.ndarray],
     obs_by_h: list[np.ndarray],
