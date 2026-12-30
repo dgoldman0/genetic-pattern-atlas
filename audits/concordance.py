@@ -17,7 +17,7 @@ from pattern_atlas import canonical_json
 from pattern_atlas.components import catalog_members
 from pattern_atlas.history import Catalog, HistoryGraph
 from pattern_atlas.models.markers import in_masked_region
-from pattern_atlas.models.quartets import measure, permute_features, preferred_gain, sign_reference, site_means
+from pattern_atlas.models.quartets import measure, normalize, permute_features, preferred_gain, sign_reference, site_means
 from pattern_atlas.models.sampling import deterministic_seed
 from pattern_atlas.models.short_ld import single_draws
 from pattern_atlas.research.history import REPORTS
@@ -159,29 +159,6 @@ def block_features(data, rows, windows, workers):
     return values, coverage
 
 
-def normalize(values, coverage, chroms, covariates, train, adjusted):
-    """Scale both roles using only catalog data of that period, retaining NaN masks."""
-    out = np.full_like(values, np.nan, dtype=np.float32)
-    for i, vec in enumerate(values):
-        ok = np.isfinite(vec)
-        fit = ok & train
-        if fit.sum() < MIN_ROWS:
-            continue
-        y = vec.astype(np.float64)
-        if adjusted:
-            x0 = covariates[chroms[i]]
-            x = np.column_stack((np.ones(len(y)), x0, coverage[i]))
-            design = x[fit]
-            gram = design.T @ design
-            diag = np.arange(1, len(gram))
-            gram[diag, diag] += 1.0
-            y -= x @ np.linalg.solve(gram, design.T @ y[fit])
-        sd = float(y[fit].std())
-        if sd > 1e-10:
-            out[i] = np.clip((y - y[fit].mean()) / sd, -3, 3)
-    return out
-
-
 def summarize_sites(sums, counts, sites, token):
     eff = site_means(sums, counts, sites)
     n = len(eff)
@@ -273,7 +250,7 @@ def analyze(data, st, rows, plans, names, chroms, values, coverage, workers, led
             for side in range(len(values)):
                 if period == "late" and side == 0 and len(values) > 1 and not adjusted:
                     continue
-                x = normalize(values[side][:, mask], coverage[side][:, mask], chroms, covs, train, adjusted)
+                x = normalize(values[side][:, mask], coverage[side][:, mask], chroms, covs, train, adjusted, min_rows=MIN_ROWS)
                 if period == "early" and side == 0:
                     scaled["discovery", 0] = np.ascontiguousarray(x[:, train])
                 scaled[period, side] = np.ascontiguousarray(x[:, ~train])

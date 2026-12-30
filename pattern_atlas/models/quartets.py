@@ -28,6 +28,30 @@ class Quartets:
     delta: np.ndarray
 
 
+def normalize(values, coverage, chroms, covariates, train, adjusted, *, min_rows=80):
+    """Scale both roles using only catalog data of that period, retaining NaN masks."""
+    out = np.full_like(values, np.nan, dtype=np.float32)
+    for i, vec in enumerate(values):
+        ok = np.isfinite(vec)
+        fit = ok & train
+        if fit.sum() < min_rows:
+            continue
+        y = vec.astype(np.float64)
+        if adjusted:
+            x0 = covariates[chroms[i]]
+            extra = () if coverage is None else (coverage[i],)
+            x = np.column_stack((np.ones(len(y)), x0, *extra))
+            design = x[fit]
+            gram = design.T @ design
+            diag = np.arange(1, len(gram))
+            gram[diag, diag] += 1.0
+            y -= x @ np.linalg.solve(gram, design.T @ y[fit])
+        sd = float(y[fit].std())
+        if sd > 1e-10:
+            out[i] = np.clip((y - y[fit].mean()) / sd, -3, 3)
+    return out
+
+
 def measure(x: np.ndarray, *, min_rows: int, min_effective: int, gap: float) -> Quartets:
     """Score a batch (quartet, component, family), always on the same complete families."""
     values = np.asarray(x, dtype=np.float64)
