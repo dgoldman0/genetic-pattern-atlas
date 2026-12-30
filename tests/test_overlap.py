@@ -1,7 +1,10 @@
 """Separate structural recovery, held-out decisions and calibration safety."""
 from __future__ import annotations
 
+from hashlib import sha256
 from importlib.util import find_spec
+import json
+from pathlib import Path
 import unittest
 
 from pattern_atlas.models import overlap
@@ -162,3 +165,35 @@ class GeneratorTest(unittest.TestCase):
             truth, events = simulation.mapped_history(direction, perm)
             self.assertEqual(result["joint"]["groups"], truth)
             self.assertEqual(result["joint"]["events"], events)
+
+
+class EvidenceTests(unittest.TestCase):
+    def test_archived_decisions_and_failures(self):
+        root = Path(__file__).resolve().parents[1]/"audits"
+        initial = json.loads((root/"overlap.json").read_bytes())
+        fresh = json.loads((root/"separation.json").read_bytes())
+        self.assertEqual(initial["inputs"], fresh["inputs"])
+        self.assertEqual(fresh["followup_design_sha256"], sha256((root/"SEPARATION_DESIGN.md").read_bytes()).hexdigest())
+        self.assertEqual(initial["inputs"]["design_sha256"], sha256((root/"OVERLAP_DESIGN.md").read_bytes()).hexdigest())
+        self.assertEqual(initial["primary"]["failed"], ["graded"])
+        self.assertEqual(initial["primary"]["decision"], "restricted")
+        self.assertEqual(fresh["primary"]["decision"], "passes")
+        for report, cases in ((initial, study.EVALUATION), (fresh, study.SEPARATION)):
+            self.assertEqual(tuple(report["cases"]), cases)
+            self.assertEqual(report["calibration_sha256"], study.CALIBRATION_SHA256)
+            self.assertEqual(report["threshold"], 4.772168)
+            for case in cases:
+                for level in study.levels(case, report["stage"]):
+                    c = report["results"][case][level]
+                    self.assertEqual(c["no_nomination"]+c["accepted"]+c["rejected"], 5*256)
+                    if "joint_boundary" in c:
+                        self.assertEqual(c["joint_boundary"]-c["original_boundary"], c["gained"]-c["lost"])
+                        for name, size in (("core", 1), ("private", 2), ("attachment", 8)):
+                            stages = ("discovery_support", "discovery_score", "held_support", "held_score", "pass")
+                            self.assertEqual(sum(c.get(name+"_"+s, 0) for s in stages), size*256)
+                    if report is fresh:
+                        self.assertEqual(c["removed"]+c["retained"], c["accepted"])
+                        self.assertLessEqual(c["strict_wrong"], c["wrong_histories"])
+                        self.assertLessEqual(c["strict_supported_event"], c["initial_supported_event"])
+        self.assertEqual(fresh["results"]["graded"]["dated"]["strict_wrong"], 11)
+        self.assertEqual(fresh["results"]["intermediate"]["dated"]["strict_wrong"], 176)
