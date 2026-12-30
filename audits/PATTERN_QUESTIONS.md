@@ -22,6 +22,14 @@ Before extending a study, identify the calculations and evidence readers that th
 
 These are steps within the biography work, separate from the six subject tracks below. The third step starts from modern patterns. Track 5 asks the reverse question about ancient patterns missing in present-day panels. Preserve failed comparisons, alternative explanations and uncertainty throughout. The [continuous differentiation question](#deferred-research-decision--continuous-pattern-differentiation) remains deferred.
 
+### What a backward search can miss
+
+Starting with a pattern observed today selects for survival in the modern sample. Suppose an ancient core occurred with A and also with B. Only the combination with A survives today. Following that combination back to the core can leave the history with B entirely unseen. Counting paths from present-day patterns alone cannot estimate how often patterns branched or how many branches disappeared.
+
+Conditioning on an intact block at either end of a time series can also make ordinary recombination look like assembly or dissolution. For a group on several chromosomes, distinguish changes within each local block from changes in association between blocks. The latter also depend on assortment, population composition and sampling. The earliest period in which a test works cannot date the origin of the group.
+
+**Follow-up when interpreting possible assembly or branching.** From each recovered older core, search forward for other combinations, including those missing today. Separately compare backward searches from late samples with forward searches from independently selected early samples. Match the time spans, genetic lengths, observation masks, sampling, ancestry and geographic controls, and compare both directions under ordinary turnover. Keep the original backward result. A forward search can reveal candidates for missing branches. Establishing descent or a mechanism such as fusion or selection would require further evidence.
+
 ## Research tracks
 
 The [recognition audit](RECOGNITION.md) evaluated `atlas-catalog` on two-population regional classification and cold `4 Mb` heterozygous tract screening—questions where summing marginal allele-frequency shifts across all transversions (`CommonTV + AllRare`) is close to Bayes-optimal. Treating the stored patterns themselves (`3,131` connected rare clusters, `13,801` short-LD templates, `935` mesoscale combinations, and `14,766` copy-resolved IBD cores across `13,152` dated ancient individuals) as the primary objects of inquiry opens six questions that single-SNP marginal frequencies and pairwise `>= 12 cM` IBD screens cannot formulate alone.

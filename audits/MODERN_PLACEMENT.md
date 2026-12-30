@@ -1,0 +1,7 @@
+# Adjacent marker blocks in modern discovery
+
+The [first placement](MODERN_BACKWARD_DESIGN.md) stopped during template fitting. With the first four sites in each quarter-centimorgan half, only chromosome 21 supplied any eligible windows. The program at `35099f9` stopped before it could select any four-chromosome group. The aligned map uses Morgans converted to centimorgans, as in the original calibration.
+
+The first sites in the two halves can lie almost a quarter of a centimorgan apart even when many sites separate them. In a second, exploratory search take the **last four sites of the left half** and the **first four of the right half**. The two sets now meet at the midpoint, which gives a short local state a chance to predict the withheld sites. Their physical linkage also limits the independence of that check. Preserve the original attempt as a separate output, with counts of windows passing the frequency and correlation requirements. Keep the map, masks, fitted people, frequency and correlation thresholds, dictionary size limit, grouping algorithm, validation, controls and historical test unchanged. Fix this choice before evaluating any modern groups or scoring historical samples. If the second placement supplies no groups, record the failure and stop.
+
+In both placements selection starts from a present-day sample. Apply the [directional limits and proposed forward comparison](PATTERN_QUESTIONS.md#what-a-backward-search-can-miss) when interpreting any gain or loss.
