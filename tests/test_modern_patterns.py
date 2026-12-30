@@ -44,9 +44,15 @@ class ModernTests(unittest.TestCase):
         np.testing.assert_array_equal(fit.astype(int) + train + test, np.ones(50))
         self.assertEqual([sum(v) for v in [fit, train, test]], [10, 20, 20])
         phased = np.tile(np.array([0, 1]), (8, 50, 1))
-        earlier = templates(1, np.arange(8)/16, phased, fit)[0]
+        earlier = templates(np.arange(8)/16, phased, fit, False)[0][0]
         phased[:, ~fit] = 1
-        later = templates(1, np.arange(8)/16, phased, fit)[0]
+        later = templates(np.arange(8)/16, phased, fit, False)[0][0]
         self.assertEqual(earlier[0], 1.)
         np.testing.assert_array_equal(earlier[1], np.arange(8))
         np.testing.assert_array_equal(earlier[2], later[2])
+        expanded = np.tile(np.array([0, 1]), (16, 50, 1))
+        adjacent, counts = templates(np.arange(16)/32, expanded, fit, True)
+        self.assertEqual(counts["eligible"], 1)
+        np.testing.assert_array_equal(adjacent[0][1], np.arange(4, 12))
+        first, _ = templates(np.arange(16)/32, expanded, fit, False)
+        np.testing.assert_array_equal(first[0][1], [0, 1, 2, 3, 8, 9, 10, 11])

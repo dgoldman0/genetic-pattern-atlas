@@ -31,11 +31,12 @@ def correlation(a, b, minimum):
     return n, float((x @ y) / np.sqrt(xx * yy))
 
 
-def local_states(cm, haplotypes, fit):
+def local_states(cm, haplotypes, fit, *, adjacent=False):
     """Fit one phased state on each side of consecutive half-centimorgan intervals."""
     bins = np.floor(cm * 4).astype(int)
     for interval in np.unique(bins // 2):
-        left = np.flatnonzero(bins == 2*interval)[:4]
+        before = np.flatnonzero(bins == 2*interval)
+        left = before[-4:] if adjacent else before[:4]
         right = np.flatnonzero(bins == 2*interval + 1)[:4]
         if min(len(left), len(right)) < 4:
             continue
