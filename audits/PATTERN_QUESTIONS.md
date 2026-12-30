@@ -8,6 +8,8 @@
 
 The [overlap experiment](OVERLAP.md#testing-one-variable-pattern) shows why the question matters. A future study should use the recorded empirical cases, compare gradual and discrete explanations on withheld observations and establish how well the available data resolve intermediate states. This is a substantial follow-up to the empirical work. The current methods remain fixed.
 
+The [first 28 empirical biographies](PATTERN_LIVES.md#which-apparent-splits-or-mergers-can-we-describe) give two cases to keep in view. One proposed core had no flagged families at either member. The other had none at one member, and the proposed split involved different groups from those assessed by the stricter check. Both cases leave more basic questions about joint observations unresolved. Keep the continuous study deferred.
+
 ## Research tracks
 
 The [recognition audit](RECOGNITION.md) evaluated `atlas-catalog` on two-population regional classification and cold `4 Mb` heterozygous tract screening—questions where summing marginal allele-frequency shifts across all transversions (`CommonTV + AllRare`) is close to Bayes-optimal. Treating the stored patterns themselves (`3,131` connected rare clusters, `13,801` short-LD templates, `935` mesoscale combinations, and `14,766` copy-resolved IBD cores across `13,152` dated ancient individuals) as the primary objects of inquiry opens six questions that single-SNP marginal frequencies and pairwise `>= 12 cM` IBD screens cannot formulate alone.
@@ -43,6 +45,8 @@ The [pattern history graph](../HISTORY.md) records shared parts and proposed des
 The [simulation stress test](CONCORDANCE_STRESS.md) separates three questions. Do the same parts stay paired, can we follow the group as members change, and can we identify its predecessors? With simulated replacement and ancient gaps, providing true ancestry left most moderate pairings unresolved. Strong overlapping groups could remain traceable through complete turnover. Joint ancestry at a fusion remained unreliable even when the initial pairing recurred.
 
 In the [within-period investigation](OVERLAP.md), the original search recognized the shared pair at every simulated transition. It seldom verified all eight links to the other members. Testing the two groups together recovered many balanced splits and mergers. The follow-up reduced confusion with a single group whose members participated independently. When the two private pairs participated together less often, the single group could still mimic two groups. Distinguishing these alternatives remains an open problem for historical interpretation.
+
+The [empirical census](PATTERN_LIVES.md) applies those methods to all 28 named multichromosome histories. The [interactive biographies](pattern_lives.html) show the members of each pattern, changes through five periods, sampling locations, associations and competing explanations. Repeated associations had joint family evidence in multiple passing periods for 44 of 45 pairs of local combinations or short templates and three of 512 pairs of rare clusters.
 
 ## 2. Unsupervised outlier-to-source discovery
 

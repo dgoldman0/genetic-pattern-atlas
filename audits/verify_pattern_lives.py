@@ -140,7 +140,72 @@ def detail(row, controls):
     return stats
 
 
-def recount(folder, history):
+def cooccurrence(output, result, filename):
+    """Keep the later pair-level description separate from the primary search."""
+    with gzip.open(filename,"rt") as stream:
+        info = json.load(stream)
+    require(info["observations"]==result["observations_sha256"] and
+            info["design"]==digest(ROOT/"PATTERN_LIVES_COUNTS.md"),"Wrong descriptive comparison")
+    lookup = info["pairs"]
+    require(set(lookup)=={e["id"] for e in output["lives"]},"Missing pair counts")
+    result["pair_counts"] = dict(design=info["design"], sha256=digest(filename), modes={})
+    for mode in lives.MODES:
+        distinct = {}
+        all_links = []
+        for e in output["lives"]:
+            cells = lookup[e["id"]]
+            keys = list(combinations(range(len(e["members"])),2))
+            require(len(cells)==5 and all(len(c)==len(keys) for c in cells),"Incomplete pair counts")
+            for t,(obs,counts) in enumerate(zip(e["periods"],cells)):
+                for (i,j),(eligible,both,minor,sites) in zip(keys,counts):
+                    require(0<=sites<=both<=min(obs["hits"],obs["member_hits"][i],obs["member_hits"][j])
+                            and 0<=minor<=min(both,obs["observed_minor"])
+                            and both<=eligible<=min(obs["member_measured"][i],obs["member_measured"][j]),
+                            "Pair inconsistent with family counts")
+            measured = e["search"][mode]
+            counts = []
+            for pair in measured["repeated"]:
+                ix = keys.index(pair)
+                records = [x[ix] for x in cells]
+                counts.append(records)
+                passing = [t for t,edges in enumerate(measured["passed"]) if list(pair) in edges]
+                key = (e["scope"],*(e["members"][i] for i in pair))
+                evidence = tuple(records[t] for t in passing)
+                require(distinct.setdefault(key,(passing,evidence))==(passing,evidence), "Unequal reused links")
+                all_links.append(evidence)
+            measured["families_by_link"] = counts
+        def totals(links):
+            hits = [sum(x[1]>0 for x in rows) for rows in links]
+            return dict(n=len(hits), none=hits.count(0), once=hits.count(1), several=sum(n>=2 for n in hits),
+                        observed_minor_several=sum(sum(x[2]>0 for x in rows)>=2 for rows in links))
+        result["pair_counts"]["modes"][mode] = dict(occurrences=totals(all_links),
+                                                    distinct=totals([row[1] for row in distinct.values()]))
+
+
+def compare_support(entries, members, by_run):
+    """Descriptive cross-tabulation after scoring. Count each pair once per scope."""
+    modes = ("raw", "adjusted")
+    eligible = {mode: {} for mode in modes}
+    for entry in entries:
+        for mode in modes:
+            row = by_run[mode, 0][entry["id"]]
+            repeated = set(lives.repeated(row["passed"]))
+            for pair in lives.repeated(row["tested"]):
+                key = (entry["scope"], *(entry["members"][i] for i in pair))
+                result = pair in repeated
+                require(eligible[mode].setdefault(key, result) == result, "Inconsistent shared pair")
+    totals = {}
+    for key in sorted(set(eligible["raw"]) | set(eligible["adjusted"])):
+        kinds = sum(members[m]["tier"] == "rare_pair" for m in key[1:])
+        states = ["recurred" if eligible[m].get(key) else
+                  "below" if key in eligible[m] else "unsupported" for m in modes]
+        column = "/".join(states)
+        counts = totals.setdefault(column, [0, 0, 0])
+        counts[kinds] += 1
+    return totals
+
+
+def recount(folder, history, *, compare=False):
     require(digest(history/"graph.json")==lives.GRAPH, "Wrong graph")
     source = json.loads((history/"graph.json").read_bytes())
     reference = json.loads((ROOT/"concordance.json").read_bytes())["pins"]
@@ -197,6 +262,12 @@ def recount(folder, history):
             p["null"] = bounds(p.pop("shuffled"))
     output = dict(lives=entries, members=data["members"], sizes=data["sizes"])
     result["biographies_sha256"] = sha256(canonical_json(output).encode()).hexdigest()
+    result["primary_sha256"] = sha256((canonical_json(result)+"\n").encode()).hexdigest()
+    cooccurrence(output,result,folder/"pairs.json.gz")
+    result["biographies_sha256"] = sha256(canonical_json(output).encode()).hexdigest()
+    if compare:
+        print("Unadjusted/adjusted results by number of rare clusters (0, 1, 2)")
+        print(canonical_json(compare_support(entries, data["members"], by_run)))
     return result,output
 
 
@@ -206,8 +277,9 @@ if __name__=="__main__":
     parser.add_argument("--history",type=Path,required=True)
     parser.add_argument("--write",type=Path)
     parser.add_argument("--data",type=Path)
+    parser.add_argument("--compare", action="store_true", help="Also compare testability and recurrence by scope")
     args = parser.parse_args()
-    result, output = recount(args.folder,args.history)
+    result, output = recount(args.folder,args.history,compare=args.compare)
     raw = (canonical_json(result)+"\n").encode()
     if args.write:
         with args.write.open("xb") as f:

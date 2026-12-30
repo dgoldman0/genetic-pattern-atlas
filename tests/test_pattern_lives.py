@@ -1,12 +1,65 @@
 """Check the empirical census schedule and its separation of evidence sources."""
+from collections import Counter
+from hashlib import sha256
 from importlib.util import find_spec
 from itertools import combinations
+import json
+from pathlib import Path
 import unittest
 
 from pattern_atlas.research import lives
 
 
 class CensusTests(unittest.TestCase):
+    def test_comparison_separates_unsupported_and_measured_pairs(self):
+        from audits.verify_pattern_lives import compare_support
+        members = {k: dict(tier="rare_pair" if k != "a" else "local_combination") for k in "abc"}
+        entries = [dict(id=n, scope=scope, members=list(members))
+                   for n, scope in enumerate(("Global", "Global", "WestEurasia"))]
+        measured = [[(0, 1), (1, 2)]] * 2
+        raw = dict(tested=[[(0, 1)]] * 2, passed=[[], []])
+        adjusted = dict(tested=measured, passed=measured)
+        by_run = {(mode, 0): {e["id"]: row for e in entries}
+                  for mode, row in (("raw", raw), ("adjusted", adjusted))}
+        self.assertEqual(compare_support(entries, members, by_run),
+                         {"below/recurred": [0, 2, 0], "unsupported/recurred": [0, 0, 2]})
+
+    def test_saved_biographies_and_joint_counts(self):
+        root = Path(__file__).resolve().parents[1] / "audits"
+        summary = json.loads((root / "pattern_lives.json").read_bytes())
+        page = (root / "pattern_lives.html").read_text()
+        marker = '<script id="evidence" type="application/json">'
+        self.assertEqual(page.count(marker), 1)
+        raw = page.split(marker)[1].split("</script>", 1)[0]
+        self.assertEqual(sha256(raw.encode()).hexdigest(), summary["biographies_sha256"])
+        data = json.loads(raw)
+        entries = data["lives"]
+        self.assertEqual(len({e["id"] for e in entries}), 28)
+        self.assertEqual(len(data["members"]), 132)
+        for mode in lives.MODES:
+            seen = {}
+            for entry in entries:
+                search = entry["search"][mode]
+                self.assertEqual(search["repeat"], len(search["repeated"]))
+                for pair, rows in zip(search["repeated"], search["families_by_link"], strict=True):
+                    key = (entry["scope"], *(entry["members"][i] for i in pair))
+                    passing = [r for r, links in zip(rows, search["passed"], strict=True) if pair in links]
+                    self.assertGreaterEqual(len(passing), 2)
+                    self.assertEqual(seen.setdefault(key, passing), passing)
+            counts = Counter(min(2, sum(row[1] > 0 for row in rows)) for rows in seen.values())
+            check = summary["pair_counts"]["modes"][mode]["distinct"]
+            self.assertEqual([len(seen), counts[0], counts[1], counts[2]],
+                             [check[k] for k in ("n", "none", "once", "several")])
+            if mode == "adjusted":
+                self.assertEqual(sum(e["search"][mode]["repeat"] > 0 for e in entries), 25)
+                by_kind = Counter()
+                for (_, a, b), rows in seen.items():
+                    rare = sum(data["members"][m]["tier"] == "rare_pair" for m in (a, b))
+                    by_kind[rare, sum(row[1] > 0 for row in rows) >= 2] += 1
+                self.assertEqual(by_kind, {(0, True): 44, (0, False): 1,
+                                           (2, True): 3, (2, False): 509})
+                self.assertEqual(sum(e["search"][mode]["supported_events"] for e in entries), 0)
+
     def test_every_member_has_equal_panel_exposure(self):
         self.assertEqual(lives.panels(12), [tuple(range(12))])
         subsets = lives.panels(16)
@@ -26,6 +79,19 @@ class CensusTests(unittest.TestCase):
 
 @unittest.skipUnless(find_spec("numpy"), "Numerical models")
 class MeasurementTests(unittest.TestCase):
+    def test_pair_counts_keep_families_sites_and_observed_calls_distinct(self):
+        import numpy as np
+        from audits.pattern_lives_counts import count
+        observed = np.array([[1, 1, 1], [1, 1, 0], [1, 1, 1], [0, 1, 1]], bool)
+        flags = np.array([[1, 1, 0], [1, 1, 0], [0, 1, 1], [0, 1, 1]], bool)
+        minor = flags.copy()
+        minor[1, 0] = minor[2, 2] = False
+        sites = np.array(["A", "A", "B", "C"])
+        self.assertEqual(count(observed, flags, minor, sites),
+                         [[3, 2, 1, 1], [2, 0, 0, 0], [3, 2, 1, 2]])
+        with self.assertRaises(ValueError):
+            count(flags, observed, minor, sites)
+
     def test_no_opposite_marker_leakage(self):
         import numpy as np
         from audits.pattern_lives import recognition
