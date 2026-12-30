@@ -84,5 +84,10 @@ class WitnessTests(unittest.TestCase):
             self.assertEqual(actual["disjoint"],4)
             self.assertEqual(actual["same"],0)
             self.assertEqual(actual["connected"],5)
+            check, detail = family.repeat_for_support((*key,0))
+            self.assertEqual(actual, check)
+            self.assertEqual(detail["offered"], [4,0,0,0,0])
+            self.assertEqual(detail["repeated"], detail["offered"])
+            self.assertEqual(detail["through"], [[0,0]]*4)
         finally:
             del family.STATE[key]

@@ -88,6 +88,8 @@ class ShapeTests(unittest.TestCase):
 
     def test_disjoint_and_shared(self):
         a,b = self.example(0),self.example(4)
+        self.assertEqual(study.opportunities(a,b), ([1,0,0,0,0],[1,0,0,0,0]))
+        self.assertEqual(study.opportunities(a,self.example(1)), ([0,0,0,1,0],[0,0,0,1,0]))
         step = study.compare([a],[b])
         self.assertEqual(len(step["disjoint"]),1)
         self.assertFalse(step["same"])

@@ -160,3 +160,66 @@ def decision(actual, controls):
         state = "criteria_not_met"
     return dict(status=state, shuffle_ge_including_observed=tail, orders_ge=ordered,
                 controls_with_incomplete_support=sum(c["eligible"] != 4 for c in controls))
+
+
+def opportunities(first, second):
+    """Number of connected pairs by shared chromosome count inside one definition."""
+    if first.members != second.members:
+        raise ValueError("Opportunity needs the same enclosing pattern")
+    pairs = [0]*5
+    repeats = [0]*5
+    # A chromosome mask identifies one quartet within a definition.
+    a = [(mask,k) for k,group in first.by_shape.items() for mask in group]
+    b = [(mask,k) for k,group in second.by_shape.items() for mask in group]
+    for x, xshape in a:
+        for y, yshape in b:
+            k = (x & y).bit_count()
+            pairs[k] += 1
+            repeats[k] += xshape == yshape
+    return pairs, repeats
+
+
+def support_counts(snapshots, levels, retain=False):
+    """Post-study denominator check. Keep split-marker faces only for the observed run."""
+    boundaries = []
+    seen = []
+    for t,u in ADJACENT:
+        table = Counter()
+        holes = [[0,0] for _ in range(4)]
+        for i,(a,b) in enumerate(zip(snapshots[t],snapshots[u],strict=True)):
+            counts, hits = opportunities(a,b)
+            for k in range(5):
+                table["pairs", k] += counts[k]
+                table["repeated_pairs", k] += hits[k]
+                table["offered", k] += int(counts[k] > 0)
+                table["repeated", k] += int(hits[k] > 0)
+            if levels:
+                for s in range(1,5):
+                    x,y = (topo.complex_at(levels[j][i],s) for j in (t,u))
+                    ranks = topo.through(x,y)
+                    if retain:
+                        for f in (x,y):
+                            if any(v>n for v,n in zip(ranks,topo.betti(f)[1:])):
+                                raise ValueError("Through rank exceeds available holes")
+                    for d in range(2):
+                        holes[s-1][d] += ranks[d]
+        other = any(not (a.members & b.members) and disjoint(
+            set().union(*a.by_shape.values()),set().union(*b.by_shape.values()))
+            for a in snapshots[t] for b in snapshots[u])
+        row = {field:[table[field,k] for k in range(5)]
+               for field in ("pairs","repeated_pairs","offered","repeated")}
+        row.update(other=other, through=holes if levels else None)
+        boundaries.append(row)
+    summary = {k:[sum(x) for x in zip(*(s[k] for s in boundaries))]
+               for k in ("pairs","repeated_pairs","offered","repeated")}
+    summary["other"] = sum(s["other"] for s in boundaries)
+    if levels:
+        summary["through"] = [[sum(s["through"][k][d] for s in boundaries)
+                               for d in range(2)] for k in range(4)]
+    if retain:
+        summary["boundaries"] = boundaries
+        if levels:
+            for row in levels:
+                seen.append([[(*f,n) for f,n in sorted(faces.items())] for faces in row])
+            summary["faces"] = seen
+    return summary

@@ -5,6 +5,7 @@ import argparse
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from itertools import combinations
+import json
 import multiprocessing
 from pathlib import Path
 import sys
@@ -13,7 +14,8 @@ import numpy as np
 
 from pattern_atlas.models import topology as top
 from pattern_atlas.models.sampling import deterministic_seed
-from pattern_atlas.research import lives, topology as study
+from pattern_atlas import canonical_json
+from pattern_atlas.research import biographies, lives, topology as study
 from pattern_atlas.research.evolution import build_evolution_state
 from pattern_atlas.research.inputs import catalog_pins, load_catalog
 from pattern_atlas.research.measurements import measure_members, discovery_and_replication
@@ -176,19 +178,24 @@ def describe(counts, visible, size):
     return dict(measurable=list(map(len, top.strata(visible))), levels=details, bars=intervals)
 
 
-def trial(key):
+def trial(key, *, supplement=False):
     scope, setting, draw = key
     definitions, periods = STATE[scope,setting]
     rng = np.random.default_rng(deterministic_seed(f"topology|{scope}|{setting}|{draw}")) if draw else None
     snapshots, details, shapes = [], [], []
+    history = []
     spectra = [[0]*3 for _ in range(4)]
     for t, (strata, visible) in enumerate(periods):
         a, b = (columns(shuffled(flags, blocks, rng)) for flags,blocks in strata)
         snapshot, counts = [], Counter()
+        if supplement and setting == "split":
+            history.append([])
         for (pid, members, chroms, ix), obs in zip(definitions, visible, strict=True):
             discovery, replication = support(a, ix, 1), support(b, ix, 1)
             joint = {f:min(n, replication[f]) for f,n in discovery.items() if f in replication and f in obs}
             levels = {f:min(n,4) for f,n in joint.items()}
+            if history:
+                history[-1].append(levels)
             intervals = top.bars(levels)
             for s in range(1, 5):
                 for d, value in enumerate(top.at_level(intervals,s)):
@@ -206,7 +213,40 @@ def trial(key):
     result.update(spectra=spectra, connected=sum(sum(x.values()) for x in shapes))
     if not draw:
         result.update(shapes=shapes, details=details)
+    if supplement:
+        return result, study.support_counts(snapshots, history, retain=not draw)
     return result
+
+
+def repeat_for_support(key):
+    return trial(key, supplement=True)
+
+
+def support_replay(args, pool, result):
+    root = Path(__file__).resolve().parent
+    design = "0b3d3d0257851f2338f15d85c26ad41f4e91d420834a300df68bb934c80b6b10"
+    primary = "e2dcca1ab717434566cba8d291d4aabd0fc8bf210423e1d17f77438a8e6f197b"
+    biographies.read_pinned(root/"TOPOLOGY_SUPPORT.md", design)
+    old = json.loads(biographies.read_pinned(root/"topology_families.json", primary))
+    for k in ("schedule", "versions", "pins"):
+        if old[k] != result[k]:
+            raise ValueError(f"Changed family evidence: {k}")
+    output = dict(design=design, primary=primary, comparisons={})
+    for scope, setting in STATE:
+        label = f"{scope}/{setting}"
+        previous = old["comparisons"][label]
+        reference = [previous["actual"]]
+        if setting == "split":
+            reference += previous["controls"]
+        stats = []
+        tasks = [(scope,setting,r) for r in range(len(reference))]
+        for observed, (check, detail) in zip(reference, pool.map(repeat_for_support,tasks), strict=True):
+            if canonical_json(observed) != canonical_json(check):
+                raise ValueError("Failed to reproduce family evidence")
+            stats.append(detail)
+        output["comparisons"][label] = dict(actual=stats[0], controls=stats[1:])
+        print(label, "recounted", flush=True)
+    study.write_result(args.out, output)
 
 
 def run(args):
@@ -224,6 +264,8 @@ def run(args):
     print("Reproduced membership, roles and full-marker family counts", flush=True)
     result = dict(pins=pins, versions=versions, schedule=schedule, comparisons={})
     with ProcessPoolExecutor(args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
+        if args.support:
+            return support_replay(args, pool, result)
         for scope, setting in STATE:
             label = f"{scope}/{setting}"
             actual, *controls = pool.map(trial, [(scope,setting,i) for i in range(100)])
@@ -238,4 +280,5 @@ if __name__ == "__main__":
     for arg in ("archive","history","store","panel-dir","release-dir","out"):
         parser.add_argument("--"+arg, type=Path, required=True)
     parser.add_argument("--workers", type=int, required=True)
+    parser.add_argument("--support", action="store_true", help="Recount connected opportunities")
     run(parser.parse_args())
