@@ -21,12 +21,13 @@ from pattern_atlas.history import Catalog, HistoryGraph
 from pattern_atlas.models import association_graph as graph, overlap
 from pattern_atlas.models.dating import parse_dating_distribution
 from pattern_atlas.models.quartets import normalize, permute_features
-from pattern_atlas.models.recognition import chain_target_posterior, two_copy_carrier_posterior
+from pattern_atlas.models.observations import location_counts
 from pattern_atlas.models.sampling import deterministic_seed
 from pattern_atlas.research.chronology import horizon_index
 from pattern_atlas.research.cohorts import MACRO_REGIONS
 from pattern_atlas.research.history import REPORTS
 from pattern_atlas.research.lives import GRAPH, MODES, SCOPES, SHUFFLES, panels
+from pattern_atlas.research.measurements import measure_members
 from pattern_atlas.research.overlap import CALIBRATION_SHA256
 from pattern_atlas.research.simulation import validate_graph
 
@@ -34,71 +35,11 @@ DESIGN = Path(__file__).with_name("PATTERN_LIVES_DESIGN.md")
 DIGEST = sha256(DESIGN.read_bytes()).hexdigest()
 
 
-def recognition(spec, rows, training=None):
-    """Mask one contiguous half of the marker observations before measuring association."""
-    chain = spec["kind"] == "binary"
-    parts = spec["part_draws"] if chain else [spec["draws"]]
-    blocks = [x[rows].copy() for x in parts]
-    n = sum(x.shape[1] for x in blocks)
-    if n < 2:
-        raise ValueError("Cannot partition a single marker")
-    if training is not None:
-        offset = 0
-        for x in blocks:
-            first = np.arange(offset, offset+x.shape[1]) < n//2
-            x[training[:, None] != first] = -1
-            offset += x.shape[1]
-    if chain:
-        posterior = chain_target_posterior(blocks, spec["chain"], spec["target_states"], mode="pseudohaploid")
-    else:
-        posterior = two_copy_carrier_posterior(blocks[0], spec["model"])[:, spec["state_idx"]-1]
-    called = sum((x >= 0).sum(axis=1) for x in blocks)
-    if not np.array_equal(np.isfinite(posterior), called > 0):
-        raise ValueError("Unobserved posterior")
-    width = n if training is None else np.where(training, n//2, n-n//2)
-    return posterior.astype(np.float32), (called/width).astype(np.float32), n
-
-
-def features(st, names, rows):
-    index = {p.pattern_id:p for p in st.patterns}
-    columns = [index[k].idx for k in names]
-    split = np.empty((len(rows), len(names)), np.float32)
-    fraction = np.empty_like(split)
-    observed_minor = np.zeros_like(split, bool)
-    description = {}
-    ix = np.ix_(rows, columns)
-    full = np.where(st.o_mat[ix], st.p_mat[ix], np.nan)
-    for j, name in enumerate(names):
-        p = index[name]
-        spec = st.two_copy_specs[name]
-        original, _, n = recognition(spec, rows)
-        np.testing.assert_allclose(original, full[:, j], rtol=1e-6, atol=1e-7, equal_nan=True)
-        split[:, j], fraction[:, j], _ = recognition(spec, rows, st.is_cat[rows])
-        if p.tier == "rare_pair":
-            observed_minor[:,j] = (spec["draws"][rows] == 1).sum(axis=1) >= 2
-        if p.n_markers != n:
-            raise ValueError("Mismatch in recorded marker count")
-        description[name] = dict(chrom=int(p.chrom), tier=p.tier, start=int(p.start_bp),
-                                 end=int(p.end_bp), markers=n)
-    if not np.array_equal((full >= .80) | observed_minor, st.direct_mat[ix]):
-        raise ValueError("Mismatch in original evidence flags")
-    return description, (split, fraction), (full, st.cf_mat[ix]), st.direct_mat[ix], observed_minor
-
-
 def dated_periods(people):
     rng = np.random.default_rng(deterministic_seed("pattern-lives|dates"))
     dates = [parse_dating_distribution(m.mean_ce, m.roster.get("early"), m.roster.get("late"),
                                        m.registry.get("date")) for m in people]
     return np.array([[horizon_index(d.sample(rng)) for d in dates] for _ in range(20)])
-
-
-def geography(values, hit, measured, limit=None):
-    counts = Counter(values[hit].tolist())
-    denom = Counter(values[measured].tolist())
-    keys = sorted(denom, key=lambda name: (-counts[name], -denom[name], name))
-    if limit is not None:
-        keys = [k for k in keys if counts[k]][:limit]
-    return [[k, counts[k], denom[k]] for k in keys]
 
 
 def describe_life(entry, names, flags, minor, observed, h, draws, sites, countries, regions, controls):
@@ -126,8 +67,8 @@ def describe_life(entry, names, flags, minor, observed, h, draws, sites, countri
             four_measured=int((mask & callable4).sum()), four=int((mask & multiple).sum()),
             observed_minor=int((mask & raw).sum()), active_hits=active_hit,
             sites=len(distribution), largest_site=max(distribution.values(),default=0),
-            countries=geography(countries, selected, measured, 4),
-            regions=geography(regions, selected, measured),
+            countries=location_counts(countries, selected, measured, 4),
+            regions=location_counts(regions, selected, measured),
             date_counts=by_date[:,t].tolist(), shuffled=shuffled[:,t].tolist(),
             member_hits=positive[mask].sum(0).tolist(), member_measured=adequate[mask].sum(0).tolist()))
     return periods
@@ -296,7 +237,7 @@ def run(args):
     st = build_evolution_state(data, index_patterns(data.store), workers=args.workers,
                                retain_chains=frozenset(k for k in names if k.startswith("lc:")))
     print(f"Catalog measurements after {time.monotonic()-start:.1f} s", flush=True)
-    meta, split, full, flags, minor = features(st, names, rows)
+    meta, split, full, flags, minor = measure_members(st, names, rows)
     prepared = frames(st, rows, names, meta, entries, split, full, flags, minor, data.cohort)
     sizes = {scope:[[len(x[1]) for x in epoch] for epoch in prepared[scope,"adjusted"]] for scope in SCOPES}
     print("Marker and family checks passed", sizes, flush=True)

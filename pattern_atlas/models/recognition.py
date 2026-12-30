@@ -980,3 +980,37 @@ def single_snp_llr_matrix(
             np.where(obs == 1, l1[None, :], np.where(obs == 2, l2[None, :], 0.0)),
         )
     raise ValueError(f"Unknown obs_mode {obs_mode!r}")
+
+
+def masked_carrier_posterior(spec, rows, training=None):
+    """Score catalog members using all markers or disjoint contiguous blocks.
+
+    Rows index the supplied draw matrices. A boolean per selected row retains
+    the first half for training and the second for testing, across the entire
+    chain. Return posterior, fraction called within the block and total width.
+    """
+    if training is not None:
+        training = np.asarray(training)
+        if training.dtype != np.bool_ or training.shape != (len(rows),):
+            raise ValueError("Expected one boolean split per selected row")
+    chain = spec["kind"] == "binary"
+    parts = spec["part_draws"] if chain else [spec["draws"]]
+    blocks = [x[rows].copy() for x in parts]
+    n = sum(x.shape[1] for x in blocks)
+    if n < 2:
+        raise ValueError("Cannot partition a single marker")
+    if training is not None:
+        offset = 0
+        for x in blocks:
+            first = np.arange(offset, offset+x.shape[1]) < n//2
+            x[training[:, None] != first] = -1
+            offset += x.shape[1]
+    if chain:
+        posterior = chain_target_posterior(blocks, spec["chain"], spec["target_states"], mode="pseudohaploid")
+    else:
+        posterior = two_copy_carrier_posterior(blocks[0], spec["model"])[:, spec["state_idx"]-1]
+    called = sum((x >= 0).sum(axis=1) for x in blocks)
+    if not np.array_equal(np.isfinite(posterior), called > 0):
+        raise ValueError("Unobserved posterior")
+    width = n if training is None else np.where(training, n//2, n-n//2)
+    return posterior.astype(np.float32), (called/width).astype(np.float32), n

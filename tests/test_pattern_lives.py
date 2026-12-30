@@ -81,20 +81,20 @@ class CensusTests(unittest.TestCase):
 class MeasurementTests(unittest.TestCase):
     def test_pair_counts_keep_families_sites_and_observed_calls_distinct(self):
         import numpy as np
-        from audits.pattern_lives_counts import count
+        from pattern_atlas.models.observations import pair_counts
         observed = np.array([[1, 1, 1], [1, 1, 0], [1, 1, 1], [0, 1, 1]], bool)
         flags = np.array([[1, 1, 0], [1, 1, 0], [0, 1, 1], [0, 1, 1]], bool)
         minor = flags.copy()
         minor[1, 0] = minor[2, 2] = False
         sites = np.array(["A", "A", "B", "C"])
-        self.assertEqual(count(observed, flags, minor, sites),
+        self.assertEqual(pair_counts(observed, flags, minor, sites),
                          [[3, 2, 1, 1], [2, 0, 0, 0], [3, 2, 1, 2]])
         with self.assertRaises(ValueError):
-            count(flags, observed, minor, sites)
+            pair_counts(flags, observed, minor, sites)
 
     def test_no_opposite_marker_leakage(self):
         import numpy as np
-        from audits.pattern_lives import recognition
+        from pattern_atlas.models.recognition import masked_carrier_posterior
         from pattern_atlas.models.recognition import ChainModel, TwoCopyModel
         model = TwoCopyModel(np.array([[.1,.2,.3],[.8,.9,.7]]),np.array([.8,.2]))
         chain = ChainModel((model,model),(np.array([[.8,.2],[.2,.8]]),),(.1,))
@@ -103,7 +103,7 @@ class MeasurementTests(unittest.TestCase):
         for spec in (dict(kind="binary", chain=chain, target_states=(1,1), part_draws=[x.copy(),x.copy()]),
                      dict(kind="two_copy", model=model, state_idx=1, draws=x.copy())):
             rows = np.arange(4)
-            p, f, n = recognition(spec,rows,mask)
+            p, f, n = masked_carrier_posterior(spec,rows,mask)
             np.testing.assert_array_equal(f,np.ones(4))
             self.assertGreater(p[1],p[0])
             self.assertGreater(p[2],p[3])
@@ -113,9 +113,9 @@ class MeasurementTests(unittest.TestCase):
                 outside = mask[:,None] != (np.arange(pos,pos+3)<n//2)
                 b[outside] = -1
                 pos += 3
-            np.testing.assert_array_equal(p,recognition(spec,rows,mask)[0])
+            np.testing.assert_array_equal(p,masked_carrier_posterior(spec,rows,mask)[0])
             blocks[0][0] = -1
-            self.assertTrue(np.isnan(recognition(spec,rows,mask)[0][0]))
+            self.assertTrue(np.isnan(masked_carrier_posterior(spec,rows,mask)[0][0]))
 
     def test_network_and_unsupported_period(self):
         from audits.pattern_lives import network

@@ -2,8 +2,7 @@
 from __future__ import annotations
 
 import argparse
-from collections import Counter, defaultdict
-import gzip
+from collections import Counter
 from hashlib import sha256
 from itertools import combinations
 import json
@@ -11,7 +10,6 @@ from pathlib import Path
 from statistics import median
 
 from pattern_atlas import canonical_json
-from pattern_atlas.models import overlap
 from pattern_atlas.research import lives
 from pattern_atlas.research.history import REPORTS
 from pattern_atlas.research.overlap import CALIBRATION_SHA256
@@ -26,85 +24,6 @@ def digest(path):
 def require(value, reason):
     if not value:
         raise ValueError(reason)
-
-
-def check_events(groups, events):
-    require(len(groups)==5, "Wrong period count")
-    for kind,t,left,u,right in events:
-        require(0 <= t < u < 5 and all(x in groups[t] for x in left)
-                and all(x in groups[u] for x in right), "Unknown endpoints")
-        expected = {"fusion":(2,1,1), "branching":(1,2,1), "continuation":(1,1,1), "reassembly":(1,1,2)}
-        require((len(left),len(right),u-t)==expected.get(kind), "Wrong event")
-        if kind in ("branching","fusion"):
-            (whole,), (a,b) = (left,right) if kind=="branching" else (right,left)
-            require(set(a)&set(b) and set(a)|set(b)==set(whole), "Bad partition")
-        elif kind=="continuation":
-            require(len(set(left[0])&set(right[0]))>=3, "Bad continuation")
-        else:
-            require(left==right and left[0] not in groups[t+1], "Missing intervening gap")
-
-
-def check_search(row, n):
-    all_pairs = set(combinations(range(n),2))
-    for measured, passed, groups in zip(row["tested"],row["passed"],row["groups"],strict=True):
-        a, b = set(map(tuple,measured)), set(map(tuple,passed))
-        require(len(a)==len(measured) and len(b)==len(passed) and
-                lives.shared_links(groups) <= b <= a <= all_pairs, "Inconsistent measurement counts")
-        for g in groups:
-            require(len(g)>=4 and g==sorted(set(g)), "Malformed group")
-            for extra in set(range(n))-set(g):
-                require(any(tuple(sorted((extra,j))) not in b for j in g), "Nonmaximal group")
-    check_events(row["groups"], row["events"])
-    for p, subset in zip(row["panels"],lives.panels(n),strict=True):
-        require(list(subset)==p["index"] and len(p["checks"])==5, "Changed panel or period")
-        confirmed = {}
-        for t, r in enumerate(p["checks"]):
-            c = r["choice"]
-            require(0 <= r["eligible"] <= 41580, "Wrong search size")
-            if c is not None:
-                require(len(c)==len(set(c))==6 and set(c)<=set(range(12)) and r["eligible"], "Invalid choice")
-            else:
-                require(r["score"] is None, "Unnominated score")
-            require(r["joint"] == (r["score"] is not None and r["score"]>4.772168), "Cutoff mismatch")
-            require(not r["strict"] or r["joint"], "Unverified separation")
-            if r["joint"]:
-                groups = [list(q) for q in overlap.proposals(c)]
-                require(all(g in p["groups"][t] for g in groups), "Missing proposal")
-                if r["strict"]:
-                    confirmed[t] = groups
-        check_events(p["groups"],p["events"])
-        supported = [e for e in p["events"] if (e[0]=="branching" and confirmed.get(e[3])==e[4])
-                     or (e[0]=="fusion" and confirmed.get(e[1])==e[2])]
-        require(supported==p["supported"], "Wrong supported events")
-
-
-def verify_entry(entry, graph, data):
-    members = entry["members"]
-    source = graph[entry["key"]]
-    require(entry["key"]==source["context"]+"/"+entry["id"] and source["evidence"]==entry["source"]
-            and source["record"]==entry["record"],"Changed history")
-    require(entry["scope"]==source["context"].split(":")[1].split("_")[0], "Geographic mismatch")
-    chroms = [data["members"][m]["chrom"] for m in members]
-    require(chroms==sorted(set(chroms)), "Repeated chromosome")
-    for t,(obs,p) in enumerate(zip(entry["periods"],source["periods"],strict=True)):
-        require(set(members[i] for i in obs["active"])==set(p["active_members"])
-                and p["state"]==obs["state"] and p["measures"]==obs["strength"], "Wrong active membership")
-        n = data["sizes"][entry["scope"]][t][1]
-        require(n==obs["families"] and 0<=obs["observed_minor"]<=obs["hits"]<=obs["measured"]<=n
-                and 0<=obs["four"]<=min(obs["hits"],obs["four_measured"]) and
-                obs["four_measured"]<=obs["measured"], "Wrong family denominators")
-        require(sum(q[1] for q in obs["regions"])==obs["hits"] and
-                sum(q[2] for q in obs["regions"])==obs["measured"], "Geography mismatch")
-        require(0<=obs["sites"]<=obs["hits"] and obs["largest_site"]<=obs["hits"] and
-                obs["sites"]*obs["largest_site"]>=obs["hits"], "Site mismatch")
-        require((len(obs["active"])<2 and obs["active_hits"] is None) or
-                (len(obs["active"])>=2 and 0<=obs["active_hits"]<=obs["hits"]), "Empty set treated as absence")
-        require(len(obs["member_hits"])==len(obs["member_measured"])==len(members)
-                and all(0<=a<=b<=n for a,b in zip(obs["member_hits"],obs["member_measured"])), "Bad member count")
-        require(len(obs["date_counts"])==20 and len(obs["shuffled"])==lives.SHUFFLES
-                and all(0<=c<=n for c in obs["shuffled"]), "Wrong count of controls")
-    totals = [sum(h) for h in zip(*(p["date_counts"] for p in entry["periods"]))]
-    require(set(totals)=={sum(p["hits"] for p in entry["periods"])}, "Dating changed the total")
 
 
 def summarize(entries, cells):
@@ -142,26 +61,15 @@ def detail(row, controls):
 
 def cooccurrence(output, result, filename):
     """Keep the later pair-level description separate from the primary search."""
-    with gzip.open(filename,"rt") as stream:
-        info = json.load(stream)
-    require(info["observations"]==result["observations_sha256"] and
-            info["design"]==digest(ROOT/"PATTERN_LIVES_COUNTS.md"),"Wrong descriptive comparison")
-    lookup = info["pairs"]
-    require(set(lookup)=={e["id"] for e in output["lives"]},"Missing pair counts")
-    result["pair_counts"] = dict(design=info["design"], sha256=digest(filename), modes={})
+    design = digest(ROOT/"PATTERN_LIVES_COUNTS.md")
+    lookup = lives.read_pairs(output["lives"], filename.read_bytes(), result["observations_sha256"], design)
+    result["pair_counts"] = dict(design=design, sha256=digest(filename), modes={})
     for mode in lives.MODES:
         distinct = {}
         all_links = []
         for e in output["lives"]:
             cells = lookup[e["id"]]
             keys = list(combinations(range(len(e["members"])),2))
-            require(len(cells)==5 and all(len(c)==len(keys) for c in cells),"Incomplete pair counts")
-            for t,(obs,counts) in enumerate(zip(e["periods"],cells)):
-                for (i,j),(eligible,both,minor,sites) in zip(keys,counts):
-                    require(0<=sites<=both<=min(obs["hits"],obs["member_hits"][i],obs["member_hits"][j])
-                            and 0<=minor<=min(both,obs["observed_minor"])
-                            and both<=eligible<=min(obs["member_measured"][i],obs["member_measured"][j]),
-                            "Pair inconsistent with family counts")
             measured = e["search"][mode]
             counts = []
             for pair in measured["repeated"]:
@@ -211,7 +119,6 @@ def recount(folder, history, *, compare=False):
     reference = json.loads((ROOT/"concordance.json").read_bytes())["pins"]
     data = json.loads((folder/"observations.json").read_bytes())
     ledger = folder/"networks.jsonl.gz"
-    require(digest(ledger)==data["ledger_sha256"], "Ledger digest mismatch")
     expected = {k:reference[k] for k in ("collection","panel_npz","panel_tsv","markers_snp",
                                         "merge_manifest","store_manifest")}
     require(data["pins"]==dict(**expected, **REPORTS, graph=lives.GRAPH,
@@ -228,22 +135,10 @@ def recount(folder, history, *, compare=False):
             "Wrong primary cohorts")
     for e in entries:
         require(set(e["members"])==set(source["patterns"][e["id"]]), "Definition mismatch")
-        verify_entry(e,graph,data)
+        lives.verify_entry(e,graph,data)
         e["composition"] = lives.active_membership(e["periods"])
         e["search"] = {}
-    by_run = defaultdict(dict)
-    with gzip.open(ledger,"rt") as stream:
-        for scope in lives.SCOPES:
-            for mode in lives.MODES:
-                for r in range(lives.SHUFFLES+1):
-                    for e in entries:
-                        if e["scope"] != scope:
-                            continue
-                        row = json.loads(next(stream))
-                        require((row["id"],row["mode"],row["control"])==(e["id"],mode,r),"Wrong trial order")
-                        check_search(row,len(e["members"]))
-                        by_run[mode,r][e["id"]] = row
-        require(not stream.readline(),"Unexpected trials")
+    by_run = lives.read_networks(data, ledger.read_bytes())
     result = {k:v for k,v in data.items() if k not in ("members","lives")}
     result.update(observations_sha256=digest(folder/"observations.json"),definitions=len(entries),
                   constituents=len(data["members"]),profiles=sum(len(x) for x in by_run.values()),
