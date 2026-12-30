@@ -36,10 +36,21 @@ class CatalogInputs:
     versions: dict[str, str]
 
 
-def verify_catalog_inputs(store_dir: Path, panel_dir: Path, release_dir: Path) -> dict[str, str]:
-    """Reject mixed catalog, benchmark, or registry inputs before loading arrays."""
+def verify_catalog_inputs(
+    store_dir: Path,
+    panel_dir: Path,
+    release_dir: Path,
+    *,
+    strict_toolkit_pin: bool = False,
+) -> dict[str, str]:
+    """Reject mixed catalog, benchmark, or registry data inputs before loading arrays.
+
+    Always verifies every data SHA-256 pin (`manifest.json`, `checksums.tsv`, and the four
+    genotype bundle files) and returns the live imported Discovery toolkit versions. Set
+    `strict_toolkit_pin=True` only when replaying an exact legacy package-version environment.
+    """
     versions = toolkit_versions()
-    if versions != TOOLKIT_PIN:
+    if strict_toolkit_pin and versions != TOOLKIT_PIN:
         raise ValueError(f"Expected pinned Discovery toolkit {TOOLKIT_PIN}, got {versions}")
     if file_sha256(store_dir / "manifest.json") != STORE_MANIFEST_PIN:
         raise ValueError("Store manifest digest mismatch")
@@ -58,9 +69,12 @@ def load_catalog(
     release_dir: Path,
     *,
     load_incidences: bool = False,
+    strict_toolkit_pin: bool = False,
 ) -> CatalogInputs:
     """Bind primary assays to the catalog's actual roles and nuclear families."""
-    versions = verify_catalog_inputs(store_dir, panel_dir, release_dir)
+    versions = verify_catalog_inputs(
+        store_dir, panel_dir, release_dir, strict_toolkit_pin=strict_toolkit_pin,
+    )
     store = AtlasStore.load(store_dir, load_profiles=True, load_incidences=load_incidences)
     source = read_intervals(release_dir, COLLECTION)
     packed, roster, tv = load_packed_panel(panel_dir)

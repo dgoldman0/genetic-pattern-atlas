@@ -176,6 +176,98 @@ class CatalogTests(unittest.TestCase):
                         inputs.load_catalog(*dirs)
             load.assert_not_called()
 
+    def test_strict_toolkit_pin_opt_in_preserves_data_digests(self):
+        from pattern_atlas.research import inputs
+
+        pins = {"manifest.json": inputs.STORE_MANIFEST_PIN, "checksums.tsv": inputs.COLLECTION,
+                "markers.snp": inputs.GRID, **inputs.PINS["catalog"]}
+        newer = {"adaptive_kinship": "0.5.0", "genetic_network": "0.9.0", "genetic_kinship": "0.2.6"}
+        dirs = Path("store"), Path("panel"), Path("release")
+        with patch.object(inputs, "toolkit_versions", return_value=newer), \
+                patch.object(inputs, "file_sha256", side_effect=lambda p: pins[p.name]):
+            # Default accepts newer toolkit while verifying every data SHA-256 and reporting live versions
+            self.assertEqual(inputs.verify_catalog_inputs(*dirs), newer)
+            with self.assertRaisesRegex(ValueError, "Expected pinned Discovery toolkit"):
+                inputs.verify_catalog_inputs(*dirs, strict_toolkit_pin=True)
+
+    def test_fit_and_score_chrom_matches_direct_models_and_respects_masks(self):
+        import numpy as np
+        from pattern_atlas.models.recognition import RareCluster
+        from pattern_atlas.research.patterns import fit_and_score_chrom
+
+        rng = np.random.default_rng(17)
+        # Synthetic packed panel: 40 individuals x 16 markers (4 packed bytes/row, 2 bits/marker: 0->0, 2->1, 3->miss)
+        n_ind = 40
+        dos = np.zeros((n_ind, 16), dtype=np.uint8)
+        # First 10 people carry a rare cluster on cols 0..2 and coupled windows on cols 4..9 and 10..15
+        dos[:10, 0:3] = 2
+        dos[:10, 4:10] = 2
+        dos[:10, 10:16] = 2
+        dos[35:, :] = 3  # 5 completely missing rows
+        packed = np.zeros((n_ind, 4), dtype=np.uint8)
+        for j in range(16):
+            packed[:, j // 4] |= (dos[:, j] << (6 - 2 * (j % 4)))
+        positions = {j: 1_000_000 + j * 1000 for j in range(16)}
+        clusters = [
+            RareCluster(
+                "rcl_ok", 1,
+                np.array([0, 1, 2], dtype=np.int64),
+                np.array([1_000_000, 1_001_000, 1_002_000], dtype=np.int64),
+                np.array([0.1, 0.11, 0.12], dtype=np.float64),
+                np.array([1, 1, 1], dtype=np.int8),
+                np.array([0.02, 0.02, 0.02], dtype=np.float64),
+                ("v1", "v2"),
+                ((0, 1), (1, 2)),
+            ),
+        ]
+        windows = [
+            {"vids": ["w1"], "start_cm": 1.0, "end_cm": 1.5, "cols": np.arange(4, 10),
+             "p_ref": np.full(6, 0.25), "seq": np.ones((1, 6), dtype=np.int8)},
+            {"vids": ["w2"], "start_cm": 2.0, "end_cm": 2.5, "cols": np.arange(10, 16),
+             "p_ref": np.full(6, 0.25), "seq": np.ones((1, 6), dtype=np.int8)},
+        ]
+        combinations = [{"vid": "lc1", "parts": ["w1", "w2"], "search": {}}]
+        rows = np.arange(n_ind, dtype=np.int64)
+        train = np.arange(30, dtype=np.int64)
+        blk = fit_and_score_chrom(
+            packed, rows, train, 1, windows, clusters, combinations, positions,
+            min_cluster_called=2, min_window_obs=6, return_specs=True,
+        )
+        self.assertEqual(blk.pattern_ids, ("rcl_ok:h1", "lc:lc1"))
+        self.assertEqual(blk.tiers, ("rare_pair", "local_combination"))
+        self.assertEqual(len(blk.specs), 2)
+        self.assertTrue(np.all(blk.posterior[:10, 0] > 0.90))
+        self.assertTrue(np.all(blk.posterior[10:35, 0] < 0.20))
+        self.assertTrue(np.all(blk.posterior[:10, 1] > 0.90))
+        self.assertTrue(np.all(blk.posterior[10:35, 1] < 0.20))
+        self.assertTrue(np.all(~blk.observed[35:, :]))
+        self.assertTrue(np.all(blk.minor_count[:10, 0] == 3))
+        self.assertTrue(np.all(blk.minor_count[:, 1] == -1))
+        # Exact parity with direct fit_rare_cluster + two_copy_carrier_posterior
+        from pattern_atlas.models.recognition import fit_rare_cluster, two_copy_carrier_posterior
+        direct_dr = (dos[:, 0:3] == 2).astype(np.int8)
+        direct_dr[dos[:, 0:3] == 3] = -1
+        direct_mod = fit_rare_cluster(direct_dr[train], clusters[0].p_ref_minor, max_k=2)
+        direct_post = two_copy_carrier_posterior(direct_dr, direct_mod, mode="pseudohaploid")[:, 0]
+        np.testing.assert_allclose(blk.posterior[:, 0], direct_post.astype(np.float32), equal_nan=True)
+        # Masked chr6 MHC region (25-35 Mb) must be excluded cleanly
+        mhc_pos = {j: 30_000_000 + j * 1000 for j in range(16)}
+        mhc_cl = [
+            RareCluster(
+                "rcl_mhc", 6,
+                np.array([0, 1, 2], dtype=np.int64),
+                np.array([30_000_000, 30_001_000, 30_002_000], dtype=np.int64),
+                np.array([0.1, 0.11, 0.12], dtype=np.float64),
+                np.array([1, 1, 1], dtype=np.int8),
+                np.array([0.02, 0.02, 0.02], dtype=np.float64),
+                ("vm1",),
+                ((0, 1),),
+            ),
+        ]
+        blk_mhc = fit_and_score_chrom(packed, rows, train, 6, [], mhc_cl, [], mhc_pos)
+        self.assertEqual(blk_mhc.pattern_ids, ())
+        self.assertEqual(blk_mhc.posterior.shape, (n_ind, 0))
+
     def test_catalog_uses_the_same_screened_roster_and_release_once(self):
         from pattern_atlas.research import inputs
 

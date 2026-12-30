@@ -360,6 +360,25 @@ class RecognitionModelTests(unittest.TestCase):
         self.assertGreater(float(post[2, 0]), 0.5)
         self.assertLess(float(post[3, 0]), 0.05)
 
+    def test_em_frequency_subset_handles_missing_and_recovers_frequency(self):
+        np = self.np
+        rec = self.rec
+        rng = np.random.default_rng(109)
+        theta = np.array([[0.01, 0.01, 0.01, 0.01], [0.95, 0.95, 0.95, 0.95]])
+        mod = rec.TwoCopyModel(theta=theta, pi=np.array([0.95, 0.05]))
+        # Empty and all-missing subsets return zeros cleanly
+        np.testing.assert_array_equal(rec.em_frequency_subset(np.empty((0, 4), np.int8), mod), [0.0])
+        np.testing.assert_array_equal(rec.em_frequency_subset(np.full((8, 4), -1, np.int8), mod), [0.0])
+        # Simulate 400 individuals with 20% chromosome frequency (36% diploid carriers) under 50% missingness
+        n = 400
+        z1 = rng.random(n) < 0.20
+        z2 = rng.random(n) < 0.20
+        p_draw = 0.5 * (theta[z1.astype(int)] + theta[z2.astype(int)])
+        draws = (rng.random((n, 4)) < p_draw).astype(np.int8)
+        draws[rng.random((n, 4)) < 0.50] = -1
+        pi_hat = rec.em_frequency_subset(draws, mod)
+        self.assertAlmostEqual(float(pi_hat[0]), 0.20, delta=0.05)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -32,12 +32,13 @@ from pattern_atlas.models.baselines import build_pc_strata, fit_loco_pca_suite, 
 from pattern_atlas.models.recognition import (
     RareCluster,
     TwoCopyModel,
-    fit_two_copy_em,
     chain_log_marginal,
     chain_target_posterior,
+    em_frequency_subset,
     fit_chain_model,
     fit_rare_cluster,
     fit_short_ld_two_copy,
+    fit_two_copy_em,
     leave_one_marker_out_predictions,
     polarize_minor_draws,
     two_copy_carrier_posterior,
@@ -168,26 +169,7 @@ def _em_era_freq(
     alpha_pi: float = 0.25,
 ) -> np.ndarray:
     """Coverage-unbiased chromosome haplotype frequencies via frozen-theta two-copy EM."""
-    s = base_model.n_states
-    if len(draws) == 0 or not (draws >= 0).any():
-        return np.zeros(s - 1, dtype=np.float64)
-    prior_pi = np.full(s, 1e-4, dtype=np.float64)
-    prior_pi[0] = 1.0 - 1e-4 * (s - 1)
-    init_pi = np.full(s, 0.05 / max(s - 1, 1), dtype=np.float64)
-    init_pi[0] = 0.95
-    mod, _, _ = fit_two_copy_em(
-        draws,
-        theta_init=base_model.theta,
-        pi_init=init_pi,
-        p_bg_prior=base_model.theta[0],
-        error=base_model.error,
-        n_iter=15,
-        update_theta=False,
-        update_bg=False,
-        pi_prior=prior_pi,
-        alpha_pi=alpha_pi,
-    )
-    return mod.pi[1:]
+    return em_frequency_subset(draws, base_model, alpha_pi=alpha_pi)
 
 
 def _binary_any_pair_hit(minor_draws: np.ndarray, pairs: tuple[tuple[int, int], ...]) -> tuple[np.ndarray, np.ndarray]:

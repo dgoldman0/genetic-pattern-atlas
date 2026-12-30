@@ -895,6 +895,42 @@ def two_copy_carrier_posterior(
     return out
 
 
+def em_frequency_subset(
+    draws: np.ndarray,
+    base_model: TwoCopyModel,
+    *,
+    alpha_pi: float = 0.25,
+    n_iter: int = 15,
+) -> np.ndarray:
+    """Estimate coverage-unbiased haplotype chromosome frequencies on any subset via frozen-theta EM.
+
+    Holds `base_model.theta` (both background and fitted haplotype profiles) fixed and updates
+    only the state frequency vector `pi` under a weak Dirichlet prior (`alpha_pi` toward `1e-4`
+    per non-background state) so empty subsets stay near zero while observed subsets avoid
+    quadratic missingness bias. Returns shape `(S - 1,)`.
+    """
+    s = base_model.n_states
+    if len(draws) == 0 or not (draws >= 0).any():
+        return np.zeros(s - 1, dtype=np.float64)
+    prior_pi = np.full(s, 1e-4, dtype=np.float64)
+    prior_pi[0] = 1.0 - 1e-4 * (s - 1)
+    init_pi = np.full(s, 0.05 / max(s - 1, 1), dtype=np.float64)
+    init_pi[0] = 0.95
+    mod, _, _ = fit_two_copy_em(
+        draws,
+        theta_init=base_model.theta,
+        pi_init=init_pi,
+        p_bg_prior=base_model.theta[0],
+        error=base_model.error,
+        n_iter=n_iter,
+        update_theta=False,
+        update_bg=False,
+        pi_prior=prior_pi,
+        alpha_pi=alpha_pi,
+    )
+    return mod.pi[1:]
+
+
 def leave_one_marker_out_predictions(
     draws: np.ndarray,
     model: TwoCopyModel,
