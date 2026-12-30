@@ -27,7 +27,7 @@ from pattern_atlas.research.chronology import horizon_index
 from pattern_atlas.research.cohorts import MACRO_REGIONS
 from pattern_atlas.research.history import REPORTS
 from pattern_atlas.research.lives import GRAPH, MODES, SCOPES, SHUFFLES, panels
-from pattern_atlas.research.measurements import measure_members
+from pattern_atlas.research.measurements import discovery_and_replication, measure_members
 from pattern_atlas.research.overlap import CALIBRATION_SHA256
 from pattern_atlas.research.simulation import validate_graph
 
@@ -207,7 +207,6 @@ def timelines(history):
 
 
 def run(args):
-    from pattern_atlas.builders.partition import representative_rows
     from pattern_atlas.research.evolution import build_evolution_state
     from pattern_atlas.research.inputs import STORE_MANIFEST_PIN, catalog_pins, load_catalog
     from pattern_atlas.research.patterns import index_patterns
@@ -230,9 +229,8 @@ def run(args):
     if len(names)!=132:
         raise ValueError("Unexpected constituent count")
     print("Catalog, graph and named histories verified", len(entries), len(names), flush=True)
-    cat = [data.cohort.index_by_person[r[5]] for r in representative_rows(data.plan["roles"]["catalog"])]
-    rows = np.array(cat + data.cohort.fit_only.tolist())
-    if len(cat)!=8273 or len(rows)!=10126 or len({data.cohort.members[i].family for i in rows})!=len(rows):
+    rows = discovery_and_replication(data)
+    if len(data.cohort.fit_only) != 1853 or len(rows) != 10126:
         raise ValueError("Wrong family partition")
     st = build_evolution_state(data, index_patterns(data.store), workers=args.workers,
                                retain_chains=frozenset(k for k in names if k.startswith("lc:")))

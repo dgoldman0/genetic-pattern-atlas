@@ -43,3 +43,15 @@ def measure_members(st, names, rows):
         description[name] = dict(chrom=int(p.chrom), tier=p.tier, start=int(p.start_bp),
                                  end=int(p.end_bp), markers=n)
     return description, (split, fraction), (full, st.cf_mat[ix]), flags, observed_minor
+
+
+def discovery_and_replication(data):
+    """One catalog representative per family followed by the separate fit families."""
+    from ..builders.partition import representative_rows
+
+    cohort = data.cohort
+    cat = [cohort.index_by_person[r[5]] for r in representative_rows(data.plan["roles"]["catalog"])]
+    rows = np.array(cat + cohort.fit_only.tolist())
+    if len({cohort.members[i].family for i in rows}) != len(rows):
+        raise ValueError("Repeated family in association comparison")
+    return rows
