@@ -4,6 +4,8 @@ Genetic Pattern Atlas asks which allele patterns recur together in sparse ancien
 
 **[Explore 28 empirical pattern biographies](audits/pattern_lives.html)** or read the [study report](audits/PATTERN_LIVES.md). In 25 patterns, at least one pair of constituents passed the adjusted association test in two or more periods. The biographies show when the same families also had evidence for both members, which sites contributed and how the interpretation changes with ancestry adjustment.
 
+The [adopted research sequence](audits/PATTERN_QUESTIONS.md#adopted-sequence-for-pattern-biographies) connects these biographies to history queries, examines two ancient patterns in depth and traces independently selected modern patterns backward through time.
+
 **Deferred research question.** Revisit [continuous pattern differentiation](audits/PATTERN_QUESTIONS.md#deferred-research-decision--continuous-pattern-differentiation) when an empirical biography reaches a limit because the present methods cannot distinguish one variable pattern from two diverging patterns.
 
 A short stretch of DNA can occur inside several longer haplotypes. People who share the middle may differ on either flank. The atlas searches for combinations directly by asking how often both flanks occur among people who match the middle. Each qualifying combination becomes a pattern in its own right, with links to its parts and the observations behind it. The search can start anywhere with enough observations, including stretches where no pair of relatives has been identified.
