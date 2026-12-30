@@ -80,10 +80,10 @@ def run(args):
     for rank, g in enumerate(chosen):
         held = mean_links(y, g)
         carriers = z[:, g].all(axis=1)
-        counts = Counter(labels[validate][carriers].tolist())
+        complete_by_population = Counter(labels[validate][carriers].tolist())
         groups.append(dict(windows=g, discovery=mean_links(x, g), validation=held,
                            controls=control_range(held, controls[rank]),
-                           complete=int(carriers.sum()), by_population=dict(counts)))
+                           complete=int(carriers.sum()), by_population=dict(complete_by_population)))
     report = dict(pins=dict(manifest=phase3.MANIFEST, grid=GRID, design=phase3.digest(DESIGN),
                             placement=phase3.digest(DESIGN.with_name("MODERN_PLACEMENT.md"))),
                   placement=args.placement, counts=counts,
