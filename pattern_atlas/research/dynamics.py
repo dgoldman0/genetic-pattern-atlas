@@ -195,6 +195,7 @@ def _fit_one_chrom_cis(chrom: int, ctx: dict[str, Any] | None = None) -> dict[st
                 "start_bp": int(w["start_bp"]),
                 "end_bp": int(w["end_bp"]),
                 "n_markers": int(len(cols)),
+                "pi_prior": float(np.clip(1.0 - (1.0 - mod.pi[r_idx + 1]) ** 2, 1e-4, 1.0 - 1e-4)),
                 "p": p_col,
                 "obs": obs,
                 "cf": cf,
