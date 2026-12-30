@@ -1,13 +1,13 @@
-% Build from paper/ with make. The figures use the committed aggregate results.
+% Build from paper/ with make. All figures are generated from SHA-256-verified archived results.
 \documentclass[11pt]{article}
 \usepackage[letterpaper,margin=0.81in]{geometry}
 \usepackage[T1]{fontenc}
-\usepackage{lmodern,microtype,booktabs,graphicx,xcolor}
+\usepackage{lmodern,microtype,booktabs,array,tabularx,graphicx,placeins,xcolor}
 \usepackage[numbers,sort&compress]{natbib}
 \usepackage{hyperref}
 \hypersetup{colorlinks=true,linkcolor=blue!45!black,citecolor=blue!45!black,
   urlcolor=blue!45!black,pdfauthor={Daniel S. Goldman},
-  pdftitle={What persists in the human pangenome?}}
+  pdftitle={Local memory and demographic bundling in the human autosomal pangenome}}
 \renewcommand{\topfraction}{0.88}
 \renewcommand{\bottomfraction}{0.65}
 \renewcommand{\textfraction}{0.10}
@@ -15,458 +15,543 @@
 \clubpenalty=10000
 \widowpenalty=10000
 \displaywidowpenalty=10000
-\setlength{\bibsep}{1pt}
+\setlength{\bibsep}{0pt}
 \renewcommand{\bibfont}{\footnotesize}
-\newcommand{\atlas}[2]{\href{https://github.com/dgoldman0/genetic-pattern-atlas/blob/d63b994a7f689199bce53e9db1fc5a78c6948904/audits/#1}{#2}}
-\title{What persists in the human pangenome?}
-\author{Daniel S. Goldman\\\href{https://orcid.org/0000-0003-2835-3521}{ORCID 0000-0003-2835-3521}}
-\date{Draft \enspace$\cdot$\enspace December 30, 2026}
+\newcommand{\atlas}[2]{\href{https://github.com/dgoldman0/genetic-pattern-atlas/blob/c772c19291077f4d2099e484a4117848124218e4/audits/#1}{#2}}
+\title{Local memory and demographic bundling\\in the human autosomal pangenome}
+\author{Daniel S. Goldman\\\href{https://orcid.org/0000-0003-2835-3521}{ORCID: 0000-0003-2835-3521}}
+\date{December 30, 2026}
 
 \begin{document}
 \maketitle
 
 \begin{abstract}
-Every allele that distinguished a human haplotype five thousand
-years ago could still be with us today, even if the haplotype
-itself had long since disappeared. How much of the earlier
-arrangement could we recover from the combinations that remain?
-In a survey of 13,152 dated human genomes, the strongest clue to
-which neighboring stretches of a chromosome had been most closely
-associated before 1000~BCE often came from genomes more than a
-millennium younger. The later association identified the earlier
-pair in 60\% of informative comparisons, where proximity on the
-genetic map identified 36\%. Even across chromosomes we found
-relationships that were easy to miss if we followed only intact
-combinations. Two members of a group on sixteen chromosomes
-appeared to leave it together and later to return. During their
-apparent absence we could still predict them from two other
-members after allowing for broad differences in ancestry. The
-history of the four had become obscured by that of the sixteen.
+Every allele that distinguished an ancient human haplotype can still
+circulate today, long after recombination and independent assortment
+have dismantled the haplotype itself. Present-day pangenome references
+catalog surviving sequences, yet leave open whether multi-locus
+combinations persist as evolutionary units. Across 13,152 dated ancient
+genomes, human autosomes evolve on two opposing rhythms. Along
+chromosomes, short haplotypes preserve physical memory across millennia:
+early organization forecasts later sub-block structure better than
+genetic-map order, and surviving associations recover which neighboring
+stretches were coupled before 1000~BCE in 60\% of informative blocks
+versus 36\% for map proximity. When linked combinations break apart,
+their surviving segments scatter without preferentially forming new
+partners. Across chromosomes, apparent late assembly collapses under
+fixed geography (150 of 153 persistent splits remain stable), and
+ancestry-matched substitutes reproduce nearly the entire unadjusted
+signal of a sixteen-chromosome constellation (15.2\% versus 16.3\% error
+reduction). Even so, broad constellations can conceal tighter nested
+sub-modules, while overlap tracking chains complete turnover after
+predictive identity vanishes. Unlike bacterial pangenomes anchored to a
+vertical clonal chromosome, recombining human autosomes sustain
+continuity through durable local bricks and compact nested
+sub-structures rather than intact genome-wide lineages.
 \end{abstract}
 
-\noindent\textbf{Keywords}\quad ancient DNA, human pangenome, haplotypes,
-linkage disequilibrium, recombination
+\noindent\textbf{Keywords:} ancient DNA, human pangenome, haplotypes,
+linkage disequilibrium, recombination, population structure
 
-\section{When the parts outlast the combination}
+\section{Organizational persistence beyond sequence survival}
 
-In human genomes more than three thousand years old, two rare
-variants on chromosome~11 give us a clue to what we will find
-nearly a million and a half bases away. They distinguish a
-local haplotype associated with a second haplotype spanning five
-sites. We can still recognize both in more recent genomes.
-What we have largely lost is the ability to infer one from
-the other.
+A single allele can outlive every population and haplotype that once
+carried it. In microbial genomics, Tettelin and colleagues framed the
+pan-genome around gene presence and absence across a vertical clonal
+chromosome supplemented by mobile accessory elements \citep{tettelin}.
+Recombination-masking and concordance methods then separate that clonal
+backbone from imported segments \citep{didelot,croucher,minh}. In human
+genomics, phased long-read assemblies now chart the structural sequence
+repertoire of living people \citep{liao}, while ancestral recombination
+graphs trace individual loci back through overlapping local genealogies
+\citep{wohns,lewanski}.
 
-The loss of a combination can leave the inventory of its parts
-intact. In describing the pangenome of \textit{Streptococcus
-agalactiae}, Tettelin and colleagues distinguished genes common
-to all the strains they examined from those present in only
-a few \citep{tettelin}. For human variation we can ask a related
-question even of sequences we all share. How long do the
-particular arrangements of alleles that distinguish one copy
-of a chromosome from another persist?
+Sexually reproducing diploid autosomes invert the bacterial model. They
+possess no genome-wide clonal frame. Every meiosis assorts unlinked
+chromosomes independently and breaks linked stretches by recombination,
+so the inventory of surviving alleles diverges from the history of the
+combinations uniting them. Knowing that every part of an ancient
+combination still exists tells us little about whether the combination
+itself persisted, broke apart, or survived only because population
+structure repeatedly bundled the same loci together.
 
-The phased assemblies of the human pangenome reference preserve
-many such arrangements in living people \citep{liao}. Ancient
-genomes extend the genealogies of individual stretches of DNA
-back through time \citep{wohns}. They also let us follow the
-associations among those stretches, even where they lie on
-different chromosomes. Here we follow that history in the
-portion of the human pangenome accessible through the
-transversion markers of the Allen Ancient DNA Resource \citep{aadr}.
+Dated ancient genomes let us follow that combinatorial history directly
+along calendar time rather than inferring it solely from present-day
+variation. Here we examine temporal allelic organization across the 22
+autosomes of 13,152 dated individuals from the Allen Ancient DNA
+Resource \citep{aadr}. Unlike assembly-based structural pangenomes, our
+atlas operates on biallelic transversions aligned to GRCh37, grouping
+recurring alleles into short local haplotypes, linked multi-window
+combinations, and unlinked cross-chromosome constellations. Because
+ancient genomes are sparse and unphased, we infer carrier probabilities
+with a two-copy probabilistic model, allowing either parental chromosome
+to supply each sampled allele.%
+\footnote{We partitioned 13,152 dated individuals into 2,069 reference
+individuals (used for allele-frequency and ancestry estimation), 8,273
+discovery family representatives, and 3,915 held-out family
+representatives (one per nuclear family unit), of whom 1,853 also
+contributed nothing to reference estimates. Samples span five periods
+bounded at astronomical years $-3000$, $-1000$, 0, and 1000, with the
+first two forming the early era. Local rare-variant clusters join
+transversions below 3\% minor allele frequency within 0.5~cM; short
+linkage-disequilibrium templates summarize leading haplotypes in 0.5~cM
+windows, and multi-window combinations join linked templates across
+1--2.5~cM. Unless noted, ancestry adjustment removes ten
+out-of-chromosome ancestry components alongside assay, genome-wide
+coverage, and local marker callability.}
 
-The Genetic Pattern Atlas records recurring combinations of
-alleles across the 22 autosomes of 13,152 dated individuals.
-In the sparse genomes on which it draws, even a match at all
-seven sites on chromosome~11 could involve both parental copies.
-We estimated the probability of carrying each local haplotype,
-allowing either copy to supply the allele sampled at each site.%
-\footnote{We joined pairs of transversions of reference minor
-allele frequency below 3\% that shared a marker and fitted up to
-two haplotypes and a background per cluster by maximum likelihood.
-The clusters on chromosome~11 span 18.005--18.162 and
-19.601--19.699~Mb on GRCh37, with midpoints 2.65~cM apart.}
+Evaluating these multi-scale patterns on held-out families and separate
+contiguous marker blocks lets us test three linked questions: what
+organizational memory endures along chromosomes under recombination,
+what survives across unlinked chromosomes once demography is controlled,
+and where a changing combination stops being the same evolutionary unit.
 
-We used one representative of each of 8,273 families for discovery
-and 3,915 others for testing. For comparisons using separate
-markers as well as separate families, we restricted the tests
-to the 1,853 representatives who had also contributed nothing
-to the reference estimates of ancestry and allele frequencies.%
-\footnote{We assigned genomes by mean date to five periods with
-boundaries at astronomical years $-3000$, $-1000$, 0 and 1000.
-The first two form the early sample. We adjusted for ten
-ancestry components estimated outside the focal chromosome,
-assay, genome-wide coverage and local marker availability. The
-templates drew on discovery families of all dates. The comparisons
-test associations among previously identified parts.}
+\section{Local memory along chromosomes beats physical proximity}
 
-In the test families the adjusted correlation between the two
-carrier probabilities on chromosome~11 was $0.36$ before
-1000~BCE and $-0.02$ thereafter. We chose this example for the
-size of the decline. Among 1,497 pairs of rare haplotypes we
-observed 101 substantial declines, compared with a median of
-105 in 19 shuffles of period labels.%
-\footnote{We screened pairs 0.5--5~cM apart associated in
-discovery families. We pooled correlations within eras on the
-Fisher scale with weights $n-3$ per period and report the
-inverse transform. A decline required an early standardized
-score of at least 2 and a fall of at least 2.5 standard errors.
-Shuffles were within ancestry, assay and coverage strata.
-Excluding reference families gave correlations of $0.44$ and
-$-0.07$ on chromosome~11.}
-Recombination could separate the two haplotypes in a single
-generation. A shift in the ancestry of the people we sampled
-could also change their association. The decline alone leaves
-us little means of telling the two histories apart.
+Along a single chromosome, proximity slows recombination. On that basis
+alone, the closest neighbors on the genetic map should stay associated
+longest. Yet map distance measures only the opportunity for
+recombination, not whether two neighboring stretches were strongly
+coupled in the first place. Where early genomes carried an internal
+arrangement that skipped over the nearest neighbor, we can pit
+historical organization directly against map order.
 
-\section{Which neighbors stay together?}
+Across 865 disjoint stretches spanning four successive half-centimorgan
+windows ($\le 6$~cM on one chromosome arm), we tested two rules for
+predicting later sub-block structure in ancestry-adjusted held-out
+families. One rule paired adjacent windows in map order; the other chose
+whichever of the three possible pairings had the highest mean
+association before 1000~BCE in discovery families. Among 275 worldwide stretches with adequate
+coverage across all six relationships and measurable late contrast,
+early associations predicted the later pairing 180 times versus 130 for
+map adjacency (174 versus 124 in reference-free families; 226 versus 177
+of 379 in West Eurasia). Where early organization and map order
+disagreed, the earlier arrangement prevailed more than two to one: 79 of
+147 discordant worldwide stretches matched the early pairing against 29
+matching adjacency (101 versus 52 of 209 in West Eurasia;
+Fig.~\ref{fig:rhythms}A).%
+\footnote{Each pair required total Fisher weight at least 80 and an
+effective count of at least eight positive deviations per member in each
+era; pairings were scored on the Fisher scale requiring a late range of
+at least 0.10 across the six pairs. In continuous regressions across 929
+linked multi-window combinations (controlling for map gap, its
+logarithm, and early carrier frequencies), adding early discovery
+coupling raised variance explained in later held-out coupling from 9.7\%
+to 59.1\% worldwide (partial Spearman $\rho=0.624$, permutation
+$p=0.001$; 9.9\% to 53.8\% in West Eurasia, $\rho=0.639$, both
+replicating in reference-free families).}
 
-Proximity favors the survival of an association along a
-chromosome. Yet the neighbors closest on the map may never have
-had much of an association to preserve. Where the earlier genomes
-favored a pairing that skipped over the nearest neighbor, we could
-compare the two predictions directly.
+\begin{figure}[!htb]
+\centering
+\includegraphics[width=\linewidth]{figures/two_rhythms.pdf}
+\caption{\small\textbf{Two opposing rhythms of persistence along and
+across chromosomes.}
+\textbf{A,} Ancestry-adjusted single-chromosome tests comparing
+haplotype association (filled teal circles) against genetic-map order or
+shortest map gap (open circles). Top rows show forward sub-block
+alignment on discordant four-window stretches where early coupling
+disagreed with adjacency ($n=147$ worldwide, $n=209$ West Eurasia).
+Bottom rows show backward recovery of the strongest pre-1000~BCE
+adjacent pair from genomes after 0~CE across a 1,000-year gap ($n=745$
+worldwide, $n=720$ West Eurasia).
+\textbf{B,} Partial Spearman correlation ($\rho$) predicting later
+held-out coupling from early discovery coupling across scales and
+controls. Local linked pairs ($n=929$ worldwide, $n=916$ West Eurasia)
+and four-window blocks ($n=5{,}127$ and $5{,}114$ pairs) remain strongly
+positive after ancestry adjustment in both scopes. Across chromosomes
+($n=6{,}858$ worldwide pairs, $n=2{,}065$ West Eurasian pairs), fixed
+geography yields positive persistence globally, reverses to dissolution
+inside West Eurasia, and weakens toward zero after ancestry adjustment.}
+\label{fig:rhythms}
+\end{figure}
 
-In each of 865 stretches of chromosome we followed the leading
-haplotype in four successive half-centimorgan windows. We could
-pair the first two windows and the last two, as their order
-suggests, or choose whichever of the three possible pairings
-gave the highest mean association within pairs in the early
-sample. Of the 865 stretches, 275 had adequate observations of
-all six relationships in both eras and enough variation in later
-association to distinguish among them.%
-\footnote{The stretches were disjoint and spanned at most
-6~cM on one chromosome arm with gaps of at most 2.5~cM. We
-used the same markers in separate families. Each pair required
-total Fisher weight at least 80 and an effective count of at
-least eight positive deviations for each member in each era.
-We scored pairings on the Fisher scale, requiring the six later
-values to span at least 0.10.}
+Reversing the arrow of time exposes why that memory persists. In
+practice we know modern arrangements in detail while possessing only
+sparse fragments of older genomes, raising the question of how reliably
+surviving linkage disequilibrium records earlier structure
+\citep{biddanda}. Omitting an entire millennium (years $-1000$ through
+$-1$), we placed backward retrodiction (genomes from 0~CE onward
+predicting coupling before 1000~BCE) and forward forecasting on the same
+footing across the 865 stretches. Under exact sample-size parity across
+20 regionally matched draws, backward prediction edged out forward
+forecasting both worldwide (median partial $\rho=0.284$ versus 0.260;
+difference $+0.023$) and in West Eurasia (0.274 versus 0.235; difference
+$+0.039$, replicating in reference-free families).
 
-The early genomes and the order of the windows gave different
-answers in 147 stretches. In 79 of these the later genomes favored
-the earlier pairing. Only 29 favored the two adjacent pairs, leaving
-39 in which the later genomes favored neither. Across all 275
-stretches the earlier associations predicted the later pairing
-180 times, compared with 130 for adjacency. Excluding reference
-families left the advantage intact (174 against 124).
+That slight backward advantage follows from recombination acting as a
+one-way filter: early linked pairs decay stochastically forward in time,
+whereas pairs still coupled after 0~CE have survived millennia of
+meiosis and were predominantly already coupled before 1000~BCE. Among
+745 decisive worldwide stretches, selecting the adjacent pair most
+strongly associated after 0~CE recovered the strongest pre-1000~BCE
+adjacent pair in 447 cases (60.0\%; 442 of 720, or 61.4\%, in West
+Eurasia), compared with 271 (36.4\%; 35.6\% in West Eurasia) for the
+shortest genetic gap (Fig.~\ref{fig:rhythms}A).%
+\footnote{Decisive stretches required the highest and lowest early
+standardized Fisher scores among the three adjacent pairs to differ by
+at least one. The paired accuracy advantage worldwide was 23.6
+percentage points (95\% bootstrap interval 18.8--28.2; 60.3\% after
+residualizing genetic distance).}
+That memory has a clear resolution ceiling. When we split each window
+into two disjoint marker halves and asked for the full four-window
+pairing across the thousand-year gap, accuracy stayed inside 16 shuffled
+searches in both directions (31 of 82 backward and 37 of 115 forward
+worldwide).
 
-In practice we often have the opposite problem. We know the
-present arrangement in detail and have only fragments of older
-genomes. How much can the stronger associations among the
-surviving parts tell us about their past? Biddanda, Steinr\"ucken
-and Novembre derived the expected resemblance in linkage
-disequilibrium between samples separated in time \citep{biddanda}.
-We left a millennium out of our comparison to see how far we
-could rely on that resemblance.
+Just as recombination filters which pairings survive, it makes local
+change strongly asymmetric. Across 929 linked multi-window combinations
+adjusted for broad ancestry, substantial declines outpaced every one of
+19 period-label permutations worldwide (80 declines versus a permutation
+maximum of 74; 75 versus 65 in West Eurasia, with 97--99\% matching sign
+in reference-free families). Apparent increases fell within the null (26
+versus a maximum of 31 worldwide; 32 versus 36 in West Eurasia), and
+regional increases often marked intact migrant haplotypes arriving from
+elsewhere---for example, a chromosome~9 combination whose West Eurasian
+coupling strengthened ($Z=+5.20$) while weakening worldwide ($Z=-2.63$).
 
-Among the three adjacent pairs in each stretch, we chose the one
-most strongly associated in genomes from the last two millennia.
-In 447 of 745 informative stretches (60.0\%) it was also the
-strongest before 1000~BCE. Choosing the shortest gap on the genetic
-map identified 271 (36.4\%). In 264 stretches only the later
-association gave the right answer, three times the 88 in which
-only the shorter distance did.%
-\footnote{We omitted years $-1000$ through $-1$. We required
-the highest and lowest early standardized Fisher scores to differ
-by at least one, then ranked pairs by correlation. The paired
-difference in accuracy was 23.6 percentage points (95\% bootstrap
-interval 18.8--28.2).}
+Nor do the pieces of a broken combination systematically lock into new
+local partners. Of 82 combinations that weakened in discovery families,
+64 also weakened in test families, including 13 past the same threshold.
+Yet only 5 of their 164 surviving halves gained a new neighbor within
+5~cM after 1000~BCE---a rate indistinguishable from stable templates (28
+of 1,164) and horizon permutations (median 4, maximum 7; 2 of 130 in
+West Eurasia).%
+\footnote{A new neighbor required a standardized score below 1.5 early,
+at least 2.5 late, and an increase of at least 2.5 standard errors across
+0.25--5~cM on the same arm outside the original combination. Stable
+pairs scored at least 2 in both eras with magnitude of change below 1.5
+standard errors.}
+Along chromosomes, then, short haplotypes behave as durable physical
+bricks: their organization forecasts how longer blocks come apart and
+retains retrodictive memory of earlier pairings, yet once recombination
+severs a link, its surviving segments drift independently into the
+background.
 
-How far we can extend this inference beyond the particular
-markers is less clear. In 242 stretches we could divide the
-markers in each window into two contiguous sets, fitting the
-association with one set and testing it with the other. Across
-the same gap of a millennium the entire pairing agreed in 31
-of 82 evaluable stretches looking backward and 37 of 115 looking
-forward. Both results fell within the range of 16 shuffled
-searches. Here we had asked for more of the earlier arrangement
-while giving ourselves less of the sequence at either end.
+\section{Cross-chromosome constellations track demography, yet conceal nested sub-modules}
 
-The relationships we could recover leave out a potentially
-important part of the history. When an association weakens,
-do the haplotypes that once occurred together show any special
-tendency to enter new combinations? Among 929 pairs of neighboring
-haplotypes selected for co-occurrence, we found 80 substantial
-declines in association, more than in any of 19 shuffles of
-period labels. The corresponding 26 increases fell within the
-shuffled range.%
-\footnote{These pairs joined templates from separate windows.
-We required a change of at least 2.5 standard errors with a
-standardized Fisher score of at least 2 in the stronger era.
-The shuffled counts used the change criterion alone, with maxima
-of 74 declines and 31 increases.}
+Across separate chromosomes, independent assortment resets associations
+every generation unless population structure, isolation, or admixture
+keeps unlinked alleles correlated \citep{loh,chintalapati}. What looks
+like evolutionary persistence across chromosomes therefore confronts a
+stricter test: does the history belong to those particular loci, or to
+the demographic partitions carrying them?
 
-To look for new partners in the test families, we selected pairs
-that weakened in the discovery families. Of 82 such pairs, 64
-also weakened in the test families, though only 13 reached the
-same threshold. Five of the 164 members acquired an association
-with a new neighbor within 5~cM, compared with 28 of 1,164
-members of stable pairs. Shuffling the dates produced as many
-as seven among the 164.%
-\footnote{We searched 0.25--5~cM away on the same arm, outside
-the original combination. A new association required a standardized
-score below 1.5 early and at least 2.5 late, with an increase
-of at least 2.5 standard errors. Stable pairs scored at least
-2 in both eras with a change under 1.5 standard errors in
-magnitude.}
-We could anticipate some of the pairings that persisted, while
-finding little evidence that the loss of one association favored
-the formation of another.
+At first glance, cross-chromosome networks appear to show vigorous late
+assembly. Across 153 persistent multi-chromosome subdivisions built from
+the catalog without holding geography constant, 57 showed apparent
+internal intensification over time. That signal disappears once
+geographic sampling is balanced across continuous regional panels (11
+panels worldwide and 16 countries in West Eurasia): 150 of 153 splits
+collapse to stable, with zero strengthening on reference-free families.
+Apparent late fusion was driven by late-sampled regions entering the
+archive rather than unlinked loci coalescing.
 
-\section{An association across four chromosomes}
+Once geography is fixed, cross-chromosome dynamics divide along
+demographic lines (Fig.~\ref{fig:rhythms}B). Worldwide, where deep
+continental structure endured across the five periods, early coupling
+across 6,858 cross-chromosome pairs explained an additional 21.3\% of
+variance in later coupling (partial $\rho=0.522$). Inside West Eurasia,
+where Neolithic and Bronze Age migrations repeatedly mixed populations,
+the relationship inverted: strong early groupings experienced the
+steepest subsequent dissolution (partial $\rho=-0.279$ on coupling
+change; within-group links weakened faster than cross-group links in 34
+of 35 enclosing patterns). On a 12-chromosome early hunter-gatherer core
+in West Eurasia, internal coupling broke apart both under fixed
+countries ($Z=-7.27$) and after ancestry adjustment ($Z=-2.52$), and
+backward reconstruction from genomes after 0~CE failed completely (edge
+$\rho=-0.024$, adjusted Rand index $-0.059$). Unlike local chromosomal blocks, which preserved memory even across West
+Eurasian admixture, unlinked constellations could not survive the
+dissolution of the populations that bundled them.
 
-Across chromosomes an association has to survive independent
-assortment in every generation. One way it can do so is through
-differences in ancestry. If two haplotypes are common in the same
-ancestral population, evidence for one in a genome of mixed
-ancestry may help us predict the other on an entirely different
-chromosome. Loh and colleagues used this property of unlinked
-markers to estimate the contribution of variation in ancestry
-to associations along individual chromosomes \citep{loh}.
+Even where stable continental geography allowed exact backward
+reconstruction, most of the signal proved interchangeable across the
+genome. Among 24 worldwide constellations identified with ancestry
+differences retained, one linked sixteen local patterns on sixteen
+different chromosomes. Across the 1,000-year gap in the eight regional
+panels adequately represented in both eras, late discovery correlations
+recovered the exact early bipartition of all sixteen chromosomes in
+held-out families (adjusted Rand index 1.00; forward agreement 0.75).
+Yet adjusting for ten broad ancestry components cut global
+cross-chromosome variance explained twelvefold (from 21.3\% to 1.7\%,
+and 0.3\% in reference-free families) and lowered the sixteen-chromosome
+backward agreement to 0.35. More directly, predicting four withheld
+members of the sixteen from the other twelve reduced unadjusted squared
+error by 16.32\%, whereas replacing all twelve predictors with
+\emph{different} loci on the same chromosomes matched solely by broad
+ancestry still achieved a 15.17\% reduction. After ancestry adjustment,
+the original twelve slightly worsened prediction ($-0.14\%$). The
+history of the sixteen belonged largely to broad ancestry, not to those
+sixteen loci.
 
-The history preserved in such associations can be remarkably
-detailed. Among 24 groups we identified in the worldwide sample
-with ancestry differences retained, one comprised sixteen local
-patterns, each on a different chromosome. We used their pairwise
-correlations to divide the sixteen into two sets, independently
-in the later discovery families and in the earlier test families.
-Across the same thousand-year gap, balancing regional contributions
-in the eight geographic panels sufficiently represented in both
-eras gave exactly the same division. In a separate analysis of
-the full sample adjusting for broad ancestry, the resemblance
-diminished.%
-\footnote{We used a spectral bipartition of the correlation
-matrix of the sixteen known members. Geographic balance required
-ten discovery and five test families per panel in each era,
-with weighting by region. The adjusted Rand index of agreement
-was 1.00 here and 0.35 after ancestry adjustment in the full
-sample.}
-
-How much of that history belonged to those particular loci?
-We took turns predicting four members at a time from the
-remaining twelve. With ancestry differences retained, the
-twelve reduced squared prediction error by an average of 16.32\%.
-Replacing each by a different locus on the same chromosome,
-chosen for a similar relationship to ancestry, still gave a
-reduction of 15.17\%. With ancestry adjustment even the original
-twelve increased error slightly, by 0.14\%.
-
-Two members of the sixteen offered a more exacting test. While
-fourteen contributed to the larger pattern throughout the five
-periods, the two on chromosomes~7 and~12 fell below the threshold for
-membership together and later returned together. Both belonged to a smaller group
-with members on chromosomes~5 and~6, a combination common to
-several larger groups. Could we still find the four together
-during the interval when the larger group appeared to have lost
-two of them?
+Yet discarding the constellation altogether would miss real internal
+structure hidden inside it. While fourteen members of the
+sixteen-chromosome pattern remained above the membership threshold in
+all five periods, the members on chromosomes~7 and~12 dropped out
+together during the middle intervals and later reappeared. Those two
+loci also belonged to a compact four-chromosome group with chromosomes~5
+and~6 that recurred across several larger patterns.
 
 \begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{figures/prediction.pdf}
-\caption{\small\textbf{Four members of a pattern on sixteen chromosomes.}
-Filled squares identify the members whose excess loading in the
-first fitted component reached 0.08. The other twelve met this
-criterion throughout. Dates are astronomical years. Circles and
-diamonds give the reduction in squared error relative to predicting
-the discovery mean for each target and period, after adjustment
-for ancestry and technical covariates. Gray bars span the 99
-control results obtained by exchanging the predictors as a group
-among families matched by country, period, assay and sample role.}
+\caption{\small\textbf{A nested four-chromosome sub-module hidden inside
+a sixteen-chromosome constellation.}
+Left, filled squares mark periods in which each chromosome met the
+0.08 excess-loading threshold in the sixteen-member pattern; the other
+twelve met it throughout. Dates are astronomical years. Middle and
+right, ancestry- and covariate-adjusted reduction in squared prediction
+error relative to the discovery mean for each period (teal circles and
+rust diamonds), compared with the full range of 99 control exchanges
+matched by country, period, assay, and sample role (gray bars). While chromosomes~7 and~12 appeared absent from the larger group
+in years 0--999, chromosomes~5 and~6 still predicted them above all
+controls, whereas all four worsened prediction of the other twelve in
+every period.}
 \label{fig:four}
 \end{figure}
 
-We could. Four individuals from the first millennium~CE had
-an estimated carrier probability of at least 0.80 at each of
-the four loci. Across the test families from that period,
-knowing the probabilities for chromosomes~5 and~6 reduced
-squared prediction error for 7 and 12 by 2.02\%, more than in
-any of 99 matched exchanges (Fig.~\ref{fig:four}). Omitting the
-archaeological site contributing the most matches to the larger
-group left a gain of 1.84\%, again above all the exchanges.%
-\footnote{Each member of the four combines two local haplotypes.
-We regressed each adjusted target probability on the mean of the
-standardized predictors in discovery families. We used opposite
-contiguous halves of the markers for fitting and testing, reserving
-all markers for the counts of probable carriers. The controls
-assess the specified predictions in previously examined examples
-and leave the original choice of groups uncorrected.}
+Testing the four chromosomes separately exposes a clear boundary between
+the nested core and its enclosing shell (Fig.~\ref{fig:four}). During
+years 0--999~CE---the very interval in which the sixteen-member model
+left chromosomes~7 and~12 out---four held-out individuals had carrier
+probabilities of at least 0.80 at all four loci. In that same period,
+chromosomes~5 and~6 reduced ancestry-adjusted squared prediction error
+for 7 and~12 by 2.02\%, beating all 99 country-and-assay matched
+exchanges (1.84\% after dropping the largest contributing archaeological
+site). Across all five periods, 5 and~6 lowered adjusted error by 2.58\%
+(1.64\% without the largest site per period; 2.26\% with a single
+time-invariant slope, indicating stronger support for the association
+than for temporal change in its strength). By contrast, using all four
+loci to predict the other twelve members of the enclosing constellation
+increased adjusted error in every period ($-0.67\%$ overall).%
+\footnote{Each member of the four combines two local haplotypes. Fitting
+and evaluation used opposite contiguous marker halves in separate
+discovery and reference-free test families (all markers were used for
+the count of four-locus carriers). Because the four-in-sixteen case was
+identified during prior cataloging before targeted testing, the matched
+exchanges test the specified contrast without correcting for initial
+pattern selection, and fine population substructure beyond ten ancestry
+components remains a possible contributor to the modest internal gain.}
 
-Only in the last two periods did the four show this advantage.
-Even so, a single slope for each target across all five periods
-reduced error by 2.26\%. Fitting the slope anew each period
-brought the gain to 2.58\%, an improvement within the control
-range. We have better evidence for the association than for a
-change in its strength.
+A similar boundary split appeared inside West Eurasia during years
+0--999~CE, where a sixteen-member regional pulse concentrated in
+Hungary, Austria, and Russia drew three earlier loci (especially a
+chromosome~8 pattern) in piecemeal alongside newer loci rather than
+inheriting them as an intact ancient block. Treating a multi-chromosome
+constellation as a single indivisible unit therefore risks two opposite
+errors: attributing demographic ancestry to particular loci, or hiding a
+tighter nested association beneath the ebb and flow of its looser shell.
 
-The association had a fairly well defined limit. When we used
-all four to predict the other twelve, error increased in every
-period, by 0.67\% overall. Finer differences in ancestry may yet
-account for the modest gains within the four. What the larger
-group obscured was the very interval in which we could first
-distinguish that smaller association from the controls.
+\section{Where identity, embodiment, and continuity come apart}
 
-\section{How much can change?}
+Seeing that a four-chromosome core behaves differently from its
+enclosing sixteen-chromosome shell raises an operational question: as a
+multi-locus combination sheds or exchanges members over time, when does
+it stop being the same pattern? Perturbation tests, co-carriage audits,
+and turnover simulations show that three common standards of
+persistence---predictive identity, physical embodiment in families, and
+set-overlap continuity---come apart along separate boundaries.
 
-The distinction between the four and the sixteen suggests a way
-of asking how much a combination can change and still tell us
-the same thing. Suppose we had only three of the four to go by.
-Would we do better to rely on those three or to admit another
-locus in place of the missing one?
+First, losing peripheral members leaves predictive identity intact far
+longer than replacing them with other loci (Table~\ref{tab:identity}).
+Across 25 worldwide definitions (the 24 catalog biographies plus the
+four-chromosome group), 20 exceeded all 99 matched controls after
+ancestry adjustment, whereas none of five West Eurasian definitions
+passed. Among those passing patterns, dropping less cohesive peripheral
+members preserved 4.42 percentage points more adjusted gain at 50\%
+omission than dropping core members first (19 of 24 eligible patterns,
+$p=0.001$; an asymmetry absent in unadjusted scores, $p=0.57$). More
+importantly, in every single passing pattern, substituting
+frequency-matched loci on the same chromosomes broke the control
+advantage at a fraction where omitting the same members still passed.
+Within the four-chromosome sub-module, leave-one-out adjusted prediction
+survived omitting one of three predictors, yet fell inside control
+variability once a single predictor was replaced (Table~\ref{tab:identity}).
 
-We set each member aside in turn. The remaining three reduced
-adjusted error by an average of 2.21\%, exceeding the controls
-for all four targets. Even after we omitted one of the three
-predictors at random, all four predictions still exceeded the
-control threshold. Substituting a locus of similar frequency
-on the same chromosome left just two above it. The mean gains
-with omission and substitution were almost identical, 1.57\%
-and 1.58\%. What changed was how readily the controls did as well.
+\begin{table}[!htb]
+\centering\footnotesize
+\caption{\small\textbf{Predictive identity under omission and
+replacement across multi-chromosome patterns.}
+Evaluated on 1,853 reference-free test families using separate
+contiguous marker halves after adjustment for ten ancestry components,
+assay, coverage, and local callability (unadjusted baseline in
+parentheses for the two focal patterns). Passing requires a majority of
+held-out target folds to improve on the discovery mean and exceed all 99
+matched exchanges. Failure thresholds report the median predictor
+fraction at first control failure ($f_{\mathrm{null}}$); dashes mark
+groups failing at baseline.}
+\label{tab:identity}
+\medskip
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+& Passing & Median & Omission & Random & Ancestry\\
+Pattern group (adjusted) & baseline & base gain & $f_{\mathrm{null}}$ & replacement $f_{\mathrm{null}}$ & replacement $f_{\mathrm{null}}$\\
+\midrule
+Worldwide, all tested ($n=25$) & 20/25 & $+6.18\%$ & 72.5\% (14/20)\textsuperscript{a} & 22.0\% (20/20) & 33.0\% (17/20)\\
+\quad Pure rare-cluster ($n=16$ pass) & 16/16 & $+7.78\%$ & 83.0\% (10/16) & 22.0\% (16/16) & 33.0\% (13/16)\\
+\quad Embodied multi-window ($n=4$ pass) & 4/4 & $+1.92\%$ & 67.0\% (4/4) & 23.5\% (4/4) & 33.0\% (4/4)\\
+West Eurasia, all tested ($n=5$) & 0/5 & $+0.12\%$ & --- & --- & ---\\
+\midrule
+Sixteen-chromosome group (raw: $+16.32\%$) & 0/1 & $-0.14\%$ & --- & --- & ---\\
+Nested four-chromosome group (raw: $+17.37\%$) & 1/1 & $+2.21\%$ & 67.0\% & 33.0\% & 33.0\%\\
+\bottomrule
+\end{tabular*}\par\vspace{4pt}
+\raggedright\scriptsize
+\textsuperscript{a}Counts in parentheses report patterns reaching control failure within the tested range; six rare-cluster definitions stayed above controls at maximum omission, and three stayed above controls at maximum ancestry-matched replacement.
+\end{table}
 
-Of the 24 larger groups and the group of four, 20
-exceeded their controls at the outset. In every one of those
-twenty, substitution erased the advantage at a point where
-omitting the same fraction of predictors still preserved it.
-The median fraction replaced at first failure was 22\%. Only
-14 groups reached failure through omission, at a median of 72.5\%.
-The other six still passed at the largest omission tested.%
-\footnote{We held four sets of targets fixed in each group.
-More than half the sets had to improve on the discovery mean
-and exceed all 99 matched shuffles. For partial changes we
-required a majority of 16 random choices to exceed the higher
-of the two control maxima for removing the most or least strongly
-associated members first. We drew substitutes from up to 35
-alternatives closest in estimated frequency.}
+Second, separating those 20 passing worldwide definitions by constituent
+type exposes a subtle ancient-DNA artifact. Sixteen of the 20 consist
+entirely of rare-variant clusters---including the only three definitions
+still beating controls past 50\% random replacement. Yet an audit of
+physical co-carriage across all 28 named multi-chromosome biographies
+showed that faint residual correlations in estimated probabilities can
+outrun actual genomes: of 512 recurring ancestry-adjusted pairs of rare
+clusters, only three had even one replication family meeting the
+carriage rule for both loci in at least two passing periods, compared
+with 44 of 45 pairs of commoner linked combinations or short templates.%
+\footnote{We required recurring association in both discovery and test
+families using separate marker halves, then counted co-carrying
+replication families using all markers (posterior probability at least
+0.80, or two observed minor alleles for rare clusters). Sparse coverage
+reduces joint detection of rare alleles, so low counts cannot exclude
+rare co-carriage, yet they warn that adjusted probability correlations
+alone do not show an embodied multi-chromosome lineage.}
+Once rare-cluster probability shadows are set aside, every embodied
+multi-window pattern loses adjusted predictive identity by 17--33\%
+random replacement (Table~\ref{tab:identity}).
 
-Which members we retained mattered. With roughly half the
-predictors omitted, keeping those most strongly associated
-with the others in the early sample gave the greater gain in
-19 of 24 eligible comparisons, by 4.42 percentage points on
-average. By historical standards we had imposed a considerable
-change. Across the 96 transitions between periods in the 24
-larger groups, the members common to both periods accounted
-for a median of 92\% of those present in either.
-
-One might conclude from such stability that the same combinations
-of haplotypes had persisted for millennia. Yet sixteen of the
-twenty groups that exceeded their controls consisted entirely
-of rare haplotypes. In a wider survey of 28 groups we found 512
-pairs of rare haplotypes whose estimated carrier probabilities
-were associated in more than one period after adjustment. Only
-three pairs had evidence of both members in the same genome in
-each of at least two of those periods. Among pairs of commoner
-local patterns, 44 of 45 did.%
-\footnote{We required repeated association in both discovery
-and test families using separate marker halves. We then counted
-joint matches in test families using all markers. A carrier
-probability of at least 0.80 or, for rare haplotypes, two observed
-minor alleles sufficed at each locus. Sparse coverage limits
-detection of joint matches, especially for rare haplotypes.}
-A history assembled from correlations among probabilities can
-therefore extend well beyond our evidence for the combinations
-themselves.
+Third, even if carrier states were observed without error, linking
+overlapping groups across time cannot separate gradual replacement from
+unrelated overlap---and continues chaining long after predictive
+identity has vanished (Fig.~\ref{fig:turn}). Across 128 paired
+simulations of a six-member group swapping two members per step versus
+an independent group sharing three members, a half-overlap rule joined
+all five periods in 117 of 128 gradual-replacement trials and in 114 of
+128 independent-group controls (125 of 128 single-step false bridges).
+Tightening the overlap rule to two-thirds blocked every false bridge (0
+of 128) but failed on every two-member replacement trial (0 of 128).
+Worse, in period~4 of gradual replacement---when zero of the six original
+members remained---the chain stayed unbroken across all five periods
+while correlation with the original carrier score dropped to 0.008.
+Under realistic ancient-DNA coverage gaps and dating uncertainty, full
+five-period recovery collapsed to 2 of 128 trials, whereas single-step
+false bridges persisted in 27 of 128 (55 of 128 for two-locus overlap).
 
 \begin{figure}[!htb]
 \centering
 \includegraphics[width=\linewidth]{figures/continuity.pdf}
-\caption{\small\textbf{Two simulated histories of six-member groups.}
-Letters denote loci. Colored squares identify the group in each
-period. On the left, four members persist across each transition,
-although by the fourth period all six original members have been
-replaced. On the right, an independently generated group takes the
-place of the first across the dashed line. Counts refer to searches
-with known carrier states and dates. The search inferred the groups
-from replicated pairwise associations before linking them across
-periods.}
+\caption{\small\textbf{Overlap tracking links both complete turnover and
+independent groups.}
+Simulated five-period histories of six-member groups drawn from twelve
+loci (A--L). Colored squares mark active members per period. Left, two
+members change at each transition; by period~4 none of the original six
+remain and correlation with the period~1 carrier score drops to 0.008,
+yet a half-overlap rule chains all five periods in 117 of 128 trials
+with known carrier states. Right, an independently generated group
+sharing three members replaces the first across the dashed line; the
+same rule still links all five periods in 114 of 128 trials. Under
+sparse ancient coverage and dating noise, full recovery falls to 2 of
+128 replacement trials.}
 \label{fig:turn}
 \end{figure}
 
-Even if we knew exactly who carried each haplotype, we would
-still have to decide when one combination had given way to
-another. In the simulation on the left of Figure~\ref{fig:turn},
-each successive group shares four of its six members with its
-predecessor. By the fourth period it shares none with the
-original group. Scoring both groups in the same simulated genomes
-at that point gave a mean correlation of 0.008 across 128 trials.
+\section{What persists in the human autosomal pangenome}
 
-A rule linking groups that shared at least half the members of
-the smaller one joined all five periods in 117 trials. It did
-almost as well when it ought to have failed. When an independent
-group sharing three members took the place of the first, the
-rule still joined all five periods in 114 of 128 trials. With
-the gaps in coverage and uncertainty in dates of ancient DNA,
-we recovered a complete series in only two of 128 trials of
-gradual replacement.%
-\footnote{We identified maximal groups of at least four mutually
-associated members in simulated discovery and test samples.
-Links required at least two shared members and a unique match
-in both directions. Counts refer to any chain spanning the five
-periods. We simulated association and turnover, leaving descent
-through pedigrees unspecified.}
+Taken together, these regimes explain why neither uniparental lineage
+trees nor bacterial pangenomes supply the right model for recombining
+human autosomes. In bacteria, a vertical clonal chromosome gives
+gene-repertoire history a fixed backbone \citep{tettelin,didelot,croucher}.
+Human autosomes have no such backbone. Instead, temporal allelic
+organization operates as a layered mosaic governed by two opposing
+rhythms: deep physical memory at the local scale, where short
+multi-marker haplotypes survive recombination across millennia and
+outlive regional admixture, paired with fluid demographic bundling
+across chromosomes, where independent assortment turns genome-wide
+constellations into temporary population snapshots.
 
-\section{Whose history have we recovered?}
+That architecture supplies four concrete criteria for any pangenome or
+ancient-DNA study claiming that a multi-locus combination carries a
+history of its own:
+\begin{enumerate}\setlength{\itemsep}{1.5pt}\setlength{\parskip}{0pt}
+\item \emph{Check physical embodiment.} Test whether independent
+families co-carry the constituent haplotypes together, rather than
+relying on adjusted probability correlations that can manufacture
+rare-cluster shadows without co-carrying genomes.
+\item \emph{Benchmark against ancestry-matched substitutes.} A
+cross-chromosome constellation whose signal survives whole-pattern
+replacement by other loci on the same chromosomes records broad
+population history rather than coherence specific to those loci.
+\item \emph{Fix geography and test nested boundaries.} Balancing
+regional sampling separates uneven geographic archiving from genuine
+dissolution, while probing nested sub-structures keeps a broad
+demographic shell from obscuring tighter cores such as the
+four-chromosome association inside the sixteen.
+\item \emph{Separate overlap continuity from predictive identity.}
+Because set-overlap chaining bridges unrelated groups and zero-identity
+turnover alike, continuity requires testing whether later configurations
+still predict withheld members of the original pattern---knowing that
+embodied cross-chromosome identity erodes once roughly a quarter to a
+third of constituents change.
+\end{enumerate}
 
-There are two ways to lose a part of the history of a genetic
-pattern. We could insist on finding every member throughout and
-so overlook an association among four chromosomes when two of
-them appeared to leave a larger group. Or we could accept a
-succession of overlapping groups and give a new combination a
-history thousands of years older than its own.
-
-The sixteen chromosomes illustrate a further difficulty. Even
-when we recovered the earlier division of the group exactly,
-much of what one member could tell us about another was common
-to other loci with similar distributions across ancestries.
-Such a reconstruction may be quite faithful to the history of
-those ancestries. We could have arrived at much the same history
-by following different parts of the genome.
-
-For a combination of alleles to have a history of its own,
-we would like to know what we lose by making that substitution.
-On a single chromosome, even the order of the variants along it
-often proved a poorer guide to their earlier associations than
-the relationships that survived among them. The ability to
-recognize some of that earlier organization gives us a way to
-look for a more interesting kind of recurrence.
-
-Consider two alleles that recombination has repeatedly separated.
-Phased genomes from intervening periods might show the pair
-reappearing on several different haplotypes. Given the frequency
-of each allele, the local ancestry of those chromosomes and the
-opportunity for recombination, how often should we expect to
-find the two together again? A repeated excess on different
-backgrounds would give us reason to ask whether a selective
-advantage belonged to the combination itself.
+Two open frontiers follow directly from these measured boundaries.
+First, sparse pseudohaploid transversions leave rare-variant
+multi-branch persistence underpowered and break multi-period clique
+tracking in simulations. Denser time series of phased and imputed
+ancient genomes \citep{ringbauer} will test whether fine-scale branching
+or repeated reassembly occurs below the resolution of unphased capture
+data. Second, because surviving local arrangements retain substantial
+memory of earlier pairings, combining modern-anchored backward searches
+with ancient-anchored forward searches from recovered local cores can
+measure how much combinatorial diversity vanished even where every
+individual allele survives in living pangenome assemblies \citep{liao}.
+Sequence assemblies tell us which parts the human species kept; temporal
+pattern dynamics begin to tell us which combinations endured, which
+dissolved, and where the boundary of an evolutionary unit lies.
 
 \smallskip
 \noindent{\footnotesize\textbf{Data and analysis.}
 \href{https://doi.org/10.7910/DVN/FFIDCW}{Allen Ancient DNA Resource v66.p1}
 \citep{aadr} and the
 \href{https://github.com/dgoldman0/genetic-networks/blob/67aeb971aad08015b16d2f9805262ae4a5f5bed5/GENOTYPES.md}{45-panel collection including T\`arrega}.
-The Genetic Pattern Atlas provides the
+The Genetic Pattern Atlas archives the
 \atlas{POPULATION.md}{catalog},
 \atlas{EVOLUTION.md}{membership histories},
-\atlas{HIERARCHICAL.md}{local and nested patterns},
-\atlas{MODULARITY_FATE.md}{pairings and partner searches},
-\atlas{RETRODICTION.md}{comparisons across the millennium},
-\atlas{PATTERN_LIVES.md}{joint observations},
-\atlas{INTERNAL_PATTERNS.md}{within-group predictions} and
-\atlas{IDENTITY_HORIZON.md}{replacements and simulations}.
-Each record links to the design, numerical results and reproduction procedure.\par}
+\atlas{HIERARCHICAL.md}{fixed-geography and local dissolution tests},
+\atlas{MODULARITY_FATE.md}{prospective pairings and partner searches},
+\atlas{RETRODICTION.md}{symmetric forward and backward tests},
+\atlas{PATTERN_LIVES.md}{co-carriage counts across 28 biographies},
+\atlas{INTERNAL_PATTERNS.md}{nested sub-module predictions}, and
+\atlas{IDENTITY_HORIZON.md}{omission, replacement, and turnover simulations}.
+Each record links to its pre-registered design, deterministic aggregate
+results, and reproduction procedure.\par}
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{12}
 \raggedright
 \bibitem{tettelin} Tettelin H et al. (2005). Genome analysis of multiple pathogenic isolates of \textit{Streptococcus agalactiae}: implications for the microbial ``pan-genome''.
 \textit{PNAS} 102, 13950--13955. \url{https://doi.org/10.1073/pnas.0506758102}
+\bibitem{didelot} Didelot X and Falush D (2007). Inference of bacterial microevolution using multilocus sequence data.
+\textit{Genetics} 175, 1251--1266. \url{https://doi.org/10.1534/genetics.106.063305}
+\bibitem{croucher} Croucher NJ et al. (2015). Rapid phylogenetic analysis of large samples of recombinant bacterial whole genome sequences using Gubbins.
+\textit{Nucleic Acids Research} 43, e15. \url{https://doi.org/10.1093/nar/gku1196}
+\bibitem{minh} Minh BQ, Hahn MW and Lanfear R (2020). New methods to calculate concordance factors for phylogenomic datasets.
+\textit{Molecular Biology and Evolution} 37, 2727--2733. \url{https://doi.org/10.1093/molbev/msaa106}
 \bibitem{liao} Liao W-W et al. (2023). A draft human pangenome reference.
 \textit{Nature} 617, 312--324. \url{https://doi.org/10.1038/s41586-023-05896-x}
 \bibitem{wohns} Wohns AW et al. (2022). A unified genealogy of modern and ancient genomes.
 \textit{Science} 375, eabi8264. \url{https://doi.org/10.1126/science.abi8264}
+\bibitem{lewanski} Lewanski AL, Gr\"undler MC and Bradburd GS (2024). The era of the ARG: an introduction to ancestral recombination graphs and their significance in empirical evolutionary genomics.
+\textit{PLOS Genetics} 20, e1011110. \url{https://doi.org/10.1371/journal.pgen.1011110}
 \bibitem{aadr} Mallick S et al. (2024). The Allen Ancient DNA Resource (AADR) a curated compendium of ancient human genomes.
 \textit{Scientific Data} 11, 182. \url{https://doi.org/10.1038/s41597-024-03031-7}
 \bibitem{biddanda} Biddanda A, Steinr\"ucken M and Novembre J (2022). Properties of 2-locus genealogies and linkage disequilibrium in temporally structured samples.
 \textit{Genetics} 221, iyac038. \url{https://doi.org/10.1093/genetics/iyac038}
 \bibitem{loh} Loh P-R et al. (2013). Inferring admixture histories of human populations using linkage disequilibrium.
 \textit{Genetics} 193, 1233--1254. \url{https://doi.org/10.1534/genetics.112.147330}
+\bibitem{chintalapati} Chintalapati M, Patterson N and Moorjani P (2022). The spatiotemporal patterns of major human admixture events during the European Holocene.
+\textit{eLife} 11, e77625. \url{https://doi.org/10.7554/eLife.77625}
+\bibitem{ringbauer} Ringbauer H et al. (2024). Accurate detection of identity-by-descent segments in human ancient DNA.
+\textit{Nature Genetics} 56, 143--151. \url{https://doi.org/10.1038/s41588-023-01582-w}
 \end{thebibliography}
 \end{document}
