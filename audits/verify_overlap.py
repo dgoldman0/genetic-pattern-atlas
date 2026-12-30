@@ -110,6 +110,43 @@ def has_overlap(groups):
                for parts in groups for a, b in combinations(parts, 2))
 
 
+def assess_separation(block, case, assignment, threshold, counts):
+    """Keep every original event. Score the two levels of support as annotations."""
+    trials = block["trials"]
+    passed = [overlap.separated(r, threshold) for r in trials]
+    require(block["separated"] == passed, "Incorrect separation decision")
+    direction = case.split("_")[0]
+    positive = direction in plan.DIRECTIONS
+    truth, expected = target(direction, assignment) if positive else (((),)*5, set())
+    t = 2 if direction == "branching" else 1
+    calls = {i: overlap.proposals(r["choice"]) for i, r in enumerate(trials)
+             if r["score"] is not None and r["score"] > threshold}
+    strict = {i: value for i, value in calls.items() if passed[i]}
+    counts["retained"] += len(strict)
+    counts["removed"] += len(calls)-len(strict)
+    counts["strict_wrong"] += any(truth[i] != groups for i, groups in strict.items())
+    for name, items in (("initial", calls), ("strict", strict)):
+        if positive:
+            counts[name+"_recovery"] += items.get(t) == truth[t]
+            counts[name+"_incorrect_boundary"] += t in items and items[t] != truth[t]
+        correct = extra = 0
+        for kind, s, a, u, b in block["joint"]["events"]:
+            if kind not in plan.DIRECTIONS:
+                continue
+            left, right = tuple(map(tuple, a)), tuple(map(tuple, b))
+            period, endpoints = (u, right) if kind == "branching" else (s, left)
+            if items.get(period) != endpoints:
+                continue
+            if (kind, s, left, u, right) in expected:
+                correct += 1
+            else:
+                extra += 1
+        counts[name+"_supported_event"] += correct
+        counts[name+"_supported_extra"] += extra
+        counts[name+"_histories_with_extra"] += extra > 0
+    return int(bool(calls))-int(bool(strict))
+
+
 def assess(block, case, assignment, threshold, counts):
     trials = block["trials"]
     require(len(trials) == 5 and len(block["sizes"]) == 5, "Wrong period count")
@@ -170,7 +207,10 @@ def recount(folder, calibration=None):
     meta = json.loads((folder/"inputs.json").read_bytes())
     stage, n = meta["stage"], meta["replicates"]
     require(n == plan.COUNTS[stage], "Wrong seed count")
-    cases = plan.CONTROLS if stage == "calibration" else plan.EVALUATION
+    cases = {"calibration": plan.CONTROLS, "evaluation": plan.EVALUATION, "separation": plan.SEPARATION}[stage]
+    if stage == "separation":
+        require(meta["followup_design_sha256"] == sha256((ROOT/"SEPARATION_DESIGN.md").read_bytes()).hexdigest(),
+                "Separation design mismatch")
     require(tuple(meta["cases"]) == cases, "Wrong case list")
     expected = json.loads((ROOT/"concordance_stress.json").read_bytes())["inputs"]
     expected["design_sha256"] = sha256((ROOT/"OVERLAP_DESIGN.md").read_bytes()).hexdigest()
@@ -187,8 +227,9 @@ def recount(folder, calibration=None):
                 and cal["stage"] == "calibration"
                 and cal["inputs"] == expected and threshold == cal["cutoff"], "Wrong calibration")
     maxima = defaultdict(list)
-    results = {case: {level: Counter() for level in plan.levels(case)} for case in cases}
+    results = {case: {level: Counter() for level in plan.levels(case, stage)} for case in cases}
     pairs = []
+    differences = []
     with gzip.open(ledger, "rt") as stream:
         for seed in range(n):
             assignment = None
@@ -201,7 +242,7 @@ def recount(folder, calibration=None):
                     assignment = row["assignment"]
                 require(sorted(assignment) == list(range(12)) and row["assignment"] == assignment,
                         "Assignment mismatch")
-                require(set(row["results"]) == set(plan.levels(case)), "Missing observation regime")
+                require(set(row["results"]) == set(plan.levels(case, stage)), "Missing observation regime")
                 for level, block in row["results"].items():
                     sizes = block["sizes"]
                     if level in ("dated", "biased"):
@@ -213,6 +254,10 @@ def recount(folder, calibration=None):
                     gain = assess(block, case, assignment, threshold, results[case][level])
                     if stage == "calibration":
                         maxima[case].append(gain)
+                    elif stage == "separation":
+                        difference = assess_separation(block, case, assignment, threshold, results[case][level])
+                        if case == "graded":
+                            differences.append(difference)
                     elif case in plan.DIRECTIONS and level == "dated":
                         gains[case] = gain
             if stage == "evaluation":
@@ -225,11 +270,20 @@ def recount(folder, calibration=None):
     for case, cells in results.items():
         for counts in cells.values():
             require(counts["accepted"]+counts["rejected"]+counts["no_nomination"] == n*5, "Lost period")
+            if stage == "separation":
+                for k in ("initial_recovery", "strict_recovery", "strict_wrong", "wrong_histories",
+                          "initial_supported_event", "strict_supported_event"):
+                    if k in counts:
+                        counts[k+"_interval"] = plan.interval(counts[k], n)
             if case.split("_")[0] in plan.DIRECTIONS:
                 for method in ("original", "joint"):
                     for field in ("boundary", "event", "exact"):
                         k = method+"_"+field
                         counts[k+"_interval"] = plan.interval(counts[k], n)
+    if stage == "separation":
+        wrong = {k: results[k]["dated"]["strict_wrong"] for k in errors}
+        recovered = {k: results[k]["dated"]["strict_recovery"] for k in plan.DIRECTIONS}
+        return dict(meta, primary=plan.separation_decision(differences, wrong, recovered), results=results)
     return dict(meta, primary=plan.decision(pairs, errors), results=results)
 
 
@@ -248,6 +302,7 @@ if __name__ == "__main__":
             stream.write(raw)
     else:
         require(raw == (args.folder/"summary.json").read_bytes(), "Summary mismatch")
-        if summary["stage"] == "evaluation":
-            require(raw == (ROOT/"overlap.json").read_bytes(), "Published summary mismatch")
+        if summary["stage"] != "calibration":
+            name = "overlap.json" if summary["stage"] == "evaluation" else "separation.json"
+            require(raw == (ROOT/name).read_bytes(), "Recorded summary mismatch")
     print(summary["stage"], summary["replicates"], "verified", sha256(raw).hexdigest())

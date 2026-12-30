@@ -9,11 +9,14 @@ CONTROLS = ("replacement", "quartet", "quartet_pair", "pairs", "disjoint", "whol
 DIRECTIONS = ("branching", "fusion")
 ALTERNATIVES = tuple(f"{k}_{s}" for k in DIRECTIONS for s in ("uneven", "equal"))
 EVALUATION = (*CONTROLS, "graded", *DIRECTIONS, *ALTERNATIVES)
-COUNTS = {"calibration": 128, "evaluation": 256}
+SEPARATION = (*EVALUATION, "intermediate")
+COUNTS = {"calibration": 128, "evaluation": 256, "separation": 256}
 CALIBRATION_SHA256 = "902f4e364968a61863c2b4847fd1815cf0fbad8240202d304a783a40d7121f16"
 
 
-def levels(case):
+def levels(case, stage="evaluation"):
+    if stage == "separation":
+        return ("dated",)
     return ("carriers", "complete", "sparse", "dated", "biased") if case in DIRECTIONS else ("dated",)
 
 
@@ -49,3 +52,19 @@ def decision(pairs, errors):
     return dict(n=n, gain=gain, interval=[lo, hi], wrong_histories=errors,
                 wrong_intervals={k: interval(v, n) for k, v in errors.items()},
                 failed=failed, decision=result)
+
+
+def separation_decision(differences, errors, recoveries):
+    n = len(differences)
+    if (n != COUNTS["separation"] or set(errors) != {*CONTROLS, *DIRECTIONS, "graded"}
+            or set(recoveries) != set(DIRECTIONS)):
+        raise ValueError("Incomplete separation evaluation")
+    rng = random.Random(238766)
+    boot = sorted(sum(rng.choices(differences, k=n))/n for _ in range(9999))
+    failed = sorted(k for k, v in errors.items() if v > .05*n)
+    missed = sorted(k for k, v in recoveries.items() if v < .20*n)
+    gain = mean(differences)
+    passed = gain >= .10 and boot[249] > 0 and not failed and not missed
+    return dict(n=n, reduction=gain, interval=[boot[249], boot[-250]], wrong_histories=errors,
+                wrong_intervals={k: interval(v, n) for k,v in errors.items()},
+                failed=failed, below_recovery=missed, decision="passes" if passed else "withhold")

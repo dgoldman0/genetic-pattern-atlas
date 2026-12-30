@@ -36,6 +36,39 @@ class OverlapTest(unittest.TestCase):
         self.assertEqual(overlap.supplement(groups, result, 2.099999),
                          ((0, 1, 2, 3), (0, 1, 4, 5), (6, 7, 8, 9)))
 
+    def test_independent_participation_and_holdout(self):
+        self.scores = [value*3 for value in self.scores]
+        result = dict(scores=[self.scores, self.scores.copy()], choice=self.choice)
+        result["score"], _ = overlap.evaluate(result["scores"], self.choice)
+        self.assertTrue(overlap.separated(result, 4.772168))
+        for role in reversed(result["scores"]):
+            for i in overlap.pair_indices(self.choice)[11:]:
+                role[i] = 4500000
+            result["score"], _ = overlap.evaluate(result["scores"], self.choice)
+            self.assertGreater(result["score"], 4.772168)
+            self.assertFalse(overlap.separated(result, 4.772168))
+
+    def test_separation_counts_only_confirmed_endpoints(self):
+        from audits.verify_overlap import assess_separation, target
+        from collections import Counter
+        choice = self.choice
+        draw = dict(scores=[self.scores]*2, choice=choice, score=6.572671)
+        missed = dict(choice=None, score=None)
+        for direction in study.DIRECTIONS:
+            t = 2 if direction == "branching" else 1
+            _, edges = target(direction, choice)
+            block = dict(trials=[missed]*5, separated=[False]*5, joint=dict(events=edges))
+            block["trials"][t] = draw
+            block["separated"][t] = True
+            c = Counter()
+            assess_separation(block, direction, choice, 4.772168, c)
+            self.assertEqual(c["strict_supported_event"], 1)
+            self.assertEqual(c["strict_wrong"], 0)
+            c = Counter()
+            assess_separation(block, "graded", choice, 4.772168, c)
+            self.assertEqual(c["strict_supported_extra"], 1)
+            self.assertEqual(c["strict_wrong"], 1)
+
     def test_holdout_calibration_and_decision(self):
         m = {c: [0]*128 for c in study.CONTROLS}
         m["pairs"][:3] = [5, 7, 3]
@@ -81,6 +114,7 @@ class GeneratorTest(unittest.TestCase):
         target = {
             "branching": (.84, .42, .42, .24, .24, 0),
             "graded": (.84, .42, .42, .24, .24, .12),
+            "intermediate": (.84, .42, .42, .24, .24, .06),
             "whole": (.84, .84, .84, .48, .48, .48),
             "diffuse": (.42, .42, .42, .24, .24, .24),
             "quartet": (.84, .84, 0, .48, 0, 0),

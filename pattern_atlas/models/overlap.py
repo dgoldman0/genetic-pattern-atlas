@@ -116,3 +116,16 @@ def supplement(original, result, cutoff):
     if result["score"] is None or result["score"] <= cutoff:
         return original
     return tuple(sorted(set(original).union(proposals(result["choice"]))))
+
+
+def separated(result, cutoff):
+    """Require weak cross-association relative to the independent-participation model."""
+    if result["score"] is None or result["score"] <= cutoff:
+        return False
+    links = pair_indices(result["choice"])
+    def contrast(role):
+        attachment = sum(role[k] for k in links[3:11])/8
+        crossing = sum(role[k] for k in links[11:])/2
+        return (attachment-crossing)/(UNIT*sqrt(9/8))
+    d, h = map(contrast, result["scores"])
+    return min(d, h) > 0 and (2*d+h)/sqrt(5) > 3
