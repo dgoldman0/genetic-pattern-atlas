@@ -12,7 +12,7 @@ The [first 28 empirical biographies](PATTERN_LIVES.md#which-apparent-splits-or-m
 
 ## Adopted sequence for pattern biographies
 
-**Step 1 is complete. Step 2 is next.** The [cumulative graph](../HISTORY.md#query-the-cumulative-biographies) contains all 28 biographies. Follow the investigations in order. Keep the pattern at the center throughout. Each person, family, site and population supplies evidence about the pattern.
+**Step 1 is complete. Step 2 is underway.** The [two ancient cases](INTERNAL_PATTERNS_DESIGN.md) have a fixed design. The [cumulative graph](../HISTORY.md#query-the-cumulative-biographies) contains all 28 biographies. Follow the investigations in order. Keep the pattern at the center throughout. Each person, family, site and population supplies evidence about the pattern.
 
 Before extending a study, identify the calculations and evidence readers that the next study will reuse. Keep reusable models, catalog operations and checks in the [Atlas library](../CONTRIBUTING.md). Each study owns its selection, controls, decisions and interpretation. Reproduce the existing results after moving shared code.
 
