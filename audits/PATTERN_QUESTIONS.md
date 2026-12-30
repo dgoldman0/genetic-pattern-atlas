@@ -12,7 +12,7 @@ The [first 28 empirical biographies](PATTERN_LIVES.md#which-apparent-splits-or-m
 
 ## Adopted sequence for pattern biographies
 
-**Steps 1 and 2 are complete. Step 3 is underway.** The [modern backward pilot](MODERN_BACKWARD_DESIGN.md) freezes its definitions before historical scoring. The [cumulative graph](../HISTORY.md#query-the-cumulative-biographies) contains all 28 biographies and the [three predictions in the two ancient cases](INTERNAL_PATTERNS.md). Follow the investigations in order. Keep the pattern at the center throughout. Each person, family, site and population supplies evidence about the pattern.
+**The first two steps are complete. Step 3 has its first results.** The [cumulative graph](../HISTORY.md#query-the-cumulative-biographies) contains all 28 biographies and the [three predictions in the two ancient cases](INTERNAL_PATTERNS.md). The [modern backward pilot](MODERN_BACKWARD.md) froze three definitions before historical scoring. Five backward steps increased the correlation with the targets, one decreased it and six lacked family support. None had all the required controls. The historical value of expansion remains open. Keep the pattern at the center throughout. Each person, family, site and population supplies evidence about the pattern.
 
 Before extending a study, identify the calculations and evidence readers that the next study will reuse. Keep reusable models, catalog operations and checks in the [Atlas library](../CONTRIBUTING.md). Each study owns its selection, controls, decisions and interpretation. Reproduce the existing results after moving shared code.
 

@@ -145,3 +145,75 @@ class ModernTests(unittest.TestCase):
         self.assertTrue(qualifies(.1, dict(controls=dict(exceeds=True)), valid))
         self.assertFalse(qualifies(.1, dict(controls=dict(exceeds=False)), valid))
         self.assertFalse(qualifies(0., dict(controls=dict(exceeds=True)), valid))
+
+
+class RecordedBackwardTests(unittest.TestCase):
+    def test_saved_denominators_and_controls(self):
+        from hashlib import sha256
+        import json
+        from pathlib import Path
+
+        folder = Path(__file__).resolve().parents[1] / "audits"
+        first = json.loads((folder / "modern_first.json").read_text())
+        modern = (folder / "modern_patterns.json").read_bytes()
+        frozen = json.loads(modern)
+        report = json.loads((folder / "backward_patterns.json").read_text())
+        self.assertEqual(sha256(modern).hexdigest(), report["pins"]["modern"])
+        self.assertEqual(first["pins"], frozen["pins"])
+        self.assertEqual([w["chrom"] for w in first["windows"]], [21])
+        self.assertEqual(first["unfilled"], 3)
+        self.assertEqual(first["sample"], frozen["sample"])
+        self.assertEqual(first["aligned"], frozen["aligned"])
+        self.assertEqual(sum(first["aligned"]), 125036)
+        self.assertEqual([sum(frozen["sample"][r].values()) for r in
+                          ("fit", "select", "validate")], [291, 567, 541])
+        self.assertEqual([sum(row["n"] for row in report["supports"] if row["role"] == name)
+                          for name in ("discovery", "replication")], [8273, 1853])
+        self.assertEqual([g["complete"] for g in frozen["groups"]], [170, 116, 115])
+
+        def check(score, control):
+            self.assertEqual(control["attempts"], 99)
+            self.assertTrue(0 <= control["evaluable"] <= 99)
+            self.assertEqual(bool(control["evaluable"]), bool(control["limits"]))
+            if control["limits"]:
+                self.assertEqual(sorted(control["limits"]), control["limits"])
+            passed = (control["evaluable"] == 99 and score is not None
+                      and score > 0 and score > control["limits"][2])
+            self.assertEqual(control["exceeds"], passed)
+            return passed
+
+        for g in frozen["groups"]:
+            self.assertFalse(check(g["validation"], g["controls"]))
+        direct = {(r["period"], r["rank"]): r for r in report["direct"]}
+        self.assertEqual(len(direct), 15)
+        for r in direct.values():
+            self.assertEqual(r["n"] >= 80, r["r"] is not None)
+            self.assertFalse(check(r["r"], r["controls"]))
+        self.assertEqual(sum(r["controls"]["evaluable"] == 99 for r in direct.values()), 6)
+        self.assertEqual(sum(r["r"] is not None for r in direct.values()), 14)
+        self.assertEqual(len(report["changes"]), 12)
+        gains = []
+        for r in report["changes"]:
+            score = r["score"]
+            earlier = direct[r["earlier"], r["rank"]]
+            self.assertLessEqual(score["n"], earlier["n"])
+            self.assertEqual(score["n"] >= 80, score["gain"] is not None)
+            if score["gain"] is not None:
+                self.assertAlmostEqual(score["gain"], score["extended"] - score["direct"])
+                gains.append(score["gain"])
+            indices = frozen["groups"][r["rank"]-1]["windows"] + [
+                w["window"] for w in r["nomination"]["winners"]]
+            self.assertEqual(len({frozen["windows"][j]["chrom"] for j in indices}), 6)
+            self.assertFalse(check(score["gain"], r["matched"]))
+            self.assertFalse(check(score["gain"], r["shuffled"]))
+            self.assertLess(r["shuffled"]["evaluable"], 99)
+            self.assertFalse(r["informative"])
+        self.assertEqual((len(gains), sum(g > 0 for g in gains)), (6, 5))
+        region = report["regional"]
+        self.assertEqual((region["aligned"], region["recipients"]), (2462, 2736))
+        self.assertEqual(region["selected"]["people"], 234)
+        self.assertEqual(len(region["all_windows"]["west_intersections"]), 1)
+        self.assertEqual(len(region["selected"]["windows"]), 12)
+        for group in region["groups"]:
+            self.assertEqual(sum(group["distinct_chromosomes_per_person"].values()), group["people"])
+            self.assertNotIn("4", group["distinct_chromosomes_per_person"])

@@ -90,6 +90,8 @@ The catalog uses the Tàrrega-inclusive bundle and the `catalog_with_udg_damage`
 
 The [marker recovery procedure](audits/POPULATION_INPUTS.md) in `builders.populate` reconstructs the grids in the historical inputs. Standard numerical loads check each grid against its evidence block. Fresh fits include the grid in the profile key.
 
+The [modern backward pilot](audits/MODERN_REPRODUCE.md) uses the same assay grid and adds public Phase 3 inputs for modern discovery. Verify the two modern placement files before loading historical genotypes. The three frozen modern groups retain their own marker definitions outside the catalog.
+
 #### Reproduce the local graph and family check
 
 Use the [pinned compute packages](#numerical-environment) on a Linux compute host. The verified builds used Python 3.13.18 and NumPy 2.5.5. Set `REGISTRY` to the Genetic Networks checkout and `ARCHIVE` to a directory containing the original `atlas-catalog-v2/store` and `atlas-autosomes-v1/store`. Both remain read-only. Set `OUT` to a fresh output directory. The builder requires a new directory for each run.
