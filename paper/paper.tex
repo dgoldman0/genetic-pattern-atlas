@@ -66,9 +66,11 @@ autosomes, meiosis separates sequence survival from combinatorial
 lineage: segregation and recombination dismantle parental haplotypes
 along chromosomes while independent assortment shuffles unlinked
 chromosomes every generation. Present-day human pangenome assemblies
-chart the surviving structural sequence repertoire \citep{liao}, and
-ancestral recombination graphs trace individual loci through overlapping
-local genealogies \citep{wohns,lewanski}.
+chart the surviving structural sequence repertoire at near-complete
+common-variant coverage \citep{liao,lucas}, while ancestral
+recombination graphs trace both local genealogies and persisting
+ancestral haplotypes across recombination breakpoints
+\citep{wohns,lewanski,fritze}.
 
 Asking how multi-locus combinations endure across recombining autosomes
 extends the core-versus-accessory pangenome concept introduced for
@@ -85,26 +87,27 @@ Dated ancient genomes anchor that combinatorial history directly on
 calendar time. Here we examine temporal allelic organization across the
 22 autosomes of 13,152 dated individuals from the Allen Ancient DNA
 Resource \citep{aadr}. Complementing assembly-based structural
-references \citep{liao}, our atlas tracks biallelic transversions
+references \citep{liao,lucas}, our atlas tracks biallelic transversions
 aligned to GRCh37, grouping recurring alleles into short local
 haplotypes, linked multi-window combinations, and unlinked
 cross-chromosome constellations. Because ancient genomes are sparse and
 unphased, we infer carrier probabilities with a two-copy probabilistic
 model, allowing either parental chromosome to supply each sampled
 allele.%
-\footnote{We partitioned 13,152 dated individuals into 2,069 reference
-individuals (used for allele-frequency and ancestry estimation), 8,273
-discovery family representatives, and 3,915 held-out family
-representatives (one per nuclear family unit), of whom 1,853 lie outside
-the reference sample. Samples span five periods bounded at astronomical
-years $-3000$, $-1000$, 0, and 1000, with the first two forming the
-early era. Local rare-variant clusters join transversions below 3\%
-minor allele frequency within 0.5~cM; short linkage-disequilibrium
-templates summarize leading haplotypes in 0.5~cM windows, and
-multi-window combinations join linked templates across 1--2.5~cM. Unless
-noted, ancestry adjustment removes ten out-of-chromosome ancestry
-components alongside assay, genome-wide coverage, and local marker
-callability.}
+\footnote{We partitioned 13,152 dated individuals into 8,273 discovery
+family representatives, 2,810 held-out test individuals, and 2,069
+reference individuals (used for allele-frequency and ancestry
+estimation). Deduplicating the non-discovery individuals to one per
+nuclear family yielded 3,915 held-out family representatives (including
+reference families), of whom 1,853 lie outside the reference sample.
+Samples span five periods bounded at astronomical years $-3000$,
+$-1000$, 0, and 1000, with the first two forming the early era. Local
+rare-variant clusters join transversions below 3\% minor allele
+frequency within 0.5~cM; short linkage-disequilibrium templates
+summarize leading haplotypes in 0.5~cM windows, and multi-window
+combinations join linked templates across 1--2.5~cM. Unless noted,
+ancestry adjustment removes ten out-of-chromosome ancestry components
+alongside assay, genome-wide coverage, and local marker callability.}
 
 Evaluating these multi-scale patterns on held-out families and separate
 contiguous marker blocks addresses three linked questions: what
@@ -254,10 +257,11 @@ archive.
 Under fixed geography, cross-chromosome dynamics follow regional
 demographic history (Fig.~\ref{fig:rhythms}B). Worldwide, where deep
 continental divisions persisted across the five periods, early coupling
-across 6,858 cross-chromosome pairs explained an additional 21.3\% of
-variance in later coupling (partial $\rho=0.522$). Adjusting for ten
-broad ancestry components reduced that global variance explained
-twelvefold, to 1.7\% (0.3\% in reference-free families). Inside West
+among 6,858 unique cross-chromosome pairs (4,490 powered in both eras)
+explained an additional 21.3\% of variance in later coupling (partial
+$\rho=0.522$). Adjusting for ten broad ancestry components (5,244
+powered pairs) reduced that global variance explained twelvefold, to
+1.7\% (0.3\% in reference-free families). Inside West
 Eurasia, where Neolithic and Bronze Age migrations repeatedly mixed
 populations, the fixed-geography slope inverted: strong early groupings
 experienced the steepest subsequent dissolution (partial $\rho=-0.279$
@@ -488,7 +492,8 @@ demographic shell.
 
 Together, these findings bring a combinatorial dimension of the human
 pangenome into view alongside structural sequence assemblies
-\citep{liao} and locus-level genealogies \citep{wohns,lewanski}.
+\citep{liao,lucas} and haplotype-aware genealogical graphs
+\citep{wohns,lewanski,fritze}.
 Present-day sequence references map the structural repertoire in living
 people; ancient pattern dynamics trace how multi-locus arrangements
 persist, erode, and recombine on scale-dependent clocks. At
@@ -507,17 +512,17 @@ analyze autosomal combinations as dynamical objects across scales.
 
 Because retrievable local memory and nested multi-scale structure
 already emerge from sparse pseudohaploid transversions, denser time
-series of phased, imputed ancient genomes \citep{ringbauer} can extend
-this combinatorial map across complete haplotypes. Higher-resolution
-temporal sequences will make it possible to trace how ancient local
-bricks traversed migrations and admixture, to quantify which prehistoric
-combinations vanished while their constituent alleles survived into
-living pangenome references \citep{liao}, and to test where enduring
-multi-locus arrangements track demographic history versus selective
-maintenance. Sequence assemblies show us the parts the human species
-kept; following combinatorial dynamics begins to show how the living
-architecture of the human genome holds together, and reorganizes, across
-millennia.
+series of phased, imputed ancient genomes \citep{ringbauer,speidel} can
+extend this combinatorial map across complete haplotypes.
+Higher-resolution temporal sequences may make it possible to trace how
+ancient local bricks traversed migrations and admixture, to quantify
+which prehistoric combinations vanished while their constituent alleles
+survived into living pangenome references \citep{liao,lucas}, and to
+test where enduring multi-locus arrangements track demographic history
+versus natural selection \citep{akbari}. Sequence
+assemblies show us the parts the human species kept; following
+combinatorial dynamics begins to show how the living architecture of the
+human genome holds together, and reorganizes, across millennia.
 
 \smallskip
 \noindent{\footnotesize\textbf{Data and analysis.}
@@ -536,16 +541,20 @@ The Genetic Pattern Atlas archives the
 Each record links to its pre-registered design, deterministic aggregate
 results, and reproduction procedure.\par}
 
-\begin{thebibliography}{11}
+\begin{thebibliography}{15}
 \raggedright
 \bibitem{underhill} Underhill PA and Kivisild T (2007). Use of Y chromosome and mitochondrial DNA population structure in tracing human migrations.
 \textit{Annual Review of Genetics} 41, 539--564. \url{https://doi.org/10.1146/annurev.genet.41.110306.130407}
 \bibitem{liao} Liao W-W et al. (2023). A draft human pangenome reference.
 \textit{Nature} 617, 312--324. \url{https://doi.org/10.1038/s41586-023-05896-x}
+\bibitem{lucas} Lucas JK et al. (2026). HPRC2: A human pangenome reference with near-complete coverage of common genetic variation.
+\textit{bioRxiv} preprint. \url{https://doi.org/10.64898/2026.07.21.739710}
 \bibitem{wohns} Wohns AW et al. (2022). A unified genealogy of modern and ancient genomes.
 \textit{Science} 375, eabi8264. \url{https://doi.org/10.1126/science.abi8264}
 \bibitem{lewanski} Lewanski AL, Gr\"undler MC and Bradburd GS (2024). The era of the ARG: an introduction to ancestral recombination graphs and their significance in empirical evolutionary genomics.
 \textit{PLOS Genetics} 20, e1011110. \url{https://doi.org/10.1371/journal.pgen.1011110}
+\bibitem{fritze} Fritze H, Pope N, Kelleher J and Ralph P (2026). A forest is more than its trees: haplotypes and ancestral recombination graphs.
+\textit{Genetics} 232, iyaf198. \url{https://doi.org/10.1093/genetics/iyaf198}
 \bibitem{tettelin} Tettelin H et al. (2005). Genome analysis of multiple pathogenic isolates of \textit{Streptococcus agalactiae}: implications for the microbial ``pan-genome''.
 \textit{PNAS} 102, 13950--13955. \url{https://doi.org/10.1073/pnas.0506758102}
 \bibitem{didelot} Didelot X and Falush D (2007). Inference of bacterial microevolution using multilocus sequence data.
@@ -560,5 +569,9 @@ results, and reproduction procedure.\par}
 \textit{eLife} 11, e77625. \url{https://doi.org/10.7554/eLife.77625}
 \bibitem{ringbauer} Ringbauer H et al. (2024). Accurate detection of identity-by-descent segments in human ancient DNA.
 \textit{Nature Genetics} 56, 143--151. \url{https://doi.org/10.1038/s41588-023-01582-w}
+\bibitem{speidel} Speidel L et al. (2025). High-resolution genomic history of early medieval Europe.
+\textit{Nature} 637, 118--126. \url{https://doi.org/10.1038/s41586-024-08275-2}
+\bibitem{akbari} Akbari A et al. (2026). Ancient DNA reveals pervasive directional selection across West Eurasia.
+\textit{Nature} 654, 419--428. \url{https://doi.org/10.1038/s41586-026-10358-1}
 \end{thebibliography}
 \end{document}
