@@ -1,5 +1,15 @@
 # Pattern-Centered Questions for the Autosomal Atlas
 
+## Deferred research decision — continuous pattern differentiation
+
+> This suggests that pattern differentiation itself might be worth studying as a continuous process. Our current framework imposes a discrete distinction that the observations cannot always resolve.
+
+**Use the present methods for empirical pattern biographies first.** Revisit this question when a real biography reaches a limit because we cannot distinguish one pattern with variable membership from two diverging patterns. Record the pattern, the dates, which parts it shares, which parts vary, the competing histories and the conclusion that depends on choosing between them. A gap in sampling alone cannot establish differentiation.
+
+The [overlap experiment](OVERLAP.md#testing-one-variable-pattern) shows why the question matters. A future study should use the recorded empirical cases, compare gradual and discrete explanations on withheld observations and establish how well the available data resolve intermediate states. This is a substantial follow-up to the empirical work. The current methods remain fixed.
+
+## Research tracks
+
 The [recognition audit](RECOGNITION.md) evaluated `atlas-catalog` on two-population regional classification and cold `4 Mb` heterozygous tract screening—questions where summing marginal allele-frequency shifts across all transversions (`CommonTV + AllRare`) is close to Bayes-optimal. Treating the stored patterns themselves (`3,131` connected rare clusters, `13,801` short-LD templates, `935` mesoscale combinations, and `14,766` copy-resolved IBD cores across `13,152` dated ancient individuals) as the primary objects of inquiry opens six questions that single-SNP marginal frequencies and pairwise `>= 12 cM` IBD screens cannot formulate alone.
 
 Every question below operates read-only on the frozen working catalog (`atlas-catalog`, store manifest SHA-256 `91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41`) and requires explicit controls for ancient sampling density across eras and regions, assay/coverage variation, and genome-wide ancestry (`LOCO PC1..PC10`).
