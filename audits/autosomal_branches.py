@@ -43,7 +43,9 @@ from pattern_atlas.models.markers import (
 from pattern_atlas.models.sampling import FoldAssignment, binomial_tail_ge_k
 from pattern_atlas.models.short_ld import single_draws
 from pattern_atlas.models.branch_models import (
+    SYNTHETIC_SCENARIOS,
     evaluate_interval_comparison,
+    simulate_complete_null_search,
     simulate_synthetic_interval,
 )
 from pattern_atlas.research.branch_inputs import load_branch_inputs
@@ -1195,6 +1197,212 @@ def run_synthetic_pilot(*, workers: int = 16, n_trials: int = 40, seed_offset: i
     }
 
 
+def _null999_chunk_worker(task: dict[str, Any]) -> dict[str, Any]:
+    """Run a deterministic chunk of independent complete synthetic null searches."""
+    sc = task["scenario"]
+    rows = []
+    for seed in task["seeds"]:
+        res = simulate_complete_null_search(
+            sc,
+            seed,
+            n_loci=task["n_loci"],
+            n_bg_loci=task["n_bg_loci"],
+            start_window_specs=task["start_window_specs"],
+            m_markers=task["m_markers"],
+            pi_a=task["pi_a"],
+            pi_b=task["pi_b"],
+            bg_maf=task["bg_maf"],
+            n_boot_if_allpos=task["n_boot_if_allpos"],
+        )
+        rows.append(res)
+    return {"scenario": sc, "rows": rows}
+
+
+def run_null999_complete_searches(
+    *,
+    workers: int = 12,
+    n_searches: int = 999,
+    n_loci_core: int = 40,
+    n_loci_recomb: int = 10,
+    n_loci_bg: int = 200,
+    n_loci_fast: int = 500,
+    m_markers: int = 24,
+    pi_a: float = 0.15,
+    pi_b: float = 0.15,
+    bg_maf: float = 0.02,
+    seed_offset: int = 9000000,
+    observed_stats: dict[str, float] | None = None,
+) -> dict[str, Any]:
+    """Run `n_searches` (999) independent complete searches per simulated null scenario.
+
+    Follows `AUTOSOMAL_BRANCHES_DESIGN.md` (`Error budget`):
+    - Covers all six simulated null histories (`NULL_STABLE_CORE`, `NULL_RECOMB_EXCHANGE`,
+      `NULL_INDEP_ASSEMBLY`, `NULL_ANCESTRY_SHIFT`, `NULL_SITE_ASSAY_TURNOVER`,
+      `NULL_OPPOSITE_COPY`).
+    - Each complete search evaluates `n_loci` scenario-bearing loci plus `n_bg_loci`
+      background loci across the full discovery, 3-rotation, 5-fold alignment, early
+      calibration, and multi-window transfer pipeline, retaining the maximum statistic
+      across all eligible cores, branch choices, and start dates (`-inf` if none qualify).
+    - Computes scenario-specific FWER p-values `(1 + #{max >= T_obs}) / (n_searches + 1)`
+      and the conservative worst-case FWER `max_s p_s`.
+    """
+    t0 = time.perf_counter()
+    # Two primary WestEurasia fit_only D=1000 start windows matching empirical calendar coverage
+    start_specs = (
+        {
+            "name": "D1000_-500_to_1000",
+            "n_disc": 310,
+            "n_cal": 162,
+            "n_test_by_win": {"start": 86, "iv_0": 535, "end": 162},
+            "n_nt_by_win": {"start": 472, "iv_0": 1500, "end": 700},
+            "n_sites_by_win": {"start": 33, "iv_0": 94, "end": 35},
+            "call_rate_by_win": {"start": 0.50, "iv_0": 0.48, "end": 0.42},
+            "elapsed_by_win": {"start": 0.0, "iv_0": 750.0, "end": 1500.0},
+        },
+        {
+            "name": "D1000_-1500_to_0",
+            "n_disc": 320,
+            "n_cal": 165,
+            "n_test_by_win": {"start": 100, "iv_0": 142, "end": 99},
+            "n_nt_by_win": {"start": 485, "iv_0": 700, "end": 500},
+            "n_sites_by_win": {"start": 30, "iv_0": 50, "end": 32},
+            "call_rate_by_win": {"start": 0.48, "iv_0": 0.48, "end": 0.48},
+            "elapsed_by_win": {"start": 0.0, "iv_0": 750.0, "end": 1500.0},
+        },
+    )
+
+    null_scenarios = [sc for sc in SYNTHETIC_SCENARIOS if sc.startswith("NULL_")]
+    scenario_cfg = {}
+    for sc in null_scenarios:
+        if sc in ("NULL_INDEP_ASSEMBLY", "NULL_ANCESTRY_SHIFT"):
+            scenario_cfg[sc] = (n_loci_fast, 0)
+        elif sc == "NULL_RECOMB_EXCHANGE":
+            scenario_cfg[sc] = (n_loci_recomb, n_loci_bg)
+        else:
+            scenario_cfg[sc] = (n_loci_core, n_loci_bg)
+
+    chunk_tasks: list[dict[str, Any]] = []
+    for si, sc in enumerate(null_scenarios):
+        nl, nbg = scenario_cfg[sc]
+        base = seed_offset + si * 100000
+        all_seeds = [base + k for k in range(n_searches)]
+        step = max(1, min(15, n_searches))
+        for ci in range(0, n_searches, step):
+            chunk_tasks.append({
+                "scenario": sc,
+                "seeds": all_seeds[ci : ci + step],
+                "n_loci": nl,
+                "n_bg_loci": nbg,
+                "start_window_specs": start_specs,
+                "m_markers": m_markers,
+                "pi_a": pi_a,
+                "pi_b": pi_b,
+                "bg_maf": bg_maf,
+                "n_boot_if_allpos": 200,
+            })
+
+    if workers > 1 and len(chunk_tasks) > 1:
+        ctx_mp = multiprocessing.get_context("fork")
+        with ProcessPoolExecutor(max_workers=min(workers, len(chunk_tasks)), mp_context=ctx_mp) as ex:
+            chunk_res = list(ex.map(_null999_chunk_worker, chunk_tasks))
+    else:
+        chunk_res = [_null999_chunk_worker(t) for t in chunk_tasks]
+
+    by_sc: dict[str, list[dict[str, Any]]] = defaultdict(list)
+    for cr in chunk_res:
+        by_sc[cr["scenario"]].extend(cr["rows"])
+
+    def _summarize_maxima(vals: list[float | None]) -> dict[str, Any]:
+        fin = sorted(float(v) for v in vals if v is not None)
+        return {
+            "n_searches": len(vals),
+            "n_finite": len(fin),
+            "n_positive": sum(1 for v in fin if v > 0.0),
+            "median_finite": round(float(np.median(fin)), 6) if fin else None,
+            "q95_all": round(float(np.quantile([v if v is not None else -1e9 for v in vals], 0.95)), 6) if any(v is not None for v in vals) and len(fin) >= max(1, int(0.05 * len(vals))) else None,
+            "max_all": round(max(fin), 6) if fin else None,
+        }
+
+    scenarios_out: dict[str, Any] = {}
+    for sc in null_scenarios:
+        rows = sorted(by_sc[sc], key=lambda x: x["search_seed"])
+        if len(rows) != n_searches:
+            raise RuntimeError(f"Expected {n_searches} completed searches for {sc}, got {len(rows)}")
+        nl, nbg = scenario_cfg[sc]
+        mx_adeq = [r["max_weaker_gain_adequate"] for r in rows]
+        mx_allpos = [r["max_weaker_gain_allpos"] for r in rows]
+        mx_full = [r["max_weaker_gain_full"] for r in rows]
+        entry: dict[str, Any] = {
+            "n_searches_completed": len(rows),
+            "n_scenario_loci_per_search": nl,
+            "n_bg_loci_per_search": nbg,
+            "n_start_dates_per_search": len(start_specs),
+            "total_unit_starts_evaluated": sum(r["n_loci_evaluated"] * r["n_start_dates"] for r in rows),
+            "total_prescreen_hits": sum(r["n_prescreen_hits"] for r in rows),
+            "total_nominated": sum(r["n_nominated"] for r in rows),
+            "total_adequate": sum(r["n_adequate"] for r in rows),
+            "total_all_windows_positive": sum(r["n_all_windows_positive"] for r in rows),
+            "total_boot_positive": sum(r["n_boot_positive"] for r in rows),
+            "fwer_false_call_rate_allpos": round(sum(1 for x in mx_allpos if x is not None and x > 0.0) / n_searches, 4),
+            "fwer_false_call_rate_full": round(sum(1 for x in mx_full if x is not None and x > 0.0) / n_searches, 4),
+            "maxima_adequate_summary": _summarize_maxima(mx_adeq),
+            "maxima_allpos_summary": _summarize_maxima(mx_allpos),
+            "maxima_full_summary": _summarize_maxima(mx_full),
+            "maxima_adequate": mx_adeq,
+            "maxima_allpos": mx_allpos,
+            "maxima_full": mx_full,
+        }
+        if observed_stats:
+            pvals = {}
+            for label, t_obs in sorted(observed_stats.items()):
+                n_ge_ad = sum(1 for x in mx_adeq if x is not None and x >= t_obs)
+                n_ge_ap = sum(1 for x in mx_allpos if x is not None and x >= t_obs)
+                n_ge_fu = sum(1 for x in mx_full if x is not None and x >= t_obs)
+                pvals[label] = {
+                    "t_obs": t_obs,
+                    "p_fwer_vs_adequate_max": round((1 + n_ge_ad) / (n_searches + 1), 4),
+                    "p_fwer_vs_allpos_max": round((1 + n_ge_ap) / (n_searches + 1), 4),
+                    "p_fwer_vs_full_max": round((1 + n_ge_fu) / (n_searches + 1), 4),
+                }
+            entry["fwer_pvalues"] = pvals
+        scenarios_out[sc] = entry
+
+    worst_case: dict[str, Any] = {}
+    if observed_stats:
+        for label in sorted(observed_stats):
+            worst_case[label] = {
+                "max_p_fwer_vs_adequate_max": max(scenarios_out[sc]["fwer_pvalues"][label]["p_fwer_vs_adequate_max"] for sc in null_scenarios),
+                "max_p_fwer_vs_allpos_max": max(scenarios_out[sc]["fwer_pvalues"][label]["p_fwer_vs_allpos_max"] for sc in null_scenarios),
+                "max_p_fwer_vs_full_max": max(scenarios_out[sc]["fwer_pvalues"][label]["p_fwer_vs_full_max"] for sc in null_scenarios),
+            }
+
+    elapsed = time.perf_counter() - t0
+    peak_mib = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0
+    return {
+        "schema": "autosomal_branches_null999_v1",
+        "hidden_alleles_examined": False,
+        "seed_offset": seed_offset,
+        "n_searches_per_scenario": n_searches,
+        "params": {
+            "n_loci_core": n_loci_core,
+            "n_loci_recomb": n_loci_recomb,
+            "n_loci_bg": n_loci_bg,
+            "n_loci_fast": n_loci_fast,
+            "m_markers": m_markers,
+            "pi_a": pi_a,
+            "pi_b": pi_b,
+            "bg_maf": bg_maf,
+        },
+        "scenarios": scenarios_out,
+        "worst_case_fwer": worst_case,
+        "diagnostics": {
+            "elapsed_sec": round(elapsed, 2),
+            "peak_rss_mib": round(peak_mib, 1),
+            "workers": workers,
+        },
+    }
+
+
 def _strip_nondeterministic(report: dict[str, Any]) -> dict[str, Any]:
     """Return canonical report without wall-clock timing/RSS for byte-identical verification."""
     out = dict(report)
@@ -1202,17 +1410,184 @@ def _strip_nondeterministic(report: dict[str, Any]) -> dict[str, Any]:
     return out
 
 
+def bundle_canonical_report(
+    *,
+    census_json: Path,
+    synth_json: Path,
+    scale3_synth_json: Path,
+    scan_json: Path,
+    scale3_widened_json: Path,
+    followups_json: Path,
+    null999_json: Path,
+    stage_verification: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Assemble the single canonical `audits/autosomal_branches.json` from verified stage outputs.
+
+    Verifies that frozen input digests match across every empirical stage, cross-references
+    the 999-independent-complete-search simulated-null maxima against the top observed empirical
+    candidates, and strips redundant large per-search raw arrays while preserving all exact
+    summaries, quantiles, counts, and SHA-256 stage digests.
+    """
+    census = json.loads(census_json.read_text(encoding="utf-8"))
+    synth = json.loads(synth_json.read_text(encoding="utf-8"))
+    s3_synth = json.loads(scale3_synth_json.read_text(encoding="utf-8"))
+    scan = json.loads(scan_json.read_text(encoding="utf-8"))
+    s3_wide = json.loads(scale3_widened_json.read_text(encoding="utf-8"))
+    followups = json.loads(followups_json.read_text(encoding="utf-8"))
+    null999 = json.loads(null999_json.read_text(encoding="utf-8"))
+
+    # Verify frozen core input pins match identically across every empirical stage
+    base_pins = census["input_digests"]
+    for stage_name, obj in (("scan", scan), ("scale3_widened", s3_wide), ("followups", followups)):
+        for pin_k in ("catalog_manifest", "collection", "merge_manifest.tsv", "panel.npz", "panel.tsv", "markers.snp"):
+            if obj["input_digests"].get(pin_k) != base_pins.get(pin_k):
+                raise ValueError(
+                    f"Input digest mismatch on {pin_k} between census ({base_pins.get(pin_k)}) "
+                    f"and {stage_name} ({obj['input_digests'].get(pin_k)})"
+                )
+    if scan["fold_digests"]["fit_only"] != census["fold_assignment_digest"]:
+        raise ValueError("Fold assignment digest mismatch between census and scan")
+    if s3_wide["fold_digests"] != scan["fold_digests"]:
+        raise ValueError("Fold assignment digest mismatch between scan and scale3_widened")
+    if followups["scan_json_sha256"] != file_sha256(scan_json):
+        raise ValueError("Followups scan_json_sha256 does not match scan JSON digest")
+
+    # Cross-reference 999-complete-search simulated null against top empirical candidates
+    null_scenarios = sorted(null999["scenarios"].keys())
+    n_searches = int(null999["n_searches_per_scenario"])
+
+    def _fwer_eval(t_obs: float) -> dict[str, Any]:
+        by_sc = {}
+        max_ad, max_ap, max_fu = 0.0, 0.0, 0.0
+        for sc_k in null_scenarios:
+            sv = null999["scenarios"][sc_k]
+            p_ad = round((1 + sum(1 for x in sv["maxima_adequate"] if x is not None and x >= t_obs)) / (n_searches + 1), 4)
+            p_ap = round((1 + sum(1 for x in sv["maxima_allpos"] if x is not None and x >= t_obs)) / (n_searches + 1), 4)
+            p_fu = round((1 + sum(1 for x in sv["maxima_full"] if x is not None and x >= t_obs)) / (n_searches + 1), 4)
+            by_sc[sc_k] = {
+                "p_fwer_vs_adequate_max": p_ad,
+                "p_fwer_vs_allpos_max": p_ap,
+                "p_fwer_vs_full_max": p_fu,
+            }
+            max_ad = max(max_ad, p_ad)
+            max_ap = max(max_ap, p_ap)
+            max_fu = max(max_fu, p_fu)
+        return {
+            "t_obs": round(float(t_obs), 6),
+            "max_p_fwer_vs_adequate_max": max_ad,
+            "max_p_fwer_vs_allpos_max": max_ap,
+            "max_p_fwer_vs_full_max": max_fu,
+            "by_scenario": by_sc,
+        }
+
+    # Collect all all_windows_positive empirical candidates + top WE_fit D1000 & Scale 3 D500 candidates
+    cross_ref: dict[str, Any] = {}
+    for tn, tv in sorted(scan["tiers"].items()):
+        for dur_s in ("500", "1000", "2000", "4000"):
+            for cand in tv["by_duration"][dur_s]["top_candidates"]:
+                if cand.get("all_windows_positive") and cand.get("weaker_gain_last") is not None:
+                    k_lbl = f"{tn}|D{dur_s}|{cand['unit_id']}|{cand['comparison_id']}"
+                    cross_ref[k_lbl] = _fwer_eval(float(cand["weaker_gain_last"]))
+    # Include top WE_fit D1000 adequate candidate and top widened Scale 3 candidate
+    we_fit_d1k = scan["tiers"]["scale1b_optA_WE_fit_500yr"]["by_duration"]["1000"]["top_candidates"]
+    if we_fit_d1k and we_fit_d1k[0].get("weaker_gain_last") is not None:
+        c0 = we_fit_d1k[0]
+        cross_ref[f"scale1b_optA_WE_fit_500yr|D1000|{c0['unit_id']}|{c0['comparison_id']}"] = _fwer_eval(float(c0["weaker_gain_last"]))
+    s3_top = s3_wide["scale3_blind_search"]["scale3_PoolM_GL_fit_500yr"]["excl_all_tested_chroms"]["500"]["top_candidates"]
+    if s3_top and s3_top[0].get("weaker_gain_last") is not None:
+        c0 = s3_top[0]
+        cross_ref[f"scale3_PoolM_GL_fit_500yr|D500|{c0['community_id']}|{c0['comparison_id']}"] = _fwer_eval(float(c0["weaker_gain_last"]))
+
+    # Compact null999 representation (all exact summaries + cross-referenced p-values; omit 6x999 raw arrays)
+    null999_compact = {
+        "schema": null999["schema"],
+        "seed_offset": null999["seed_offset"],
+        "n_searches_per_scenario": null999["n_searches_per_scenario"],
+        "params": null999["params"],
+        "scenarios": {
+            sc_k: {k: v for k, v in sv.items() if k not in ("maxima_adequate", "maxima_allpos", "maxima_full")}
+            for sc_k, sv in sorted(null999["scenarios"].items())
+        },
+        "empirical_candidate_fwer_pvalues": cross_ref,
+    }
+
+    stage_digests = {
+        "census": {"bytes": census_json.stat().st_size, "sha256": file_sha256(census_json)},
+        "synth_local_mesoscale": {"bytes": synth_json.stat().st_size, "sha256": file_sha256(synth_json)},
+        "synth_scale3_end_to_end": {"bytes": scale3_synth_json.stat().st_size, "sha256": file_sha256(scale3_synth_json)},
+        "scan_22_autosomes": {"bytes": scan_json.stat().st_size, "sha256": file_sha256(scan_json)},
+        "scale3_widened": {"bytes": scale3_widened_json.stat().st_size, "sha256": file_sha256(scale3_widened_json)},
+        "followups_dating_and_controls": {"bytes": followups_json.stat().st_size, "sha256": file_sha256(followups_json)},
+        "null999_complete_searches": {"bytes": null999_json.stat().st_size, "sha256": file_sha256(null999_json)},
+    }
+
+    return {
+        "schema": "autosomal_branches_v1",
+        "environment": scan["environment"],
+        "pins": base_pins,
+        "fold_digests": scan["fold_digests"],
+        "stage_digests": stage_digests,
+        "stage_verification": stage_verification or {},
+        "stage1_blind_census": {
+            "partition_census": census["partition_census"],
+            "marker_and_interval_totals": census["marker_and_interval_totals"],
+            "archived_rare_clusters": census["archived_rare_clusters"],
+            "dating_parse_sources": census["dating_parse_sources"],
+            "interval_0p9cm_marker_hist": census["interval_0p9cm_marker_hist"],
+            "we_fit_mean_rare3_call_rate_by_window": census["we_fit_mean_rare3_call_rate_by_window"],
+            "window_demographics": census["window_demographics"],
+            "scale1_local_0p9cm_capacity": census["scale1_local_0p9cm_capacity"],
+            "scale1b_optA_maf25_capacity": census["scale1b_optA_maf25_capacity"],
+            "scale1c_optC_1000yr_rare3_capacity": census["scale1c_optC_1000yr_rare3_capacity"],
+            "scale2_longer_2p5cm_capacity": census["scale2_longer_2p5cm_capacity"],
+            "scale3_cross_chrom_summary": census["scale3_cross_chrom_summary"],
+        },
+        "stage2_synthetic_calibration": {
+            "local_and_mesoscale_3400": synth,
+            "scale3_end_to_end_1600": s3_synth,
+        },
+        "stage3_empirical_scan_local_mesoscale": {
+            "chroms": scan["chroms"],
+            "archived_m_ge6_summary": scan["archived_m_ge6_summary"],
+            "tiers": scan["tiers"],
+            "carpathian_window_census": scan["scale3_cross_chrom"],
+        },
+        "stage4_scale3_widened_and_carpathian_direct": {
+            "search_specification": s3_wide["search_specification"],
+            "scale3_blind_search": s3_wide["scale3_blind_search"],
+            "carpathian_11_direct_marker_audit": s3_wide["carpathian_11_direct_marker_audit"],
+        },
+        "stage5_post_scan_followups": {
+            "n_candidates_selected": followups["n_candidates_selected"],
+            "candidates": followups["candidates"],
+        },
+        "stage6_null999_complete_search_fwer": null999_compact,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Autosomal branch longevity study.")
-    ap.add_argument("--mode", choices=("census", "pilot", "synth_benchmark"), default="census")
+    ap.add_argument("--mode", choices=("census", "pilot", "synth_benchmark", "null999", "bundle"), default="census")
     ap.add_argument("--store", type=Path, default=None)
     ap.add_argument("--panel-dir", type=Path, default=None)
     ap.add_argument("--release-dir", type=Path, default=None)
     ap.add_argument("--biographies-json", type=Path, default=None)
     ap.add_argument("--hierarchical-json", type=Path, default=None)
+    ap.add_argument("--census-json", type=Path, default=None)
+    ap.add_argument("--synth-json", type=Path, default=None)
+    ap.add_argument("--scale3-synth-json", type=Path, default=None)
+    ap.add_argument("--scan-json", type=Path, default=None)
+    ap.add_argument("--scale3-widened-json", type=Path, default=None)
+    ap.add_argument("--followups-json", type=Path, default=None)
+    ap.add_argument("--null999-json", type=Path, default=None)
     ap.add_argument("--out", type=Path, required=True)
     ap.add_argument("--workers", type=int, default=8)
     ap.add_argument("--pilot-trials", type=int, default=40)
+    ap.add_argument("--n-searches", type=int, default=999)
+    ap.add_argument("--n-loci-core", type=int, default=40)
+    ap.add_argument("--n-loci-recomb", type=int, default=10)
+    ap.add_argument("--n-loci-bg", type=int, default=200)
+    ap.add_argument("--n-loci-fast", type=int, default=500)
     args = ap.parse_args(argv)
 
     if args.mode == "census":
@@ -1249,6 +1624,49 @@ def main(argv: list[str] | None = None) -> int:
         print(
             f"[{args.mode}] wrote {args.out} (sha256={file_sha256(args.out)}, "
             f"elapsed={diag['elapsed_sec']}s, peak_rss={diag['peak_rss_mib']} MiB)",
+            file=sys.stderr,
+        )
+        return 0
+    if args.mode == "null999":
+        report = run_null999_complete_searches(
+            workers=args.workers,
+            n_searches=args.n_searches,
+            n_loci_core=args.n_loci_core,
+            n_loci_recomb=args.n_loci_recomb,
+            n_loci_bg=args.n_loci_bg,
+            n_loci_fast=args.n_loci_fast,
+        )
+        diag = report["diagnostics"]
+        canonical = _strip_nondeterministic(report)
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(canonical_json(canonical) + "\n", encoding="utf-8")
+        print(
+            f"[null999] wrote {args.out} ({args.out.stat().st_size} bytes, "
+            f"sha256={file_sha256(args.out)}, elapsed={diag['elapsed_sec']}s, "
+            f"peak_rss={diag['peak_rss_mib']} MiB)",
+            file=sys.stderr,
+        )
+        return 0
+    if args.mode == "bundle":
+        req = (
+            args.census_json, args.synth_json, args.scale3_synth_json,
+            args.scan_json, args.scale3_widened_json, args.followups_json, args.null999_json,
+        )
+        if any(x is None for x in req):
+            raise SystemExit("All 7 stage JSON arguments are required for --mode bundle")
+        canonical = bundle_canonical_report(
+            census_json=args.census_json,
+            synth_json=args.synth_json,
+            scale3_synth_json=args.scale3_synth_json,
+            scan_json=args.scan_json,
+            scale3_widened_json=args.scale3_widened_json,
+            followups_json=args.followups_json,
+            null999_json=args.null999_json,
+        )
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        args.out.write_text(canonical_json(canonical) + "\n", encoding="utf-8")
+        print(
+            f"[bundle] wrote {args.out} ({args.out.stat().st_size} bytes, sha256={file_sha256(args.out)})",
             file=sys.stderr,
         )
         return 0

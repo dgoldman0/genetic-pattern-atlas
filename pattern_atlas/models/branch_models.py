@@ -1618,3 +1618,1203 @@ def calibrate_empirical_null_999(
         },
         "maxima": [round(float(x), 6) if math.isfinite(x) else None for x in maxima.tolist()],
     }
+
+
+# ---------------------------------------------------------------------------
+# Complete multi-locus, multi-start-date synthetic null search (error budget)
+# ---------------------------------------------------------------------------
+
+def _scenario_locus_profiles(
+    scenario: str,
+    m_markers: int,
+    blocks: tuple[tuple[int, ...], tuple[int, ...], tuple[int, ...]],
+    bg_maf: float,
+    pi_a: float,
+    pi_b: float,
+    is_start: bool,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Return `(theta, pi, anc_delta, p_ref)` for one synthetic locus at start vs later windows."""
+    core_m, exta_m, extb_m = [], [], []
+    for b in blocks:
+        n_sig = max(0, len(b) - 1) if len(b) >= 4 else len(b)
+        for pos in range(n_sig):
+            role = pos % 3
+            if role == 0:
+                core_m.append(b[pos])
+            elif role == 1:
+                exta_m.append(b[pos])
+            else:
+                extb_m.append(b[pos])
+    p_bg = np.full(m_markers, bg_maf, dtype=np.float64)
+    p_ref = np.clip(p_bg + (pi_a + pi_b) * 0.5 * np.isin(np.arange(m_markers), core_m), 0.005, 0.24)
+    h0 = p_bg.copy()
+    h1 = p_bg.copy()
+    h2 = p_bg.copy()
+    anc_delta = np.zeros(m_markers, dtype=np.float64)
+
+    if scenario == "POS_PERSISTENT":
+        h1[core_m] = 0.96
+        h2[core_m] = 0.96
+        h1[exta_m] = 0.95
+        h2[exta_m] = 0.02
+        h2[extb_m] = 0.95
+        h1[extb_m] = 0.02
+        return np.vstack([h0, h1, h2]), np.array([1.0 - pi_a - pi_b, pi_a, pi_b]), anc_delta, p_ref
+
+    if scenario in ("NULL_STABLE_CORE", "NULL_SITE_ASSAY_TURNOVER"):
+        h1[core_m] = 0.96 if scenario == "NULL_STABLE_CORE" else 0.94
+        return np.vstack([h0, h1]), np.array([1.0 - (pi_a + pi_b), pi_a + pi_b]), anc_delta, p_ref
+
+    if scenario == "NULL_RECOMB_EXCHANGE":
+        h1[core_m] = 0.96
+        h2[core_m] = 0.96
+        if is_start:
+            h1[exta_m] = 0.95
+            h2[exta_m] = 0.02
+            h2[extb_m] = 0.95
+            h1[extb_m] = 0.02
+        else:
+            h1[exta_m] = 0.50
+            h2[exta_m] = 0.50
+            h1[extb_m] = 0.50
+            h2[extb_m] = 0.50
+            for j in exta_m:
+                if j in blocks[0]:
+                    h1[j], h2[j] = 0.95, 0.02
+                elif j in blocks[2]:
+                    h1[j], h2[j] = 0.02, 0.95
+            for j in extb_m:
+                if j in blocks[0]:
+                    h2[j], h1[j] = 0.95, 0.02
+                elif j in blocks[2]:
+                    h2[j], h1[j] = 0.02, 0.95
+        return np.vstack([h0, h1, h2]), np.array([1.0 - pi_a - pi_b, pi_a, pi_b]), anc_delta, p_ref
+
+    if scenario == "NULL_INDEP_ASSEMBLY":
+        h0[core_m] = max(bg_maf, pi_a + pi_b)
+        h0[exta_m] = max(bg_maf, pi_a)
+        h0[extb_m] = max(bg_maf, pi_b)
+        return h0[None, :], np.array([1.0]), anc_delta, p_ref
+
+    if scenario == "NULL_ANCESTRY_SHIFT":
+        anc_delta[core_m] = 0.18
+        anc_delta[exta_m] = 0.15
+        anc_delta[extb_m] = -0.10
+        return h0[None, :], np.array([1.0]), anc_delta, p_ref
+
+    if scenario == "NULL_OPPOSITE_COPY":
+        h1[core_m] = 0.95
+        h2[core_m] = 0.95
+        for j in exta_m:
+            if j in blocks[0]:
+                h1[j], h2[j] = 0.95, 0.02
+            else:
+                h1[j], h2[j] = 0.15, 0.15
+        for j in extb_m:
+            if j in blocks[0]:
+                h2[j], h1[j] = 0.95, 0.02
+            else:
+                h2[j], h1[j] = 0.15, 0.15
+        return np.vstack([h0, h1, h2]), np.array([1.0 - pi_a - pi_b, pi_a, pi_b]), anc_delta, p_ref
+
+    raise ValueError(f"Unknown synthetic scenario {scenario!r}")
+
+
+def _draw_synthetic_block_genotypes(
+    rng: np.random.Generator,
+    cov: np.ndarray,
+    theta: np.ndarray,
+    pi: np.ndarray,
+    anc_delta: np.ndarray,
+    call_rate: float,
+    *,
+    assay_turnover: bool = False,
+    error: float = ERROR_RATE,
+) -> np.ndarray:
+    """Draw pseudohaploid `(N, M)` int8 genotypes given covariates and locus profile."""
+    n_ppl = cov.shape[0]
+    m_markers = theta.shape[1]
+    s = theta.shape[0]
+    if np.any(anc_delta != 0.0):
+        z_pc1 = np.clip(cov[:, 0], -2.5, 2.5)[:, None]
+        base_p = np.clip(theta[0][None, :] + 0.35 * (z_pc1 + 1.0) * anc_delta[None, :], 0.005, 0.90)
+        q = error + (1.0 - 2.0 * error) * base_p
+    else:
+        c1 = rng.choice(s, size=n_ppl, p=pi)
+        c2 = rng.choice(s, size=n_ppl, p=pi)
+        mu = error_adjusted(theta, error)
+        q = 0.5 * (mu[c1] + mu[c2])
+
+    if assay_turnover:
+        is_sg = cov[:, 10] > 0.5
+        cr_ind = np.where(is_sg, min(0.95, call_rate + 0.25), max(0.20, call_rate - 0.15))[:, None]
+    else:
+        cr_ind = np.clip(rng.normal(call_rate, 0.12, size=(n_ppl, 1)), 0.15, 0.95)
+    called = rng.random((n_ppl, m_markers)) < cr_ind
+    alleles = (rng.random((n_ppl, m_markers)) < q).astype(np.int8)
+    return np.where(called, alleles, np.int8(-1))
+
+
+def simulate_complete_null_search(
+    scenario: str,
+    search_seed: int,
+    *,
+    n_loci: int = 100,
+    n_bg_loci: int = 0,
+    start_window_specs: Sequence[dict[str, Any]] | None = None,
+    m_markers: int = 24,
+    span_cm: float = 0.85,
+    pi_a: float = 0.15,
+    pi_b: float = 0.15,
+    bg_maf: float = 0.02,
+    n_boot_if_allpos: int = 200,
+    error: float = ERROR_RATE,
+) -> dict[str, Any]:
+    """Run ONE independent complete multi-locus, multi-start-date search under `scenario`.
+
+    Faithfully executes the complete discovery -> 3-rotation -> 5-fold alignment -> early
+    calibration -> multi-window scoring procedure across all `n_loci + n_bg_loci` loci and
+    all `start_window_specs`, returning `-inf` when no split qualifies.
+
+    To avoid wasted work with ZERO statistical approximation, each search draws a shared
+    realistic multi-window cohort (`cov`, `site_ids`, 5-fold partitions) once, then for each
+    locus draws `W_start` catalog genotypes first and runs the exact discovery + alignment
+    gates; `W_start` test, intervening, and `W_end` genotypes are drawn ONLY for loci that
+    pass discovery & cross-rotation alignment (exact distribution equivalence since discovery
+    never reads test or post-start windows).
+    """
+    if scenario not in SYNTHETIC_SCENARIOS:
+        raise ValueError(f"Unknown synthetic scenario {scenario!r}")
+    if start_window_specs is None:
+        start_window_specs = (
+            {
+                "name": "D1000_-500_to_1000",
+                "n_disc": 310,
+                "n_cal": 162,
+                "n_test_by_win": {"start": 86, "iv_0": 535, "end": 162},
+                "n_nt_by_win": {"start": 472, "iv_0": 1500, "end": 700},
+                "n_sites_by_win": {"start": 33, "iv_0": 94, "end": 35},
+                "call_rate_by_win": {"start": 0.50, "iv_0": 0.48, "end": 0.42},
+                "elapsed_by_win": {"start": 0.0, "iv_0": 750.0, "end": 1500.0},
+            },
+        )
+
+    rng_cohort = np.random.default_rng(search_seed)
+    d_cov = 13
+    assay_turn = (scenario == "NULL_SITE_ASSAY_TURNOVER")
+
+    # Pre-generate the demographic cohort structure once per complete search for each start spec
+    cohorts = []
+    for sp in start_window_specs:
+        req_wins = list(sp["n_test_by_win"].keys())
+        n_nt_w = sp["n_nt_by_win"]
+        n_te_w = sp["n_test_by_win"]
+        n_si_w = sp["n_sites_by_win"]
+        cr_w = sp["call_rate_by_win"]
+        el_w = sp["elapsed_by_win"]
+        n_disc = int(sp["n_disc"])
+
+        def _make_cov_sites(wname: str, n_ppl: int, n_sites: int, offset: int) -> tuple[np.ndarray, np.ndarray]:
+            probs = rng_cohort.dirichlet(np.full(max(n_sites, 1), 1.5))
+            s_ids = offset + rng_cohort.choice(max(n_sites, 1), size=n_ppl, p=probs)
+            cov = np.zeros((n_ppl, d_cov), dtype=np.float64)
+            pc1_shift = {"start": -0.6, "iv_0": 0.0, "end": 0.7}.get(wname, 0.0)
+            cov[:, 0] = rng_cohort.normal(pc1_shift, 1.0, size=n_ppl)
+            cov[:, 1:10] = rng_cohort.normal(0.0, 1.0, size=(n_ppl, 9))
+            p_sg = (0.15 if wname == "start" else 0.70) if assay_turn else (0.25 if wname == "start" else 0.35)
+            cov[:, 10] = (rng_cohort.random(n_ppl) < p_sg).astype(np.float64)
+            cov[:, 11] = (rng_cohort.random(n_ppl) < 0.10).astype(np.float64)
+            return cov, s_ids
+
+        # W_start catalog pool (rows 0..n_sc-1)
+        n_sc = int(n_nt_w["start"])
+        cov_sc, sites_sc = _make_cov_sites("start", n_sc, max(20, int(n_si_w["start"]) * 2), 10)
+        fold_disc_start: list[np.ndarray] = []
+        fold_cal_start: list[np.ndarray] = []
+        for _ in range(5):
+            perm = rng_cohort.permutation(n_sc)
+            n_d = min(n_disc, int(round(2 * n_sc / 3)))
+            fold_disc_start.append(np.sort(perm[:n_d]))
+            fold_cal_start.append(np.sort(perm[n_d:]))
+
+        # Remaining blocks (non-start catalog + all test windows), indexed after 0..n_sc-1
+        other_blocks: list[tuple[str, str, int, np.ndarray, np.ndarray, float]] = []
+        cursor = n_sc
+        site_off = 1000
+        fold_nt_by_win: list[dict[str, np.ndarray]] = [{"start": np.arange(n_sc, dtype=np.int64)} for _ in range(5)]
+        fold_test_by_win: list[dict[str, np.ndarray]] = [{} for _ in range(5)]
+
+        for w in req_wins:
+            if w != "start":
+                n_w = int(n_nt_w[w])
+                cw, sw = _make_cov_sites(w, n_w, max(20, int(n_si_w[w]) * 2), site_off)
+                site_off += max(20, int(n_si_w[w]) * 2) + 5
+                idxs = np.arange(cursor, cursor + n_w, dtype=np.int64)
+                cursor += n_w
+                other_blocks.append((w, "nt", n_w, cw, sw, float(cr_w[w])))
+                for f in range(5):
+                    fold_nt_by_win[f][w] = idxs
+
+        for w in req_wins:
+            n_w = int(n_te_w[w])
+            cw, sw = _make_cov_sites(w, n_w, int(n_si_w[w]), site_off)
+            site_off += int(n_si_w[w]) + 5
+            idxs = np.arange(cursor, cursor + n_w, dtype=np.int64)
+            cursor += n_w
+            other_blocks.append((w, "test", n_w, cw, sw, float(cr_w[w])))
+            uniq_s = np.unique(sw)
+            s_to_f = {int(sv): i % 5 for i, sv in enumerate(uniq_s.tolist())}
+            for f in range(5):
+                m_f = np.array([s_to_f[int(sv)] == f for sv in sw], dtype=bool)
+                fold_test_by_win[f][w] = idxs[m_f]
+
+        cov_full = np.vstack([cov_sc] + [b[3] for b in other_blocks])
+        sites_full = np.concatenate([sites_sc] + [b[4] for b in other_blocks])
+        cohorts.append({
+            "name": sp["name"],
+            "cov_sc": cov_sc,
+            "cr_start": float(cr_w["start"]),
+            "other_blocks": other_blocks,
+            "cov_full": cov_full,
+            "sites_full": sites_full,
+            "fold_disc_start": fold_disc_start,
+            "fold_cal_start": fold_cal_start,
+            "fold_nt_by_win": fold_nt_by_win,
+            "fold_test_by_win": fold_test_by_win,
+            "win_elapsed_yr": el_w,
+        })
+
+    q, rem = divmod(m_markers, 3)
+    bs = [q + (1 if b < rem else 0) for b in range(3)]
+    blocks = (
+        tuple(range(0, bs[0])),
+        tuple(range(bs[0], bs[0] + bs[1])),
+        tuple(range(bs[0] + bs[1], m_markers)),
+    )
+    cms = np.linspace(0.0, span_cm, m_markers)
+    cols = list(range(1000, 1000 + m_markers))
+
+    th_st_main, pi_st_main, ad_st_main, pref_main = _scenario_locus_profiles(
+        scenario, m_markers, blocks, bg_maf, pi_a, pi_b, is_start=True,
+    )
+    th_la_main, pi_la_main, ad_la_main, _ = _scenario_locus_profiles(
+        scenario, m_markers, blocks, bg_maf, pi_a, pi_b, is_start=False,
+    )
+    th_bg, pi_bg, ad_bg, pref_bg = _scenario_locus_profiles(
+        "NULL_INDEP_ASSEMBLY", m_markers, blocks, bg_maf, 0.01, 0.01, is_start=True,
+    )
+
+    max_wg_adeq = -math.inf
+    max_wg_allpos = -math.inf
+    max_wg_full = -math.inf
+    n_prescr = 0
+    n_nom = 0
+    n_adeq = 0
+    n_allpos = 0
+    n_bootpos = 0
+    total_loci = int(n_loci) + int(n_bg_loci)
+
+    for loc_i in range(total_loci):
+        is_bg = loc_i >= n_loci
+        th_st, pi_st, ad_st, p_ref = (th_bg, pi_bg, ad_bg, pref_bg) if is_bg else (th_st_main, pi_st_main, ad_st_main, pref_main)
+        th_la, pi_la, ad_la = (th_bg, pi_bg, ad_bg) if is_bg else (th_la_main, pi_la_main, ad_la_main)
+
+        for sp_i, coh in enumerate(cohorts):
+            rng_loc = np.random.default_rng(deterministic_seed(f"cs|{scenario}|{search_seed}|{loc_i}|{sp_i}"))
+            # Stage 1: draw ONLY W_start catalog genotypes and run exact 3-rotation x 5-fold discovery!
+            draws_sc = _draw_synthetic_block_genotypes(
+                rng_loc, coh["cov_sc"], th_st, pi_st, ad_st, coh["cr_start"],
+                assay_turnover=assay_turn, error=error,
+            )
+            rot_fold_noms: dict[int, dict[int, BranchNomination]] = {}
+            rot_canonical_nom: dict[int, BranchNomination] = {}
+            rot_fold_swaps: dict[int, dict[int, bool]] = {}
+            prescr_any = False
+            max_misses = 1  # min_aligned_folds = 4 of 5
+
+            for rot in range(3):
+                if (3 - rot) + len(rot_canonical_nom) < 2:
+                    break
+                hid_idx = blocks[rot]
+                vis_idx = tuple(i for i in range(m_markers) if i not in hid_idx)
+                vis_cols = [cols[i] for i in vis_idx]
+                vis_cms = [float(cms[i]) for i in vis_idx]
+                vis_pref = [float(p_ref[i]) for i in vis_idx]
+
+                fold_best: dict[int, BranchNomination] = {}
+                misses = 0
+                for f in range(5):
+                    vis_d = draws_sc[np.ix_(coh["fold_disc_start"][f], vis_idx)]
+                    comps = prescreen_visible_components(vis_d, z_pair_min=2.5)
+                    if not comps:
+                        misses += 1
+                        if misses > max_misses:
+                            break
+                        continue
+                    prescr_any = True
+                    noms = discover_two_branch_splits(
+                        vis_d, vis_cols, vis_cms, vis_pref,
+                        z_pair_min=2.5, min_bic_gain=0.0, min_branch_chroms=4.0,
+                        precomputed_comps=comps,
+                    )
+                    if noms:
+                        fold_best[f] = max(noms, key=lambda x: (x.bic_gain, len(x.comp_cols)))
+                    else:
+                        misses += 1
+                        if misses > max_misses:
+                            break
+                if len(fold_best) < 4:
+                    continue
+                ref_f = min(fold_best)
+                ref_n = fold_best[ref_f]
+                aligned = {ref_f: ref_n}
+                swaps = {ref_f: False}
+                for f, nm in fold_best.items():
+                    if f == ref_f:
+                        continue
+                    ok, sw = align_nomination_pair(ref_n, nm, require_common_ext=True)
+                    if ok:
+                        aligned[f] = nm
+                        swaps[f] = sw
+                if len(aligned) >= 4:
+                    rot_fold_noms[rot] = aligned
+                    rot_canonical_nom[rot] = ref_n
+                    rot_fold_swaps[rot] = swaps
+
+            if prescr_any:
+                n_prescr += 1
+            if len(rot_canonical_nom) < 2:
+                continue
+
+            rots = sorted(rot_canonical_nom)
+            best_group: list[tuple[int, bool]] = []
+            for r_anc in rots:
+                grp = [(r_anc, False)]
+                for r_oth in rots:
+                    if r_oth == r_anc:
+                        continue
+                    ok, sw = align_nomination_pair(rot_canonical_nom[r_anc], rot_canonical_nom[r_oth], require_common_ext=True)
+                    if ok:
+                        grp.append((r_oth, sw))
+                if len(grp) > len(best_group):
+                    best_group = grp
+            if len(best_group) < 2:
+                continue
+            n_nom += 1
+
+            # Stage 2 (only reached by aligned nominations): draw remaining blocks & evaluate all 5 models!
+            other_draws = []
+            for wname, _, _, cw, _, crw in coh["other_blocks"]:
+                use_st = (wname == "start")
+                d_blk = _draw_synthetic_block_genotypes(
+                    rng_loc, cw,
+                    th_st if use_st else th_la,
+                    pi_st if use_st else pi_la,
+                    ad_st if use_st else ad_la,
+                    crw, assay_turnover=assay_turn, error=error,
+                )
+                other_draws.append(d_blk)
+            draws_full = np.vstack([draws_sc] + other_draws)
+
+            # Fit early calibration models strictly on W_start calibration rows
+            cal_models: dict[tuple[int, int], CalibratedFiveModels] = {}
+            for rot, _ in best_group:
+                hid_idx = blocks[rot]
+                vis_idx = tuple(i for i in range(m_markers) if i not in hid_idx)
+                for f, nm in rot_fold_noms[rot].items():
+                    c_rows = coh["fold_cal_start"][f]
+                    cal_models[(rot, f)] = fit_early_calibration_models(
+                        nm,
+                        draws_full[np.ix_(c_rows, vis_idx)],
+                        draws_full[np.ix_(c_rows, hid_idx)],
+                        coh["cov_full"][c_rows],
+                        p_ref[list(hid_idx)],
+                        cms[list(hid_idx)],
+                    )
+
+            req_wins = list(coh["win_elapsed_yr"].keys())
+            win_scores: dict[str, Any] = {}
+            end_cache: tuple[np.ndarray, dict[str, np.ndarray], np.ndarray, np.ndarray, np.ndarray, np.ndarray] | None = None
+            for wname in req_wins:
+                elapsed = float(coh["win_elapsed_yr"][wname])
+                fam_rows_list = [coh["fold_test_by_win"][f][wname] for f in range(5) if len(coh["fold_test_by_win"][f][wname]) > 0]
+                if not fam_rows_list:
+                    win_scores[wname] = {"adequate": False, "weaker_gain": None}
+                    continue
+                all_test_rows = np.concatenate(fam_rows_list)
+                n_te = len(all_test_rows)
+                row_pos = {int(r): i for i, r in enumerate(all_test_rows.tolist())}
+                active_m = tuple(nm_m for nm_m in (*ALT_MODEL_NAMES, "M_branch") if not (nm_m == "M3_recomb" and elapsed <= 0.0))
+                ll_sum = {nm_m: np.zeros(n_te, dtype=np.float64) for nm_m in active_m}
+                obs_tot = np.zeros(n_te, dtype=np.int64)
+                pa_acc = np.zeros(n_te, dtype=np.float64)
+                pb_acc = np.zeros(n_te, dtype=np.float64)
+                pc_acc = np.zeros(n_te, dtype=np.float64)
+                rot_cnt = np.zeros(n_te, dtype=np.int64)
+
+                for rot, rot_swap in best_group:
+                    hid_idx = blocks[rot]
+                    vis_idx = tuple(i for i in range(m_markers) if i not in hid_idx)
+                    for f, nm in rot_fold_noms[rot].items():
+                        t_rows = coh["fold_test_by_win"][f][wname]
+                        if len(t_rows) == 0:
+                            continue
+                        nt_rows = coh["fold_nt_by_win"][f][wname]
+                        preds = predict_window_five_models(
+                            nm, cal_models[(rot, f)],
+                            draws_full[np.ix_(nt_rows, vis_idx)],
+                            draws_full[np.ix_(t_rows, vis_idx)],
+                            coh["cov_full"][t_rows], elapsed_yr=elapsed,
+                        )
+                        f_ll, f_nobs = per_family_log_probs(draws_full[np.ix_(t_rows, hid_idx)], preds)
+                        sw = bool(rot_fold_swaps[rot][f]) ^ bool(rot_swap)
+                        g_idxs = np.array([row_pos[int(r_id)] for r_id in t_rows.tolist()], dtype=np.int64)
+                        pa_acc[g_idxs] += preds["p_b_vis"] if sw else preds["p_a_vis"]
+                        pb_acc[g_idxs] += preds["p_a_vis"] if sw else preds["p_b_vis"]
+                        pc_acc[g_idxs] += preds["p_core_vis"]
+                        rot_cnt[g_idxs] += 1
+                        pos_m = f_nobs > 0
+                        if pos_m.any():
+                            gp = g_idxs[pos_m]
+                            obs_tot[gp] += f_nobs[pos_m]
+                            for nm_m in ll_sum:
+                                ll_sum[nm_m][gp] += f_ll[nm_m][pos_m] * f_nobs[pos_m]
+
+                fam_ll_pooled = {nm_m: np.where(obs_tot > 0, ll_sum[nm_m] / np.maximum(obs_tot, 1), np.nan) for nm_m in ll_sum}
+                pa_m = np.where(rot_cnt > 0, pa_acc / np.maximum(rot_cnt, 1), 0.0)
+                pb_m = np.where(rot_cnt > 0, pb_acc / np.maximum(rot_cnt, 1), 0.0)
+                pc_m = np.where(rot_cnt > 0, pc_acc / np.maximum(rot_cnt, 1), 0.0)
+                sids_w = coh["sites_full"][all_test_rows]
+                win_scores[wname] = score_window_branch_gains(sids_w, fam_ll_pooled, obs_tot, pa_m, pb_m, pc_m, n_boot=0)
+                if wname == "end":
+                    end_cache = (sids_w, fam_ll_pooled, obs_tot, pa_m, pb_m, pc_m)
+
+            all_adeq = all(bool(win_scores[w].get("adequate", False)) for w in req_wins)
+            if not all_adeq:
+                continue
+            n_adeq += 1
+            wg = float(win_scores["end"]["weaker_gain"])
+            if wg > max_wg_adeq:
+                max_wg_adeq = wg
+
+            all_pos = all(
+                (win_scores[w].get("core_gain") or -1.0) > 0.0
+                and (win_scores[w].get("weaker_gain") or -1.0) > 0.0
+                for w in req_wins
+            )
+            if all_pos:
+                n_allpos += 1
+                if wg > max_wg_allpos:
+                    max_wg_allpos = wg
+                if n_boot_if_allpos > 0 and end_cache is not None:
+                    sc_b = score_window_branch_gains(
+                        *end_cache, n_boot=n_boot_if_allpos,
+                        boot_seed_token=f"csboot|{scenario}|{search_seed}|{loc_i}|{sp_i}",
+                    )
+                    if (sc_b.get("ci_lo_95_a") or -1.0) > 0.0 and (sc_b.get("ci_lo_95_b") or -1.0) > 0.0:
+                        n_bootpos += 1
+                        if wg > max_wg_full:
+                            max_wg_full = wg
+
+    return {
+        "scenario": scenario,
+        "search_seed": search_seed,
+        "n_loci_evaluated": total_loci,
+        "n_start_dates": len(cohorts),
+        "n_prescreen_hits": n_prescr,
+        "n_nominated": n_nom,
+        "n_adequate": n_adeq,
+        "n_all_windows_positive": n_allpos,
+        "n_boot_positive": n_bootpos,
+        "max_weaker_gain_adequate": round(max_wg_adeq, 6) if math.isfinite(max_wg_adeq) else None,
+        "max_weaker_gain_allpos": round(max_wg_allpos, 6) if math.isfinite(max_wg_allpos) else None,
+        "max_weaker_gain_full": round(max_wg_full, 6) if math.isfinite(max_wg_full) else None,
+    }
+
+
+def discover_cross_chrom_communities(
+    carrier_draws: np.ndarray,
+    chroms: np.ndarray,
+    mid_cms: np.ndarray | None = None,
+    *,
+    z_pair_min: float = 3.5,
+    min_joint: int = 3,
+    min_callable: int = 16,
+    min_chroms: int = 2,
+    min_loci: int = 5,
+    max_loci: int = 24,
+    min_same_chrom_cm: float = 10.0,
+    min_within_deg: int = 2,
+    jaccard_dedup: float = 0.85,
+    max_communities: int | None = None,
+) -> list[tuple[int, ...]]:
+    """Extract overlapping multiple-membership 2-core cross-chromosome candidate sets from `W_start`.
+
+    `carrier_draws`: `(N, P)` int8 in `{-1, 0, 1}` (unobserved, non-carrier, carrier).
+    `chroms`: `(P,)` int64 chromosome index per pattern column.
+    `mid_cms`: optional `(P,)` float64 genetic map midpoint (cM) per pattern column.
+
+    Allows `>= min_chroms` (`2..22`) distinct chromosomes AND multiple genetically distant
+    loci (`>= min_same_chrom_cm` cM apart) on the same chromosome alongside other chromosomes,
+    while forbidding short-range intra-chromosomal linkage from forming communities. Applies
+    exact `min_within_deg`-core pruning (`deg_within >= 2` by default): because every genuine
+    `C+A` / `C+B` split has `>= 2` core loci, every core and extension locus is coupled to at
+    least two other members of the community (forming triangles), whereas random pairwise spikes
+    across thousands of loci form degree-1 star leaves that prune cleanly to empty.
+    """
+    n, p = carrier_draws.shape
+    if p < min_loci or n < min_callable:
+        return []
+    n_pair, k_pair, k_i = marker_pair_counts(carrier_draws)
+    k_j = k_i.T
+    denom = np.maximum(n_pair, 1.0)
+    exp_pair = (k_i * k_j) / denom
+    var_pair = exp_pair * np.maximum(n_pair - k_i, 0.0) * np.maximum(n_pair - k_j, 0.0) / np.maximum(
+        n_pair * (n_pair - 1.0), 1.0
+    )
+    z_pair = np.where(var_pair > 1e-12, (k_pair - exp_pair) / np.sqrt(np.maximum(var_pair, 1e-12)), 0.0)
+    np.fill_diagonal(z_pair, 0.0)
+
+    diff_chr = chroms[:, None] != chroms[None, :]
+    if mid_cms is not None:
+        far_same_chr = (~diff_chr) & (np.abs(mid_cms[:, None] - mid_cms[None, :]) >= min_same_chrom_cm)
+        unlinked = diff_chr | far_same_chr
+    else:
+        unlinked = diff_chr
+
+    adj = unlinked & (n_pair >= min_callable) & (k_pair >= min_joint) & (z_pair >= z_pair_min)
+    if not adj.any():
+        return []
+
+    # Fast global k-core peel before hub enumeration: removes all degree-1 noise leaves in O(E)!
+    active = np.ones(p, dtype=bool)
+    if min_within_deg >= 2:
+        while True:
+            deg = (adj & active[:, None] & active[None, :]).sum(axis=1)
+            drop = active & (deg < min_within_deg)
+            if not drop.any():
+                break
+            active[drop] = False
+        if int(active.sum()) < min_loci:
+            return []
+        adj = adj & active[:, None] & active[None, :]
+
+    def _can_add(chosen: list[int], v: int) -> bool:
+        cv = int(chroms[v])
+        if mid_cms is None:
+            return all(int(chroms[u]) != cv for u in chosen)
+        cm_v = float(mid_cms[v])
+        for u in chosen:
+            if int(chroms[u]) == cv and abs(float(mid_cms[u]) - cm_v) < min_same_chrom_cm:
+                return False
+        return True
+
+    def _prune_kcore(nodes: list[int]) -> list[int]:
+        cur = list(nodes)
+        if min_within_deg < 2:
+            return cur
+        while len(cur) >= min_loci:
+            sub = adj[np.ix_(cur, cur)]
+            degs = sub.sum(axis=1)
+            if int(degs.min()) >= min_within_deg:
+                return cur
+            cur = [u for u, d in zip(cur, degs.tolist()) if d >= min_within_deg]
+        return []
+
+    def _is_feasible(chosen: Sequence[int]) -> bool:
+        if len(chosen) < min_loci:
+            return False
+        chr_counts: dict[int, int] = defaultdict(int)
+        for u in chosen:
+            chr_counts[int(chroms[u])] += 1
+        if len(chr_counts) < min_chroms:
+            return False
+        tot = len(chosen)
+        n_rot_ok = sum(1 for cnt in chr_counts.values() if tot - cnt >= 4)
+        return n_rot_ok >= 2
+
+    def _jaccard_ok(cand_set: set[int], kept_sets: list[set[int]]) -> bool:
+        for ks in kept_sets:
+            inter = len(cand_set & ks)
+            union = len(cand_set | ks)
+            if union > 0 and (inter / union) >= jaccard_dedup:
+                return False
+        return True
+
+    raw_candidates: list[tuple[float, tuple[int, ...]]] = []
+
+    # 1. Compact connected components of the k-core graph
+    visited = [False] * p
+    for start in np.flatnonzero(active).tolist():
+        if visited[start] or not adj[start].any():
+            continue
+        stack = [start]
+        comp: list[int] = []
+        while stack:
+            u = stack.pop()
+            if visited[u]:
+                continue
+            visited[u] = True
+            comp.append(u)
+            for v in np.flatnonzero(adj[u]).tolist():
+                if not visited[v]:
+                    stack.append(v)
+        if min_loci <= len(comp) <= max_loci * 2:
+            sub_z = np.maximum(z_pair[np.ix_(comp, comp)], 0.0).sum(axis=1)
+            order = sorted(range(len(comp)), key=lambda idx: (-float(sub_z[idx]), comp[idx]))
+            chosen: list[int] = []
+            for idx in order:
+                if len(chosen) >= max_loci:
+                    break
+                v = comp[idx]
+                if _can_add(chosen, v):
+                    chosen.append(v)
+            chosen = _prune_kcore(chosen)
+            if _is_feasible(chosen):
+                sc_c = float(z_pair[np.ix_(chosen, chosen)].sum())
+                raw_candidates.append((sc_c, tuple(sorted(chosen))))
+
+    # 2. Overlapping triangle-supported hub ego neighborhoods (multiple memberships)
+    xchrom_adj = adj & diff_chr
+    hub_scores: list[tuple[int, float, int, int]] = []
+    for u in np.flatnonzero(active).tolist():
+        if not xchrom_adj[u].any():
+            continue
+        nbrs = np.flatnonzero(adj[u])
+        if len(nbrs) < min_loci - 1:
+            continue
+        n_chr_nbr = len({int(chroms[u]), *(int(chroms[v]) for v in nbrs.tolist())})
+        if n_chr_nbr < min_chroms:
+            continue
+        hub_scores.append((n_chr_nbr, float(z_pair[u, nbrs].sum()), -u, u))
+    hub_scores.sort(reverse=True)
+
+    for _, _, _, hub in hub_scores:
+        nbrs = np.flatnonzero(adj[hub])
+        # Prioritize neighbors that also share edges with other neighbors of `hub` (triangles!)
+        tri_cnt = adj[np.ix_(nbrs, nbrs)].sum(axis=1)
+        tri_nbrs = [int(nbrs[i]) for i in range(len(nbrs)) if int(tri_cnt[i]) >= 1] if min_within_deg >= 2 else nbrs.tolist()
+        if len(tri_nbrs) < min_loci - 1:
+            continue
+        ranked_nbrs = sorted(tri_nbrs, key=lambda v: (-float(z_pair[hub, v]), v))
+        chosen = [hub]
+        for v in ranked_nbrs:
+            if len(chosen) >= max_loci:
+                break
+            if _can_add(chosen, v):
+                chosen.append(v)
+        chosen = _prune_kcore(chosen)
+        if _is_feasible(chosen):
+            sc_h = float(z_pair[np.ix_(chosen, chosen)].sum())
+            raw_candidates.append((sc_h, tuple(sorted(chosen))))
+
+    raw_candidates.sort(key=lambda item: (-round(item[0], 6), item[1]))
+    communities: list[tuple[int, ...]] = []
+    kept_sets: list[set[int]] = []
+    for _, comm in raw_candidates:
+        if max_communities is not None and len(communities) >= max_communities:
+            break
+        cset = set(comm)
+        if _jaccard_ok(cset, kept_sets):
+            communities.append(comm)
+            kept_sets.append(cset)
+    return communities
+
+
+# ---------------------------------------------------------------------------
+# Scale 3 end-to-end blind discovery synthetic calibration
+# ---------------------------------------------------------------------------
+
+SCALE3_SYNTH_REGIMES: tuple[str, ...] = (
+    "POS_S3_2chr_8loci",
+    "POS_S3_3chr_9loci",
+    "POS_S3_4chr_6loci",
+    "POS_S3_6chr_6loci",
+    "POS_S3_12chr_12loci",
+    "NULL_S3_indep_assort",
+    "NULL_S3_stable_core_xchrom",
+    "NULL_S3_ancestry_shift_xchrom",
+)
+
+
+def align_rotations_by_discovery_carriers(
+    carrier_disc: np.ndarray,
+    vis_cols_a: Sequence[int],
+    nom_a: BranchNomination,
+    vis_cols_b: Sequence[int],
+    nom_b: BranchNomination,
+    *,
+    min_corr: float = 0.40,
+) -> tuple[bool, bool]:
+    """Align two hidden-chromosome rotations with disjoint visible markers (2-chrom case) via W_start discovery.
+
+    Uses ONLY `W_start` discovery carrier calls (zero test or hidden-target access). Computes
+    visible-data branch posteriors `(p_a, p_b)` under `nom_a` and `nom_b` on the same discovery
+    individuals and checks whether direct pairing `(A1-A2, B1-B2)` or swapped pairing `(A1-B2, B1-A2)`
+    both exceed `min_corr` and beat the opposite orientation by >= 0.25.
+    """
+    col_a_pos = {int(c): i for i, c in enumerate(vis_cols_a)}
+    col_b_pos = {int(c): i for i, c in enumerate(vis_cols_b)}
+    idx_a = [col_a_pos[c] for c in nom_a.comp_cols if c in col_a_pos]
+    idx_b = [col_b_pos[c] for c in nom_b.comp_cols if c in col_b_pos]
+    if len(idx_a) != len(nom_a.comp_cols) or len(idx_b) != len(nom_b.comp_cols):
+        return False, False
+    sub_a = carrier_disc[:, [int(vis_cols_a[i]) for i in idx_a]]
+    sub_b = carrier_disc[:, [int(vis_cols_b[i]) for i in idx_b]]
+    ga, _ = two_copy_posterior(sub_a, nom_a.model_k2, nom_a.model_k2, mode="pseudohaploid")
+    gb, _ = two_copy_posterior(sub_b, nom_b.model_k2, nom_b.model_k2, mode="pseudohaploid")
+    pa1 = np.clip(ga[:, 1, :].sum(axis=1) + ga[:, :, 1].sum(axis=1) - ga[:, 1, 1], 0.0, 1.0)
+    pb1 = np.clip(ga[:, 2, :].sum(axis=1) + ga[:, :, 2].sum(axis=1) - ga[:, 2, 2], 0.0, 1.0)
+    pa2 = np.clip(gb[:, 1, :].sum(axis=1) + gb[:, :, 1].sum(axis=1) - gb[:, 1, 1], 0.0, 1.0)
+    pb2 = np.clip(gb[:, 2, :].sum(axis=1) + gb[:, :, 2].sum(axis=1) - gb[:, 2, 2], 0.0, 1.0)
+
+    def _corr(u: np.ndarray, v: np.ndarray) -> float:
+        su, sv = float(u.std()), float(v.std())
+        if su < 1e-8 or sv < 1e-8:
+            return 0.0
+        return float(np.corrcoef(u, v)[0, 1])
+
+    dir_a, dir_b = _corr(pa1, pa2), _corr(pb1, pb2)
+    swp_a, swp_b = _corr(pa1, pb2), _corr(pb1, pa2)
+    dir_min, swp_min = min(dir_a, dir_b), min(swp_a, swp_b)
+    if dir_min >= min_corr and dir_min >= swp_min + 0.25:
+        return True, False
+    if swp_min >= min_corr and swp_min >= dir_min + 0.25:
+        return True, True
+    return False, False
+
+
+def simulate_scale3_end_to_end(
+    regime: str,
+    seed: int,
+    *,
+    n_distractors: int = 380,
+    m_snps_per_locus: int = 6,
+    pi_a: float = 0.15,
+    pi_b: float = 0.15,
+    n_boot: int = 100,
+    error: float = ERROR_RATE,
+) -> dict[str, Any]:
+    """End-to-end blind Scale 3 discovery + calibration benchmark inside a noisy multi-chrom pool.
+
+    Plants a cross-chromosome branched pattern (covering 2-4 chroms with multi-locus distant
+    regions, 6-chrom core+extensions, and 12-chrom constellations) — or a matched null — inside
+    a realistic `~400`-pattern multi-chromosome distractor pool at observed missingness and
+    calendar sizes, then runs the ENTIRE blind per-fold community discovery -> whole-chromosome
+    hiding -> cross-fold/rotation alignment -> early-calibration -> hidden-allele scoring pipeline
+    from scratch with zero knowledge of planted column indices.
+    """
+    if regime not in SCALE3_SYNTH_REGIMES:
+        raise ValueError(f"Unknown Scale 3 regime {regime!r}")
+    rng = np.random.default_rng(seed)
+
+    # Planted topology: list of (chrom, mid_cm, role in {"core", "ext_a", "ext_b"})
+    planted_spec: list[tuple[int, float, str]]
+    if regime == "POS_S3_2chr_8loci":
+        planted_spec = [
+            (1, 10.0, "core"), (1, 30.0, "core"), (1, 50.0, "ext_a"), (1, 70.0, "ext_b"),
+            (2, 10.0, "core"), (2, 30.0, "core"), (2, 50.0, "ext_a"), (2, 70.0, "ext_b"),
+        ]
+    elif regime == "POS_S3_3chr_9loci":
+        planted_spec = [
+            (1, 15.0, "core"), (1, 45.0, "ext_a"), (1, 75.0, "ext_b"),
+            (2, 15.0, "core"), (2, 45.0, "ext_a"), (2, 75.0, "ext_b"),
+            (3, 15.0, "core"), (3, 45.0, "ext_a"), (3, 75.0, "ext_b"),
+        ]
+    elif regime == "POS_S3_4chr_6loci":
+        planted_spec = [
+            (1, 15.0, "core"), (1, 45.0, "ext_a"),
+            (2, 15.0, "core"), (2, 45.0, "ext_b"),
+            (3, 25.0, "ext_a"),
+            (4, 25.0, "ext_b"),
+        ]
+    elif regime == "POS_S3_6chr_6loci":
+        planted_spec = [
+            (1, 20.0, "core"), (2, 20.0, "core"),
+            (3, 20.0, "ext_a"), (4, 20.0, "ext_a"),
+            (5, 20.0, "ext_b"), (6, 20.0, "ext_b"),
+        ]
+    elif regime == "POS_S3_12chr_12loci":
+        planted_spec = [
+            (1, 20.0, "core"), (2, 20.0, "core"), (3, 20.0, "core"), (4, 20.0, "core"),
+            (5, 20.0, "ext_a"), (6, 20.0, "ext_a"), (7, 20.0, "ext_a"), (8, 20.0, "ext_a"),
+            (9, 20.0, "ext_b"), (10, 20.0, "ext_b"), (11, 20.0, "ext_b"), (12, 20.0, "ext_b"),
+        ]
+    elif regime == "NULL_S3_stable_core_xchrom":
+        planted_spec = [(c, 20.0, "core") for c in range(1, 7)]
+    elif regime == "NULL_S3_ancestry_shift_xchrom":
+        planted_spec = [(c, 20.0, "anc") for c in range(1, 13)]
+    else:  # NULL_S3_indep_assort
+        planted_spec = []
+
+    n_planted = len(planted_spec)
+    p_tot = n_planted + n_distractors
+
+    # Build chromosome & genetic-map coordinates for all P patterns (planted + distractors)
+    chroms = np.empty(p_tot, dtype=np.int64)
+    mid_cms = np.empty(p_tot, dtype=np.float64)
+    priors = np.full(p_tot, 0.04, dtype=np.float64)
+    for i, (c, cm, _) in enumerate(planted_spec):
+        chroms[i] = c
+        mid_cms[i] = cm
+        priors[i] = pi_a + pi_b if planted_spec[i][2] == "core" else pi_a
+    for i in range(n_planted, p_tot):
+        chroms[i] = int(rng.integers(1, 23))
+        mid_cms[i] = float(rng.uniform(0.0, 140.0))
+        priors[i] = float(rng.uniform(0.02, 0.12))
+
+    # Shuffle column order so discovery has ZERO positional hint!
+    col_perm = rng.permutation(p_tot)
+    inv_perm = np.argsort(col_perm)
+    chroms = chroms[col_perm]
+    mid_cms = mid_cms[col_perm]
+    priors = priors[col_perm]
+    planted_cols = set(int(inv_perm[i]) for i in range(n_planted))
+    role_by_col = {int(inv_perm[i]): planted_spec[i][2] for i in range(n_planted)}
+
+    # Cohort geometry matching WestEurasia fit_only D=1000
+    n_test_w = {"start": 86, "iv_0": 535, "end": 162}
+    n_nt_w = {"start": 472, "iv_0": 1500, "end": 700}
+    n_sites_w = {"start": 33, "iv_0": 94, "end": 35}
+    cr_w = {"start": 0.72, "iv_0": 0.70, "end": 0.65}
+    el_w = {"start": 0.0, "iv_0": 750.0, "end": 1500.0}
+    req_wins = ("start", "iv_0", "end")
+    d_cov = 13
+
+    all_carrier_draws: list[np.ndarray] = []
+    all_covs: list[np.ndarray] = []
+    all_sites: list[np.ndarray] = []
+    all_latent_z: list[np.ndarray] = []  # latent branch state (0=bg, 1=A, 2=B) per person
+
+    cursor = 0
+    site_off = 10
+    cat_by_w: dict[str, np.ndarray] = {}
+    fold_test_by_win: list[dict[str, np.ndarray]] = [{} for _ in range(5)]
+
+    def _sim_pop(wname: str, n_ppl: int, n_sites: int) -> np.ndarray:
+        nonlocal cursor, site_off
+        probs = rng.dirichlet(np.full(max(n_sites, 1), 1.5))
+        s_ids = site_off + rng.choice(max(n_sites, 1), size=n_ppl, p=probs)
+        site_off += max(n_sites, 1) + 5
+        cov = np.zeros((n_ppl, d_cov), dtype=np.float64)
+        pc1_shift = {"start": -0.6, "iv_0": 0.0, "end": 0.7}[wname]
+        cov[:, 0] = rng.normal(pc1_shift, 1.0, size=n_ppl)
+        cov[:, 1:10] = rng.normal(0.0, 1.0, size=(n_ppl, 9))
+        cov[:, 10] = (rng.random(n_ppl) < 0.30).astype(np.float64)
+        cov[:, 11] = (rng.random(n_ppl) < 0.10).astype(np.float64)
+
+        # Latent two-copy state per individual (0=bg, 1=C+A, 2=C+B)
+        if regime.startswith("POS_"):
+            p_st = np.array([1.0 - pi_a - pi_b, pi_a, pi_b], dtype=np.float64)
+        elif regime == "NULL_S3_stable_core_xchrom":
+            p_st = np.array([1.0 - (pi_a + pi_b), pi_a + pi_b, 0.0], dtype=np.float64)
+        else:
+            p_st = np.array([1.0, 0.0, 0.0], dtype=np.float64)
+        c1 = rng.choice(3, size=n_ppl, p=p_st)
+        c2 = rng.choice(3, size=n_ppl, p=p_st)
+        has_a = (c1 == 1) | (c2 == 1)
+        has_b = (c1 == 2) | (c2 == 2)
+        has_core = has_a | has_b
+        lat_z = np.where(has_a & has_b, 3, np.where(has_a, 1, np.where(has_b, 2, 0))).astype(np.int8)
+
+        # Draw carrier matrix (N, P)
+        base_q = np.broadcast_to(priors[None, :], (n_ppl, p_tot)).copy()
+        # Add modest PC1-driven background drift to distractors (realistic population structure)
+        dist_pc_slope = rng.normal(0.0, 0.015, size=p_tot)
+        base_q = np.clip(base_q + cov[:, 0:1] * dist_pc_slope[None, :], 0.005, 0.45)
+
+        for col_idx, role in role_by_col.items():
+            if role == "core":
+                base_q[:, col_idx] = np.where(has_core, 0.94, 0.02)
+            elif role == "ext_a":
+                base_q[:, col_idx] = np.where(has_a, 0.94, 0.02)
+            elif role == "ext_b":
+                base_q[:, col_idx] = np.where(has_b, 0.94, 0.02)
+            elif role == "anc":
+                base_q[:, col_idx] = np.clip(0.05 + 0.14 * np.clip(cov[:, 0] + 1.0, 0.0, 3.0), 0.01, 0.85)
+
+        called = rng.random((n_ppl, p_tot)) < cr_w[wname]
+        alleles = (rng.random((n_ppl, p_tot)) < base_q).astype(np.int8)
+        draws = np.where(called, alleles, np.int8(-1))
+
+        idxs = np.arange(cursor, cursor + n_ppl, dtype=np.int64)
+        cursor += n_ppl
+        all_carrier_draws.append(draws)
+        all_covs.append(cov)
+        all_sites.append(s_ids)
+        all_latent_z.append(lat_z)
+        return idxs
+
+    for w in req_wins:
+        cat_by_w[w] = _sim_pop(w, n_nt_w[w], max(20, n_sites_w[w] * 2))
+    for w in req_wins:
+        idxs_t = _sim_pop(w, n_test_w[w], n_sites_w[w])
+        st_arr = all_sites[-1]
+        uniq_s = np.unique(st_arr)
+        s_to_f = {int(sv): i % 5 for i, sv in enumerate(uniq_s.tolist())}
+        for f in range(5):
+            mf = np.array([s_to_f[int(sv)] == f for sv in st_arr], dtype=bool)
+            fold_test_by_win[f][w] = idxs_t[mf]
+
+    carrier_all = np.vstack(all_carrier_draws)
+    cov_all = np.vstack(all_covs)
+    sites_all = np.concatenate(all_sites)
+    lat_z_all = np.concatenate(all_latent_z)
+    n_all = carrier_all.shape[0]
+
+    # 5 fold-specific 2:1 catalog discovery:calibration splits on W_start
+    start_cat = cat_by_w["start"]
+    fold_disc_start: list[np.ndarray] = []
+    fold_cal_start: list[np.ndarray] = []
+    fold_nt_by_win: list[dict[str, np.ndarray]] = [dict(cat_by_w) for _ in range(5)]
+    for _ in range(5):
+        pm = rng.permutation(len(start_cat))
+        nd = int(round(2 * len(start_cat) / 3))
+        fold_disc_start.append(np.sort(start_cat[pm[:nd]]))
+        fold_cal_start.append(np.sort(start_cat[pm[nd:]]))
+
+    # Step 1 (BLIND PER-FOLD DISCOVERY): run discover_cross_chrom_communities inside EACH fold f!
+    # Collect per-fold nominated splits keyed by hidden chromosome `c_hid`
+    fold_noms_by_chid: dict[int, list[tuple[int, tuple[int, ...], BranchNomination]]] = defaultdict(list)
+    planted_in_any_comm = False
+    n_comms_tot = 0
+
+    for f in range(5):
+        d_rows = fold_disc_start[f]
+        comms_f = discover_cross_chrom_communities(
+            carrier_all[d_rows], chroms, mid_cms,
+            z_pair_min=3.5, min_chroms=2, min_loci=5, max_loci=24, min_same_chrom_cm=10.0,
+        )
+        n_comms_tot += len(comms_f)
+        for comm in comms_f:
+            if planted_cols and len(planted_cols & set(comm)) >= min(len(planted_cols), 5):
+                planted_in_any_comm = True
+            # Full-community K=2 pre-gate strictly on W_start discovery fold f (preserves 100% recall
+            # while avoiding ~15x wasted per-chrom rotations on unsplit ancestry blobs).
+            full_d = carrier_all[np.ix_(d_rows, comm)]
+            full_cmps = prescreen_visible_components(full_d, z_pair_min=2.5)
+            if not full_cmps:
+                continue
+            full_noms = discover_two_branch_splits(
+                full_d, list(comm), [float(mid_cms[u]) for u in comm], [float(priors[u]) for u in comm],
+                z_pair_min=2.5, min_bic_gain=0.0, min_branch_chroms=4.0,
+                precomputed_comps=full_cmps,
+            )
+            if not full_noms:
+                continue
+            comm_chroms = sorted({int(chroms[u]) for u in comm})
+            for c_hid in comm_chroms:
+                vis_cols = [u for u in comm if int(chroms[u]) != c_hid]
+                if len(vis_cols) < 4:
+                    continue
+                vis_d = carrier_all[np.ix_(d_rows, vis_cols)]
+                vis_cms = [float(mid_cms[u]) for u in vis_cols]
+                vis_pf = [float(priors[u]) for u in vis_cols]
+                cmps = prescreen_visible_components(vis_d, z_pair_min=2.5)
+                if not cmps:
+                    continue
+                noms = discover_two_branch_splits(
+                    vis_d, vis_cols, vis_cms, vis_pf,
+                    z_pair_min=2.5, min_bic_gain=0.0, min_branch_chroms=4.0,
+                    precomputed_comps=cmps,
+                )
+                if noms:
+                    best_n = max(noms, key=lambda x: (x.bic_gain, len(x.comp_cols)))
+                    fold_noms_by_chid[c_hid].append((f, comm, best_n))
+
+    # Step 2: Align across >= 4/5 folds per hidden chrom, then across >= 2 hidden chroms!
+    rot_fold_noms: dict[int, dict[int, tuple[tuple[int, ...], BranchNomination]]] = {}
+    rot_canonical: dict[int, BranchNomination] = {}
+    rot_fold_swaps: dict[int, dict[int, bool]] = {}
+
+    for c_hid, entries in sorted(fold_noms_by_chid.items()):
+        # Group best nomination per fold for this hidden chrom
+        best_per_f: dict[int, tuple[tuple[int, ...], BranchNomination]] = {}
+        for f, comm, nm in entries:
+            if f not in best_per_f or nm.bic_gain > best_per_f[f][1].bic_gain:
+                best_per_f[f] = (comm, nm)
+        if len(best_per_f) < 4:
+            continue
+        rf = min(best_per_f)
+        rn = best_per_f[rf][1]
+        al = {rf: best_per_f[rf]}
+        sws = {rf: False}
+        for f, (comm, nm) in best_per_f.items():
+            if f == rf:
+                continue
+            ok, sw = align_nomination_pair(rn, nm, require_common_ext=True)
+            if ok:
+                al[f] = (comm, nm)
+                sws[f] = sw
+        if len(al) >= 4:
+            rot_fold_noms[c_hid] = al
+            rot_canonical[c_hid] = rn
+            rot_fold_swaps[c_hid] = sws
+
+    best_group: list[tuple[int, bool]] = []
+    alignment_mode = "shared_markers"
+    for c_anc in sorted(rot_canonical):
+        grp = [(c_anc, False)]
+        for c_oth in sorted(rot_canonical):
+            if c_oth != c_anc:
+                ok, sw = align_nomination_pair(rot_canonical[c_anc], rot_canonical[c_oth], require_common_ext=True)
+                if ok:
+                    grp.append((c_oth, sw))
+        if len(grp) > len(best_group):
+            best_group = grp
+
+    # 2-chromosome whole-chrom-hiding fallback: align disjoint visible chromosome sets strictly on W_start discovery
+    if len(best_group) < 2 and len(rot_canonical) >= 2:
+        c_list = sorted(rot_canonical)
+        for i_a, c_anc in enumerate(c_list):
+            grp = [(c_anc, False)]
+            for c_oth in c_list[i_a + 1 :]:
+                # Require compatible orientation across >= 4/5 discovery folds on W_start!
+                common_fs = sorted(set(rot_fold_noms[c_anc]) & set(rot_fold_noms[c_oth]))
+                if len(common_fs) < 4:
+                    continue
+                votes: list[bool] = []
+                for f_v in common_fs:
+                    comm_a, nm_a = rot_fold_noms[c_anc][f_v]
+                    comm_b, nm_b = rot_fold_noms[c_oth][f_v]
+                    vc_a = [u for u in comm_a if int(chroms[u]) != c_anc]
+                    vc_b = [u for u in comm_b if int(chroms[u]) != c_oth]
+                    ok_c, sw_c = align_rotations_by_discovery_carriers(
+                        carrier_all[fold_disc_start[f_v]], vc_a, nm_a, vc_b, nm_b,
+                    )
+                    if ok_c:
+                        votes.append(sw_c ^ bool(rot_fold_swaps[c_anc][f_v]) ^ bool(rot_fold_swaps[c_oth][f_v]))
+                if len(votes) >= 4 and (sum(votes) == 0 or sum(votes) == len(votes)):
+                    grp.append((c_oth, bool(votes[0])))
+            if len(grp) > len(best_group):
+                best_group = grp
+                alignment_mode = "discovery_carrier_overlap_2chr"
+
+    if len(best_group) < 2:
+        return {
+            "regime": regime,
+            "seed": seed,
+            "n_communities_proposed_5folds": n_comms_tot,
+            "planted_in_any_community": planted_in_any_comm,
+            "nominated_aligned": False,
+            "planted_recovered": False,
+            "all_adequate": False,
+            "all_windows_positive": False,
+            "boot_positive": False,
+            "weaker_gain_last": None,
+        }
+
+    # Check if recovered split aligns with planted columns
+    anc_nom = rot_canonical[best_group[0][0]]
+    rec_cols = set(anc_nom.core_cols) | set(anc_nom.ext_a_cols) | set(anc_nom.ext_b_cols)
+    planted_recovered = bool(planted_cols and len(rec_cols & planted_cols) >= 4)
+
+    # Step 3: Generate directly observed hidden-chromosome SNP draws (`m_snps_per_locus` per hidden locus)
+    # ONLY for hidden chromosomes in `best_group`!
+    hid_snp_by_chid: dict[int, tuple[np.ndarray, np.ndarray]] = {}
+    for c_hid, _ in best_group:
+        # Find all loci on c_hid participating in the aligned community
+        comm_rep = next(iter(rot_fold_noms[c_hid].values()))[0]
+        hid_loci = [u for u in comm_rep if int(chroms[u]) == c_hid]
+        mats = []
+        pfs = []
+        for u in hid_loci:
+            role = role_by_col.get(u, "bg")
+            q_mat = np.full((n_all, m_snps_per_locus), priors[u], dtype=np.float64)
+            if role == "core":
+                q_mat = np.where((lat_z_all >= 1)[:, None], 0.94, 0.02)
+            elif role == "ext_a":
+                q_mat = np.where(((lat_z_all == 1) | (lat_z_all == 3))[:, None], 0.94, 0.02)
+            elif role == "ext_b":
+                q_mat = np.where(((lat_z_all == 2) | (lat_z_all == 3))[:, None], 0.94, 0.02)
+            elif role == "anc":
+                q_mat = np.clip(0.05 + 0.14 * np.clip(cov_all[:, 0:1] + 1.0, 0.0, 3.0), 0.01, 0.85)
+            cal_m = rng.random((n_all, m_snps_per_locus)) < 0.55
+            al_m = (rng.random((n_all, m_snps_per_locus)) < (error + (1.0 - 2.0 * error) * q_mat)).astype(np.int8)
+            mats.append(np.where(cal_m, al_m, np.int8(-1)))
+            pfs.extend([float(priors[u])] * m_snps_per_locus)
+        hid_snp_by_chid[c_hid] = (np.hstack(mats), np.array(pfs, dtype=np.float64))
+
+    # Step 4: Early calibration & multi-window transfer across start, iv_0, end!
+    cal_models: dict[tuple[int, int], CalibratedFiveModels] = {}
+    for c_hid, _ in best_group:
+        hd, hpf = hid_snp_by_chid[c_hid]
+        hcms = np.full(hd.shape[1], 100.0, dtype=np.float64)
+        for f, (comm, nm) in rot_fold_noms[c_hid].items():
+            vis_cols = [u for u in comm if int(chroms[u]) != c_hid]
+            cr = fold_cal_start[f]
+            cal_models[(c_hid, f)] = fit_early_calibration_models(
+                nm, carrier_all[np.ix_(cr, vis_cols)], hd[cr], cov_all[cr], hpf, hcms, cross_chrom=True,
+            )
+
+    win_scores: dict[str, Any] = {}
+    for wname in req_wins:
+        el = el_w[wname]
+        frl = [fold_test_by_win[f][wname] for f in range(5) if len(fold_test_by_win[f][wname]) > 0]
+        atr = np.concatenate(frl)
+        rp = {int(r): i for i, r in enumerate(atr.tolist())}
+        act_m = tuple(nm_m for nm_m in (*ALT_MODEL_NAMES, "M_branch") if not (nm_m == "M3_recomb" and el <= 0.0))
+        lls = {nm_m: np.zeros(len(atr), dtype=np.float64) for nm_m in act_m}
+        ob = np.zeros(len(atr), dtype=np.int64)
+        pa = np.zeros(len(atr), dtype=np.float64)
+        pb = np.zeros(len(atr), dtype=np.float64)
+        pc = np.zeros(len(atr), dtype=np.float64)
+        rc = np.zeros(len(atr), dtype=np.int64)
+
+        for c_hid, rsw in best_group:
+            hd, _ = hid_snp_by_chid[c_hid]
+            for f, (comm, nm) in rot_fold_noms[c_hid].items():
+                vis_cols = [u for u in comm if int(chroms[u]) != c_hid]
+                tr = fold_test_by_win[f][wname]
+                if len(tr) == 0:
+                    continue
+                ntr = fold_nt_by_win[f][wname]
+                pr = predict_window_five_models(
+                    nm, cal_models[(c_hid, f)],
+                    carrier_all[np.ix_(ntr, vis_cols)],
+                    carrier_all[np.ix_(tr, vis_cols)],
+                    cov_all[tr], elapsed_yr=el,
+                )
+                fll, fno = per_family_log_probs(hd[tr], pr)
+                sw = bool(rot_fold_swaps[c_hid][f]) ^ bool(rsw)
+                gi = np.array([rp[int(x)] for x in tr.tolist()], dtype=np.int64)
+                pa[gi] += pr["p_b_vis"] if sw else pr["p_a_vis"]
+                pb[gi] += pr["p_a_vis"] if sw else pr["p_b_vis"]
+                pc[gi] += pr["p_core_vis"]
+                rc[gi] += 1
+                pm = fno > 0
+                if pm.any():
+                    ob[gi[pm]] += fno[pm]
+                    for nm_m in act_m:
+                        lls[nm_m][gi[pm]] += fll[nm_m][pm] * fno[pm]
+        flp = {nm_m: np.where(ob > 0, lls[nm_m] / np.maximum(ob, 1), np.nan) for nm_m in act_m}
+        win_scores[wname] = score_window_branch_gains(
+            sites_all[atr], flp, ob,
+            np.where(rc > 0, pa / np.maximum(rc, 1), 0.0),
+            np.where(rc > 0, pb / np.maximum(rc, 1), 0.0),
+            np.where(rc > 0, pc / np.maximum(rc, 1), 0.0),
+            n_boot=n_boot if wname == "end" else 0,
+            boot_seed_token=f"s3e2e|{regime}|{seed}|{wname}",
+        )
+
+    all_ad = all(bool(win_scores[w].get("adequate")) for w in req_wins)
+    all_pos = all_ad and all(
+        (win_scores[w].get("core_gain") or -1.0) > 0.0 and (win_scores[w].get("weaker_gain") or -1.0) > 0.0
+        for w in req_wins
+    )
+    en = win_scores["end"]
+    boot_pos = all_ad and (en.get("ci_lo_95_a") or -1.0) > 0.0 and (en.get("ci_lo_95_b") or -1.0) > 0.0
+    wg = en.get("weaker_gain") if all_ad else None
+    return {
+        "regime": regime,
+        "seed": seed,
+        "alignment_mode": alignment_mode,
+        "n_communities_proposed_5folds": n_comms_tot,
+        "planted_in_any_community": planted_in_any_comm,
+        "nominated_aligned": True,
+        "planted_recovered": planted_recovered,
+        "all_adequate": all_ad,
+        "all_windows_positive": all_pos,
+        "boot_positive": boot_pos,
+        "weaker_gain_last": wg,
+    }

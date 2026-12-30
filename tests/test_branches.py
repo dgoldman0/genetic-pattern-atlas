@@ -22,14 +22,18 @@ try:
         tile_intervals_dual_grid,
     )
     from pattern_atlas.models.branch_models import (
+        SCALE3_SYNTH_REGIMES,
         SYNTHETIC_SCENARIOS,
         align_nomination_pair,
         calibrate_empirical_null_999,
+        discover_cross_chrom_communities,
         discover_two_branch_splits,
         evaluate_interval_comparison,
         fit_ridge_logistic_prior,
         predict_ridge_logistic,
         prescreen_visible_components,
+        simulate_complete_null_search,
+        simulate_scale3_end_to_end,
         simulate_synthetic_interval,
     )
     HAS_NUMPY = True
@@ -328,6 +332,88 @@ class TestBranchModelsAndSimulator(unittest.TestCase):
         self.assertGreater(null_res["mean_shuffled_fraction"], 0.95)
         self.assertLess(null_res["maxima_summary"]["median"], 0.005)
         self.assertLess(null_res["maxima_summary"]["q95"], res["weaker_gain_last"])
+
+    def test_complete_null_search_and_cross_chrom_communities(self) -> None:
+        r_null = simulate_complete_null_search(
+            "NULL_RECOMB_EXCHANGE", search_seed=12345, n_loci=2, n_bg_loci=4, m_markers=21, pi_a=0.15, pi_b=0.15,
+        )
+        self.assertEqual(r_null["n_loci_evaluated"], 6)
+        self.assertEqual(r_null["n_all_windows_positive"], 0)
+        self.assertIsNone(r_null["max_weaker_gain_allpos"])
+        self.assertIsNone(r_null["max_weaker_gain_full"])
+
+        r_pos = simulate_complete_null_search(
+            "POS_PERSISTENT", search_seed=12345, n_loci=2, n_bg_loci=0, m_markers=21, pi_a=0.15, pi_b=0.15,
+        )
+        self.assertGreaterEqual(r_pos["n_adequate"], 1)
+        self.assertGreater(r_pos["max_weaker_gain_allpos"] or -1.0, 0.01)
+
+        rng = np.random.default_rng(99)
+        n = 180
+        z1 = (rng.random(n) < 0.25).astype(np.int8)
+        z2 = (rng.random(n) < 0.25).astype(np.int8)
+        draws = rng.choice([0, 1], size=(n, 12), p=[0.95, 0.05]).astype(np.int8)
+        chroms = np.array([1, 2, 3, 4, 5, 6, 7, 8, 9, 1, 10, 11], dtype=np.int64)
+        for j in (0, 1, 2):
+            draws[:, j] = np.where((z1 == 1) | (z2 == 1), 1, draws[:, j])
+        for j in (3, 4, 5):
+            draws[:, j] = np.where(z1 == 1, 1, draws[:, j])
+        for j in (6, 7, 8):
+            draws[:, j] = np.where(z2 == 1, 1, draws[:, j])
+        draws[:, 9] = draws[:, 0]
+        # 1. Without mid_cms: enforces at most 1 locus per chrom
+        comms = discover_cross_chrom_communities(draws, chroms, z_pair_min=2.5, min_chroms=5, min_loci=5, max_loci=9)
+        self.assertGreaterEqual(len(comms), 1)
+        for cm in comms:
+            cs = [int(chroms[i]) for i in cm]
+            self.assertEqual(len(cs), len(set(cs)), "Same chromosome appeared twice when mid_cms=None")
+
+        # 2. With mid_cms: allows >= 10 cM distant loci on the same chromosome alongside other chroms,
+        # while still excluding closely linked (< 10 cM) duplicate loci on the same chromosome!
+        mid_cms = np.array([10.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 20.0, 55.0, 20.0, 20.0], dtype=np.float64)
+        comms_far = discover_cross_chrom_communities(
+            draws, chroms, mid_cms, z_pair_min=3.5, min_chroms=2, min_loci=5, max_loci=12, min_same_chrom_cm=10.0,
+        )
+        self.assertGreaterEqual(len(comms_far), 1)
+        self.assertTrue(any(0 in cm and 9 in cm for cm in comms_far))
+
+        mid_cms_close = mid_cms.copy()
+        mid_cms_close[9] = 14.0  # only 4 cM from col 0 on chr1 -> must NOT co-occur!
+        comms_close = discover_cross_chrom_communities(
+            draws, chroms, mid_cms_close, z_pair_min=3.5, min_chroms=2, min_loci=5, max_loci=12, min_same_chrom_cm=10.0,
+        )
+        self.assertGreaterEqual(len(comms_close), 1)
+        for cm in comms_close:
+            self.assertFalse(0 in cm and 9 in cm, "Close (< 10 cM) same-chrom loci co-occurred")
+
+    def test_scale3_end_to_end_discovery_calibration(self) -> None:
+        self.assertEqual(len(SCALE3_SYNTH_REGIMES), 8)
+        # 3-chrom 9-locus pattern (multiple distant loci per chrom) discovered blindly from scratch!
+        r_3c = simulate_scale3_end_to_end("POS_S3_3chr_9loci", seed=610000, n_distractors=120, n_boot=50)
+        self.assertTrue(r_3c["nominated_aligned"])
+        self.assertTrue(r_3c["planted_recovered"])
+        self.assertTrue(r_3c["all_windows_positive"])
+        self.assertEqual(r_3c["alignment_mode"], "shared_markers")
+
+        # 12-chrom 12-locus constellation discovered blindly passes full site-bootstrap!
+        r_12c = simulate_scale3_end_to_end("POS_S3_12chr_12loci", seed=610000, n_distractors=120, n_boot=50)
+        self.assertTrue(r_12c["nominated_aligned"])
+        self.assertTrue(r_12c["planted_recovered"])
+        self.assertTrue(r_12c["all_windows_positive"])
+        self.assertTrue(r_12c["boot_positive"])
+        self.assertEqual(r_12c["alignment_mode"], "shared_markers")
+
+        # 2-chrom 8-locus pattern recovered via W_start discovery-carrier alignment!
+        r_2c = simulate_scale3_end_to_end("POS_S3_2chr_8loci", seed=600001, n_distractors=120, n_boot=50)
+        self.assertTrue(r_2c["nominated_aligned"])
+        self.assertTrue(r_2c["planted_recovered"])
+        self.assertTrue(r_2c["all_windows_positive"])
+        self.assertEqual(r_2c["alignment_mode"], "discovery_carrier_overlap_2chr")
+
+        # Independent assortment null across chroms is not nominated
+        r_null = simulate_scale3_end_to_end("NULL_S3_indep_assort", seed=650001, n_distractors=120, n_boot=50)
+        self.assertFalse(r_null["nominated_aligned"])
+        self.assertFalse(r_null["all_windows_positive"])
 
 
 if __name__ == "__main__":
