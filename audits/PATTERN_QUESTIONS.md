@@ -62,7 +62,9 @@ The completed [autosomal branch longevity audit](AUTOSOMAL_BRANCHES.md) ([design
 
 ### Which constituents remain associated across time?
 
-The [mini-Y comparison](MINI_Y.md) asks how much a fragment identifies about a larger pattern when every constituent has already qualified as a regional haplotype. Among 93 states qualified without evaluation families, complete triples recurred across samples. Two members failed to predict the third reliably against a similarly frequent regional rival. The stricter census found 27 triples with an earlier discovery and later evaluation at distinct sites, compared with a median of 26 in matched exchanges. Recognition from larger surviving subsets remains open.
+The [mini-Y comparison](MINI_Y.md) asks how much a fragment identifies about a larger pattern when every constituent has already qualified as a regional haplotype. Two members failed to predict the third reliably against a similarly frequent regional rival. The stricter census found 27 triples with an earlier discovery and later evaluation at distinct sites, compared with a median of 26 in matched exchanges.
+
+Across all periods, 80 triples recurred among the 93 mini-Ys qualified without evaluation families. A [test of constellation formation](MINI_Y_FORMATION.md) found that matched chromosome exchanges preserving each person’s mini-Y count and each mini-Y’s frequency predicted 80.53. This leaves little evidence of preferential formation in the aggregate count. Recognition from larger surviving subsets remains open. Only 18 evaluation representatives had strict evidence on at least four chromosomes.
 
 The [pattern history graph](../HISTORY.md) records shared parts and proposed descent separately. The [concordance study](CONCORDANCE.md) tests how well an earlier grouping of four parts predicts their association in later families. It compares local, linked, distant and cross-chromosome scales and checks the named diagnostics of the branch candidate separately.
 

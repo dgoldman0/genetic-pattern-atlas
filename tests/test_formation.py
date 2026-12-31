@@ -1,6 +1,9 @@
 """Small exact checks for conditional chromosome exchanges."""
 from collections import Counter
+from hashlib import sha256
 from itertools import combinations, product
+import json
+from pathlib import Path
 import unittest
 
 from pattern_atlas.models import formation
@@ -31,6 +34,29 @@ def exhaustive(pair, chrom, profile):
 
 
 class FormationTests(unittest.TestCase):
+    def test_frozen_comparison(self):
+        audits = Path(__file__).resolve().parents[1] / "audits"
+        result = json.loads((audits / "mini_y_formation.json").read_bytes())
+        for key, name in (("prior", "mini_y.json"), ("supplement", "mini_y_support.json")):
+            self.assertEqual(sha256((audits / name).read_bytes()).hexdigest(), result[key])
+        for name in ("mini_y_formation.py", "MINI_Y_FORMATION_DESIGN.md"):
+            self.assertEqual(sha256((audits / name).read_bytes()).hexdigest(), result["sources"][name])
+        self.assertEqual(sha256(Path(formation.__file__).read_bytes()).hexdigest(),
+                         result["sources"]["formation.py"])
+        self.assertEqual(result["decision"], "no_detectable_excess")
+        self.assertEqual(result["draws"], 19999)
+        for key, observed in (("clean", 80), ("original", 330)):
+            panel = result["panels"][key]
+            for rule in ("count", "profile"):
+                support = panel[rule]["support"]
+                stats = panel[rule]["statistics"]["shared"]
+                self.assertEqual(observed, stats["observed"])
+                self.assertEqual(observed, panel["unrestricted"]["value"])
+                self.assertLessEqual(support["forced"], stats["minimum"])
+                self.assertGreaterEqual(support["possible"], stats["maximum"])
+                self.assertEqual(stats["tail"], (stats["at_least"]+1)/(result["draws"]+1))
+        self.assertEqual(result["panels"]["clean"]["count"]["statistics"]["shared"]["tail"], .5599)
+
     def test_whole_chromosomes_and_margins(self):
         chrom = (0, 0, 1, 2, 3, 3, 4, 5, 5)
         pair = (0, 1, 2, 6, 7), (2, 3, 4, 6, 8)

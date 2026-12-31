@@ -4,7 +4,7 @@ Genetic Pattern Atlas asks which allele patterns recur together in sparse ancien
 
 **[Explore 28 empirical pattern biographies](audits/pattern_lives.html)** or read the [study report](audits/PATTERN_LIVES.md). In 25 patterns, at least one pair of constituents passed the adjusted association test in two or more periods. The biographies show when the same families also had evidence for both members, which sites contributed and how the interpretation changes with ancestry adjustment.
 
-In a [test of regional mini-Ys](audits/MINI_Y.md), two members of a three-chromosome pattern did not reliably identify the third. An exploratory count found more repeated triples than expected from matched chromosome exchanges. When the second observation had to come from a later period at another site, the count fell within the control range.
+In a [test of regional mini-Ys](audits/MINI_Y.md), two members of a three-chromosome pattern did not reliably identify the third. Complete triples recurred more often than expected when matched chromosome exchanges could change each person’s total number of mini-Ys. [Keeping those totals fixed](audits/MINI_Y_FORMATION.md) accounted for the observed recurrence. The earlier comparison across periods and sites also fell within its control range.
 
 **[Explore the shapes inside and between patterns](audits/topology.html).** Across five periods, the worldwide sample showed 12 of 14 connected forms on four chromosomes. In one pattern a loop filled in as another appeared, leaving the count unchanged. The [topology study](audits/TOPOLOGY.md) found only five comparisons on entirely different chromosomes when the two samples used separate marker halves. Whether forms recur preferentially as their members change remains open.
 
