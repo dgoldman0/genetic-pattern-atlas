@@ -9,6 +9,14 @@ Genetic Pattern Atlas is **pattern-centric**; upstream [genetic-networks](https:
 - **Use Genetic Pattern Atlas when asking about loci and haplotypes:** which competing chromosome copies occupy a 6–12 cM locus, what alleles co-travel along each copy (for predicting withheld or missing markers), and which 0.5 cM population haplotypes nest inside (`contains_scale`) or branch off the flanks (`flank_short_ld_*`, `cross_scale_branch`) of a specific copy—especially when rescuing sparse observations.
 - **Use `genetic-networks` and `genetic-network-discovery` when asking about people and pedigrees:** who shares measured IBD segments with whom, ranking closest pairwise donors inside dense hubs, reconciling specimen identities or holds, and reconstructing multi-generation family trees.
 
+### Bringing known person relationships into a pattern-centered atlas
+
+When pairing read-only pedigrees and measured IBD segments from `genetic-networks` with `Genetic Pattern Atlas` ([audits/PERSISTENCE_SCALE.md](audits/PERSISTENCE_SCALE.md)), those relationships play two distinct roles depending on physical linkage:
+
+- **Single-chromosome (`cis`) observational lens and copy anchor:** Because linked alleles travel on one physical copy, relatives sharing a segment supply overlapping observations of that same copy. Family-aware reading counters sparse coverage, helps distinguish alleles riding on one chromosome copy from alleles split across maternal and paternal copies, and separates physical inheritance (`S0_copy`, staying coherent across kin buried at different sites) from shared cemetery background (`S4`).
+- **Multi-chromosome (`trans`) calibration ruler and boundary detector:** Across unlinked chromosomes, independent assortment shuffles constituents every generation. Pooling a parent's children recovers more of a sparsely sequenced parent's carried parts through passive Mendelian segregation (a lift also shown by matched uncorrelated chromosome sets), without creating family-level cohesion beyond shared ancestry. Contrasting related lineages against unrelated cemetery and regional peers instead pins the social scale where an unlinked constellation actually persists—across a broad regional population (`S5_population`), inside a marriage-bounded community (`S4_community`), or transiently inside incoming lineages within a transitioning settlement before intermarriage blends them.
+- **Evidence boundary:** Treat known person relationships as observational leverage and scale calibration—never as independent support that separate loci co-evolved or travel together.
+
 For questions about a pattern through time, use [the `history` command](HISTORY.md#build-and-query). A catalog vertex can belong to several overlapping patterns. The command retrieves their dated assessments, source records and proposed relationships in each study.
 
 ## 2. Verify a store before reading it
