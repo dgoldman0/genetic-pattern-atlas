@@ -160,6 +160,15 @@ def load_screened_release(
     }
 
 
+def load_panel_marker_axes(
+    panel_dir: Path,
+    map_id: str = MARKER_MAP,
+    build: str = "GRCh37",
+) -> dict[int, tuple[MarkerAxis, np.ndarray, np.ndarray]]:
+    """Load per-chromosome transversion bp/cM axes from a verified panel directory."""
+    return load_marker_axes(Path(panel_dir) / "markers.snp", map_id=map_id, build=build)
+
+
 def load_marker_axes(
     markers_path: Path,
     map_id: str = MARKER_MAP,
