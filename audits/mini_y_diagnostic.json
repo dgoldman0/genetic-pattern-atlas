@@ -1,0 +1,2822 @@
+{
+  "cores": "98c18d1c5fd50f8a57dc6a11fac9e65f142ff02ac56856d6b2549ab110c737f6",
+  "counts": {
+    "connected": 46,
+    "no_joint": 0,
+    "no_rare_pair": 44
+  },
+  "design": "58fcf29d0bdbb56c758ac4ebe2f78fa30bdbddcbdc9b6e77c46f0d4099f6d6ab",
+  "rows": [
+    {
+      "catalog_exact": 38,
+      "catalog_regions": 4,
+      "catalog_strict": 67,
+      "evaluation_regions": 2,
+      "id": "core_373e0cfa98dde605a166",
+      "maf": [
+        0.03367217280813217,
+        0.023004694835680795,
+        0.042609351432880804
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            15,
+            33
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            33,
+            33
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            32,
+            49
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TTA",
+      "state": "state_b127dedbbb5ad441"
+    },
+    {
+      "catalog_exact": 31,
+      "catalog_regions": 3,
+      "catalog_strict": 63,
+      "evaluation_regions": 1,
+      "id": "core_a538d8e1b8b2d3c664a1",
+      "maf": [
+        0.03260869565217395,
+        0.03914447134786114,
+        0.0311302681992337
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            23,
+            36
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            26,
+            31
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            25,
+            40
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GTG",
+      "state": "state_fe35342315107b83"
+    },
+    {
+      "catalog_exact": 27,
+      "catalog_regions": 4,
+      "catalog_strict": 52,
+      "evaluation_regions": 1,
+      "id": "core_d24ae9d0bf3240e10284",
+      "maf": [
+        0.03286590709903592,
+        0.025377969762419017,
+        0.04492600422832982
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            29,
+            24
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            29,
+            21
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            29,
+            24
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GCT",
+      "state": "state_388a8dfc367b10d2"
+    },
+    {
+      "catalog_exact": 65,
+      "catalog_regions": 2,
+      "catalog_strict": 116,
+      "evaluation_regions": 2,
+      "id": "core_4cefd4475c00e450db32",
+      "maf": [
+        0.03998384491114701,
+        0.04537286612758311,
+        0.037567776917118545
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            67,
+            81
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            51,
+            54
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            55,
+            52
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "AAT",
+      "state": "state_d21d5fcb4cd89821"
+    },
+    {
+      "catalog_exact": 33,
+      "catalog_regions": 5,
+      "catalog_strict": 55,
+      "evaluation_regions": 2,
+      "id": "core_f9a165478fec41895662",
+      "maf": [
+        0.03663141993957708,
+        0.033490566037735814,
+        0.04072208228379515
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            34,
+            26
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            37,
+            32
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            43,
+            25
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CGC",
+      "state": "state_624c310fd976b809"
+    },
+    {
+      "catalog_exact": 6,
+      "catalog_regions": 3,
+      "catalog_strict": 139,
+      "evaluation_regions": 0,
+      "id": "core_9fd5408b45e0dd27a9b6",
+      "maf": [
+        0.03663141993957708,
+        0.033490566037735814,
+        0.04072208228379515,
+        0.0438401775804661,
+        0.044866612772837544,
+        0.029194078947368474
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            34,
+            26
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            37,
+            32
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            27,
+            25
+          ]
+        ],
+        [
+          0,
+          4,
+          "selected",
+          [
+            37,
+            36
+          ]
+        ],
+        [
+          0,
+          5,
+          "selected",
+          [
+            22,
+            22
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            43,
+            25
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            24,
+            24
+          ]
+        ],
+        [
+          1,
+          4,
+          "selected",
+          [
+            38,
+            25
+          ]
+        ],
+        [
+          1,
+          5,
+          "selected",
+          [
+            25,
+            18
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            29,
+            19
+          ]
+        ],
+        [
+          2,
+          4,
+          "selected",
+          [
+            45,
+            25
+          ]
+        ],
+        [
+          2,
+          5,
+          "selected",
+          [
+            30,
+            23
+          ]
+        ],
+        [
+          3,
+          4,
+          "selected",
+          [
+            30,
+            25
+          ]
+        ],
+        [
+          3,
+          5,
+          "selected",
+          [
+            26,
+            21
+          ]
+        ],
+        [
+          4,
+          5,
+          "selected",
+          [
+            31,
+            26
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CGCTAT",
+      "state": "state_e43c3b3e4b130a58"
+    },
+    {
+      "catalog_exact": 17,
+      "catalog_regions": 4,
+      "catalog_strict": 89,
+      "evaluation_regions": 2,
+      "id": "core_b1e2523440b9f7078b81",
+      "maf": [
+        0.03663141993957708,
+        0.033490566037735814,
+        0.04072208228379515,
+        0.044866612772837544
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            34,
+            26
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            37,
+            32
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            37,
+            36
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            43,
+            25
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            38,
+            25
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            45,
+            25
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CGCA",
+      "state": "state_82fa8ca74db7cd10"
+    },
+    {
+      "catalog_exact": 9,
+      "catalog_regions": 3,
+      "catalog_strict": 109,
+      "evaluation_regions": 2,
+      "id": "core_9def10245dc0fce9e7e9",
+      "maf": [
+        0.03663141993957708,
+        0.033490566037735814,
+        0.04072208228379515,
+        0.044866612772837544,
+        0.029194078947368474
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            34,
+            26
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            37,
+            32
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            37,
+            36
+          ]
+        ],
+        [
+          0,
+          4,
+          "selected",
+          [
+            22,
+            22
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            43,
+            25
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            38,
+            25
+          ]
+        ],
+        [
+          1,
+          4,
+          "selected",
+          [
+            25,
+            18
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            45,
+            25
+          ]
+        ],
+        [
+          2,
+          4,
+          "selected",
+          [
+            30,
+            23
+          ]
+        ],
+        [
+          3,
+          4,
+          "selected",
+          [
+            31,
+            26
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CGCAT",
+      "state": "state_8ae5a1643359faf3"
+    },
+    {
+      "catalog_exact": 34,
+      "catalog_regions": 4,
+      "catalog_strict": 57,
+      "evaluation_regions": 3,
+      "id": "core_95a40a57dc9f3714fecb",
+      "maf": [
+        0.03663141993957708,
+        0.04072208228379515,
+        0.044866612772837544
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            37,
+            32
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            37,
+            36
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            45,
+            25
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CCA",
+      "state": "state_25752bf745c82a27"
+    },
+    {
+      "catalog_exact": 55,
+      "catalog_regions": 5,
+      "catalog_strict": 84,
+      "evaluation_regions": 1,
+      "id": "core_b70860c375c8b0c621c0",
+      "maf": [
+        0.0331423895253683,
+        0.03722978382706166,
+        0.04014598540145986
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            47,
+            46
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            51,
+            54
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            54,
+            53
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TAA",
+      "state": "state_f69fd34dde073a5e"
+    },
+    {
+      "catalog_exact": 27,
+      "catalog_regions": 2,
+      "catalog_strict": 72,
+      "evaluation_regions": 2,
+      "id": "core_eed743b26a7000c162da",
+      "maf": [
+        0.04136363636363638,
+        0.032940019665683384,
+        0.02063862928348914
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            38,
+            34
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            34,
+            22
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            32,
+            23
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TGG",
+      "state": "state_24e8db5097fb8540"
+    },
+    {
+      "catalog_exact": 17,
+      "catalog_regions": 2,
+      "catalog_strict": 109,
+      "evaluation_regions": 1,
+      "id": "core_8873483ad3124a05ece9",
+      "maf": [
+        0.037853107344632764,
+        0.04377256317689526,
+        0.04071363220494051,
+        0.046267496111975115
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            24,
+            37
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            25,
+            32
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            19,
+            42
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            36,
+            36
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            54,
+            53
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            48,
+            50
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TCCA",
+      "state": "state_985a212d1f3f0b01"
+    },
+    {
+      "catalog_exact": 28,
+      "catalog_regions": 5,
+      "catalog_strict": 79,
+      "evaluation_regions": 1,
+      "id": "core_7cca333087228247d896",
+      "maf": [
+        0.035626535626535616,
+        0.04384965831435084,
+        0.0346153846153846
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            22,
+            38
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            44,
+            42
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            31,
+            26
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CAC",
+      "state": "state_c2a72b5d307984c5"
+    },
+    {
+      "catalog_exact": 5,
+      "catalog_regions": 2,
+      "catalog_strict": 97,
+      "evaluation_regions": 1,
+      "id": "core_16affd1c0a507a092d2c",
+      "maf": [
+        0.035626535626535616,
+        0.04384965831435084,
+        0.0346153846153846,
+        0.036060279870828826
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            22,
+            38
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            44,
+            42
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            35,
+            23
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            31,
+            26
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            20,
+            19
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            29,
+            27
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CACA",
+      "state": "state_45870d467e6350e6"
+    },
+    {
+      "catalog_exact": 27,
+      "catalog_regions": 3,
+      "catalog_strict": 71,
+      "evaluation_regions": 1,
+      "id": "core_ac260c622592c2277274",
+      "maf": [
+        0.035626535626535616,
+        0.0346153846153846,
+        0.036060279870828826
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            44,
+            42
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            35,
+            23
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            29,
+            27
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CCA",
+      "state": "state_5c741a67ce344ab0"
+    },
+    {
+      "catalog_exact": 39,
+      "catalog_regions": 5,
+      "catalog_strict": 71,
+      "evaluation_regions": 2,
+      "id": "core_b81a32884080e788d146",
+      "maf": [
+        0.03887795275590551,
+        0.03286189683860233,
+        0.032914201183431954
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            29,
+            45
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            32,
+            45
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            41,
+            38
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GAA",
+      "state": "state_d819d662b294153d"
+    },
+    {
+      "catalog_exact": 16,
+      "catalog_regions": 3,
+      "catalog_strict": 102,
+      "evaluation_regions": 3,
+      "id": "core_172027039b9131e9b91f",
+      "maf": [
+        0.03902229845626071,
+        0.02833078101071973,
+        0.030954879328436546,
+        0.042319749216300995
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            21,
+            21
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            31,
+            35
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            45,
+            41
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            16,
+            22
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            19,
+            17
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            25,
+            32
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "AGTC",
+      "state": "state_d71333c271a43693"
+    },
+    {
+      "catalog_exact": 39,
+      "catalog_regions": 4,
+      "catalog_strict": 70,
+      "evaluation_regions": 1,
+      "id": "core_251906ccb2e19cd54c2e",
+      "maf": [
+        0.0480329368709973,
+        0.040627514078841465,
+        0.040703517587939664
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            45,
+            47
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            32,
+            29
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            36,
+            34
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CCG",
+      "state": "state_bbf167eba828fb07"
+    },
+    {
+      "catalog_exact": 16,
+      "catalog_regions": 3,
+      "catalog_strict": 43,
+      "evaluation_regions": 1,
+      "id": "core_d635f48461a4c2d1458c",
+      "maf": [
+        0.02726063829787234,
+        0.03292361720807726,
+        0.03300492610837438
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            17,
+            24
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            13,
+            23
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            25,
+            24
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CGA",
+      "state": "state_04773318b04f77c3"
+    },
+    {
+      "catalog_exact": 30,
+      "catalog_regions": 4,
+      "catalog_strict": 72,
+      "evaluation_regions": 2,
+      "id": "core_87c727c86ad159491e86",
+      "maf": [
+        0.0453551912568306,
+        0.0462085308056872,
+        0.030537830446672798
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            42,
+            46
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            22,
+            29
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            33,
+            47
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GCA",
+      "state": "state_c3f571ddba09fd7e"
+    },
+    {
+      "catalog_exact": 33,
+      "catalog_regions": 5,
+      "catalog_strict": 97,
+      "evaluation_regions": 3,
+      "id": "core_ec04b46b4744ae779117",
+      "maf": [
+        0.035635964912280715,
+        0.042624521072796906,
+        0.04585152838427953
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            33,
+            30
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            40,
+            51
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            41,
+            37
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GTG",
+      "state": "state_36d920e4afdc7ed3"
+    },
+    {
+      "catalog_exact": 44,
+      "catalog_regions": 4,
+      "catalog_strict": 74,
+      "evaluation_regions": 2,
+      "id": "core_bc105787f0424ac6398c",
+      "maf": [
+        0.0453815261044177,
+        0.03221649484536082,
+        0.03172475424486143
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            46,
+            30
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            38,
+            29
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            45,
+            50
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "ATA",
+      "state": "state_c3020fb7adfdd64f"
+    },
+    {
+      "catalog_exact": 36,
+      "catalog_regions": 3,
+      "catalog_strict": 74,
+      "evaluation_regions": 2,
+      "id": "core_ad922023da8c5c090b57",
+      "maf": [
+        0.04119086460032628,
+        0.04832146490335709,
+        0.033879374534623974
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            40,
+            49
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            37,
+            54
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            28,
+            43
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CTG",
+      "state": "state_bdce2b028549333c"
+    },
+    {
+      "catalog_exact": 21,
+      "catalog_regions": 3,
+      "catalog_strict": 76,
+      "evaluation_regions": 3,
+      "id": "core_750933ff7b76b266631e",
+      "maf": [
+        0.039396887159533045,
+        0.02013752455795681,
+        0.04125816993464049
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            27,
+            19
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            45,
+            30
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            30,
+            20
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GGC",
+      "state": "state_04dc1ac182499d08"
+    },
+    {
+      "catalog_exact": 9,
+      "catalog_regions": 3,
+      "catalog_strict": 77,
+      "evaluation_regions": 3,
+      "id": "core_47b231e70a890394f209",
+      "maf": [
+        0.0396174863387978,
+        0.04645669291338583,
+        0.040983606557377095,
+        0.036492374727668864
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            19,
+            17
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            35,
+            40
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            27,
+            27
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            18,
+            20
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            17,
+            22
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            32,
+            30
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CCTG",
+      "state": "state_4482b3951879d20e"
+    },
+    {
+      "catalog_exact": 27,
+      "catalog_regions": 4,
+      "catalog_strict": 65,
+      "evaluation_regions": 3,
+      "id": "core_34528822e1bd8b4821ba",
+      "maf": [
+        0.0396174863387978,
+        0.040983606557377095,
+        0.036492374727668864
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            35,
+            40
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            27,
+            27
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            32,
+            30
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CTG",
+      "state": "state_0089a875c19d82a6"
+    },
+    {
+      "catalog_exact": 37,
+      "catalog_regions": 4,
+      "catalog_strict": 74,
+      "evaluation_regions": 1,
+      "id": "core_12c5e0995fb5a02f04aa",
+      "maf": [
+        0.04244139046079224,
+        0.04599406528189911,
+        0.04433713784021071
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            52,
+            64
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            30,
+            32
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            33,
+            29
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CGC",
+      "state": "state_dd7d277ef10e19b5"
+    },
+    {
+      "catalog_exact": 11,
+      "catalog_regions": 4,
+      "catalog_strict": 114,
+      "evaluation_regions": 2,
+      "id": "core_e47f21aebd1a901bd6d0",
+      "maf": [
+        0.036848072562358225,
+        0.04964894684052157,
+        0.040757749712973634,
+        0.047152194211017795
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            46,
+            26
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            36,
+            23
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            34,
+            30
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            44,
+            32
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            48,
+            53
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            39,
+            34
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TCTG",
+      "state": "state_589afda7fa6bf53a"
+    },
+    {
+      "catalog_exact": 28,
+      "catalog_regions": 4,
+      "catalog_strict": 92,
+      "evaluation_regions": 3,
+      "id": "core_085cd438b23b4be45a44",
+      "maf": [
+        0.036848072562358225,
+        0.04964894684052157,
+        0.047152194211017795
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            46,
+            26
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            34,
+            30
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            48,
+            53
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TCG",
+      "state": "state_bfdf5da6ba4113d7"
+    },
+    {
+      "catalog_exact": 34,
+      "catalog_regions": 4,
+      "catalog_strict": 76,
+      "evaluation_regions": 2,
+      "id": "core_18082b0b99c55809034b",
+      "maf": [
+        0.04964894684052157,
+        0.040757749712973634,
+        0.047152194211017795
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            44,
+            32
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            48,
+            53
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            39,
+            34
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CTG",
+      "state": "state_de77bd8a105045fa"
+    },
+    {
+      "catalog_exact": 35,
+      "catalog_regions": 5,
+      "catalog_strict": 88,
+      "evaluation_regions": 1,
+      "id": "core_e7d3be93c41f90cc7e92",
+      "maf": [
+        0.037596626844694336,
+        0.04249448123620314,
+        0.03947368421052633
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            34,
+            37
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            56,
+            44
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            31,
+            39
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TGT",
+      "state": "state_5d2c64aa6a246587"
+    },
+    {
+      "catalog_exact": 36,
+      "catalog_regions": 3,
+      "catalog_strict": 106,
+      "evaluation_regions": 1,
+      "id": "core_b13ab1b24f712f51fbe7",
+      "maf": [
+        0.02987804878048783,
+        0.028372591006423975,
+        0.044861963190184095
+      ],
+      "no_joint": false,
+      "original": 1,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            52,
+            44
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            33,
+            22
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            38,
+            18
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TGA",
+      "state": "state_342caec8d19f474f"
+    },
+    {
+      "catalog_exact": 37,
+      "catalog_regions": 2,
+      "catalog_strict": 37,
+      "evaluation_regions": 2,
+      "id": "core_6bc79d10f8a977f55fb8",
+      "maf": [
+        0.03742732558139539,
+        0.047517123287671215,
+        0.04671457905544152
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            33,
+            42
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            28,
+            36
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            29,
+            40
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CTG",
+      "state": "state_965110669a755d30"
+    },
+    {
+      "catalog_exact": 19,
+      "catalog_regions": 1,
+      "catalog_strict": 65,
+      "evaluation_regions": 1,
+      "id": "core_6de54c3ade99af5dc354",
+      "maf": [
+        0.03690944881889768,
+        0.03565830721003138,
+        0.03705882352941181
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            30,
+            31
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            22,
+            20
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            31,
+            21
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "ACA",
+      "state": "state_9e86d23cebe4df05"
+    },
+    {
+      "catalog_exact": 39,
+      "catalog_regions": 4,
+      "catalog_strict": 68,
+      "evaluation_regions": 3,
+      "id": "core_96b4995811d8283a7219",
+      "maf": [
+        0.04733455882352944,
+        0.03720238095238093,
+        0.0477315689981096
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            40,
+            35
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            44,
+            43
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            47,
+            38
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CGG",
+      "state": "state_14b1ec5b30efa5cb"
+    },
+    {
+      "catalog_exact": 27,
+      "catalog_regions": 5,
+      "catalog_strict": 67,
+      "evaluation_regions": 1,
+      "id": "core_3c277d5c62bdb735fa19",
+      "maf": [
+        0.034904805077062555,
+        0.021808088818398096,
+        0.03139643861293346
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            34,
+            31
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            29,
+            21
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            35,
+            15
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GGG",
+      "state": "state_b161c807a0f3ca32"
+    },
+    {
+      "catalog_exact": 41,
+      "catalog_regions": 3,
+      "catalog_strict": 82,
+      "evaluation_regions": 2,
+      "id": "core_c4172644873ca7c3827b",
+      "maf": [
+        0.048872180451127845,
+        0.047975352112676006,
+        0.03944444444444439
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            54,
+            33
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            41,
+            35
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            46,
+            40
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "AGG",
+      "state": "state_2c22570b19997193"
+    },
+    {
+      "catalog_exact": 38,
+      "catalog_regions": 5,
+      "catalog_strict": 73,
+      "evaluation_regions": 3,
+      "id": "core_f37c012a4942dd2e8446",
+      "maf": [
+        0.046502690238278244,
+        0.03883928571428574,
+        0.03460038986354774
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            40,
+            48
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            38,
+            39
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            34,
+            38
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "CGA",
+      "state": "state_69d2d175dff3a2ff"
+    },
+    {
+      "catalog_exact": 11,
+      "catalog_regions": 2,
+      "catalog_strict": 58,
+      "evaluation_regions": 1,
+      "id": "core_fa826cde19afc8deb264",
+      "maf": [
+        0.025925925925925908,
+        0.014531754574811595,
+        0.018755718206770355
+      ],
+      "no_joint": false,
+      "original": 3,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            16,
+            14
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            16,
+            19
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            18,
+            14
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GTT",
+      "state": "state_7306c3fe30739f07"
+    },
+    {
+      "catalog_exact": 39,
+      "catalog_regions": 4,
+      "catalog_strict": 84,
+      "evaluation_regions": 3,
+      "id": "core_d1083b8b07eb6f1d6597",
+      "maf": [
+        0.03527874564459932,
+        0.0465935787000783,
+        0.04484126984126979
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            42,
+            40
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            44,
+            42
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            55,
+            53
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GTA",
+      "state": "state_e3f0ad80709fc7e6"
+    },
+    {
+      "catalog_exact": 43,
+      "catalog_regions": 4,
+      "catalog_strict": 57,
+      "evaluation_regions": 3,
+      "id": "core_95179f798feac18857b8",
+      "maf": [
+        0.04785604900459417,
+        0.036868268434134266,
+        0.04363784665579118
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            37,
+            41
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            54,
+            46
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            49,
+            30
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "AGG",
+      "state": "state_050b4218dfb53f72"
+    },
+    {
+      "catalog_exact": 15,
+      "catalog_regions": 4,
+      "catalog_strict": 110,
+      "evaluation_regions": 2,
+      "id": "core_26df3058dbe2583f55ec",
+      "maf": [
+        0.047866205305651666,
+        0.04331046312178388,
+        0.037596899224806246,
+        0.041326067211625794
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            45,
+            21
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            41,
+            27
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            37,
+            32
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            49,
+            35
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            47,
+            36
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            44,
+            41
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "ATTA",
+      "state": "state_1e1b8b1c48961c30"
+    },
+    {
+      "catalog_exact": 30,
+      "catalog_regions": 4,
+      "catalog_strict": 65,
+      "evaluation_regions": 3,
+      "id": "core_6d0504e13b0e7a8c7673",
+      "maf": [
+        0.047866205305651666,
+        0.037596899224806246,
+        0.041326067211625794
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            41,
+            27
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            37,
+            32
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            44,
+            41
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "ATA",
+      "state": "state_868d071cbf9436b8"
+    },
+    {
+      "catalog_exact": 43,
+      "catalog_regions": 5,
+      "catalog_strict": 79,
+      "evaluation_regions": 3,
+      "id": "core_ae0f0c5c210755dcb20d",
+      "maf": [
+        0.04331046312178388,
+        0.037596899224806246,
+        0.041326067211625794
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            49,
+            35
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            47,
+            36
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            44,
+            41
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "TTA",
+      "state": "state_57ed6435a203797d"
+    },
+    {
+      "catalog_exact": 33,
+      "catalog_regions": 3,
+      "catalog_strict": 73,
+      "evaluation_regions": 2,
+      "id": "core_0fd7f064377a0328f7c5",
+      "maf": [
+        0.031047265987025008,
+        0.03683774834437081,
+        0.047535211267605626
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            33,
+            43
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            25,
+            40
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            31,
+            32
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GAC",
+      "state": "state_cf651532ae859346"
+    },
+    {
+      "catalog_exact": 1,
+      "catalog_regions": 1,
+      "catalog_strict": 175,
+      "evaluation_regions": 1,
+      "id": "core_f4cef619e449c083c9a2",
+      "maf": [
+        0.04051724137931034,
+        0.041158536585365835,
+        0.046660958904109595,
+        0.04978723404255314,
+        0.0484444444444444,
+        0.02553389043639742,
+        0.011704119850187267
+      ],
+      "no_joint": false,
+      "original": 1,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            23,
+            16
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            22,
+            22
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            21,
+            22
+          ]
+        ],
+        [
+          0,
+          4,
+          "selected",
+          [
+            24,
+            20
+          ]
+        ],
+        [
+          0,
+          5,
+          "selected",
+          [
+            21,
+            18
+          ]
+        ],
+        [
+          0,
+          6,
+          "selected",
+          [
+            12,
+            16
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            33,
+            33
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            34,
+            40
+          ]
+        ],
+        [
+          1,
+          4,
+          "selected",
+          [
+            39,
+            26
+          ]
+        ],
+        [
+          1,
+          5,
+          "selected",
+          [
+            34,
+            27
+          ]
+        ],
+        [
+          1,
+          6,
+          "selected",
+          [
+            17,
+            27
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            44,
+            40
+          ]
+        ],
+        [
+          2,
+          4,
+          "selected",
+          [
+            47,
+            32
+          ]
+        ],
+        [
+          2,
+          5,
+          "selected",
+          [
+            36,
+            32
+          ]
+        ],
+        [
+          2,
+          6,
+          "selected",
+          [
+            23,
+            23
+          ]
+        ],
+        [
+          3,
+          4,
+          "selected",
+          [
+            30,
+            33
+          ]
+        ],
+        [
+          3,
+          5,
+          "selected",
+          [
+            32,
+            29
+          ]
+        ],
+        [
+          3,
+          6,
+          "selected",
+          [
+            27,
+            25
+          ]
+        ],
+        [
+          4,
+          5,
+          "selected",
+          [
+            30,
+            19
+          ]
+        ],
+        [
+          4,
+          6,
+          "selected",
+          [
+            18,
+            24
+          ]
+        ],
+        [
+          5,
+          6,
+          "selected",
+          [
+            20,
+            23
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GGGACGA",
+      "state": "state_0fbf92f5192e3882"
+    },
+    {
+      "catalog_exact": 1,
+      "catalog_regions": 1,
+      "catalog_strict": 156,
+      "evaluation_regions": 1,
+      "id": "core_beb0956566395803a0f3",
+      "maf": [
+        0.04051724137931034,
+        0.041158536585365835,
+        0.046660958904109595,
+        0.04978723404255314,
+        0.0484444444444444,
+        0.011704119850187267
+      ],
+      "no_joint": false,
+      "original": 0,
+      "pairs": [
+        [
+          0,
+          1,
+          "selected",
+          [
+            23,
+            16
+          ]
+        ],
+        [
+          0,
+          2,
+          "selected",
+          [
+            22,
+            22
+          ]
+        ],
+        [
+          0,
+          3,
+          "selected",
+          [
+            21,
+            22
+          ]
+        ],
+        [
+          0,
+          4,
+          "selected",
+          [
+            24,
+            20
+          ]
+        ],
+        [
+          0,
+          5,
+          "selected",
+          [
+            12,
+            16
+          ]
+        ],
+        [
+          1,
+          2,
+          "selected",
+          [
+            33,
+            33
+          ]
+        ],
+        [
+          1,
+          3,
+          "selected",
+          [
+            34,
+            40
+          ]
+        ],
+        [
+          1,
+          4,
+          "selected",
+          [
+            39,
+            26
+          ]
+        ],
+        [
+          1,
+          5,
+          "selected",
+          [
+            17,
+            27
+          ]
+        ],
+        [
+          2,
+          3,
+          "selected",
+          [
+            44,
+            40
+          ]
+        ],
+        [
+          2,
+          4,
+          "selected",
+          [
+            47,
+            32
+          ]
+        ],
+        [
+          2,
+          5,
+          "selected",
+          [
+            23,
+            23
+          ]
+        ],
+        [
+          3,
+          4,
+          "selected",
+          [
+            30,
+            33
+          ]
+        ],
+        [
+          3,
+          5,
+          "selected",
+          [
+            27,
+            25
+          ]
+        ],
+        [
+          4,
+          5,
+          "selected",
+          [
+            18,
+            24
+          ]
+        ]
+      ],
+      "result": "connected",
+      "sequence": "GGGACA",
+      "state": "state_dbae96d3bd0463b8"
+    }
+  ]
+}

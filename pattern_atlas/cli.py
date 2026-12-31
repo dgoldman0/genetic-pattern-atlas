@@ -157,6 +157,31 @@ def _cmd_history(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_cores(args: argparse.Namespace) -> int:
+    from .cores import CoreCatalog
+    from .history import Catalog
+
+    if args.evidence and not args.id:
+        raise ValueError("Select a core or pair with --id for detailed evidence")
+    if args.id and (args.novel or args.phased or args.start_bp is not None or args.end_bp is not None):
+        raise ValueError("Range and support filters apply to the list. Remove them for --id")
+    if (args.start_bp is not None or args.end_bp is not None) and args.chrom is None:
+        raise ValueError("A physical interval requires --chrom")
+    if args.start_bp is not None and args.end_bp is not None and args.start_bp > args.end_bp:
+        raise ValueError("Reversed physical interval")
+    survey = CoreCatalog(Catalog.open(args.store), args.report)
+    if args.id:
+        print(json.dumps(survey.inspect(args.id, args.evidence, chrom=args.chrom), sort_keys=True, indent=2))
+        return 0
+    print("core\tchrom\tstart_bp\tend_bp\tsequence\tnovel\tphase\tstrict_calls\texact_observations")
+    for key, r in survey.find(chrom=args.chrom, start=args.start_bp, end=args.end_bp,
+                              novel=args.novel, phased=args.phased):
+        print(key, r["chrom"], r["positions"][0], r["positions"][-1], r["sequence"],
+              int(r["novel"]), "NA" if r["phase"] is None else int(r["phase"]),
+              r["strict_calls"], r["exact_observations"], sep="\t")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pattern-atlas", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -224,6 +249,17 @@ def build_parser() -> argparse.ArgumentParser:
     target.add_argument("--node", help="Trace proposed ancestry of a dated node in one scenario")
     history.add_argument("--scenario", help="Name of one alternative network for --node")
     history.set_defaults(func=_cmd_history)
+    cores = sub.add_parser("cores", help="Query the ancient predictive mini-Y supplement")
+    cores.add_argument("store", type=Path)
+    cores.add_argument("report", type=Path, help="Path to mini_y_survey.json")
+    cores.add_argument("--chrom", type=int, choices=range(1, 23))
+    cores.add_argument("--start-bp", type=int)
+    cores.add_argument("--end-bp", type=int)
+    cores.add_argument("--novel", action="store_true", help="Exclude subsets of previously fitted grids")
+    cores.add_argument("--phased", action="store_true", help="Require independent modern linkage")
+    cores.add_argument("--id", help="Inspect a core or an original two-marker component")
+    cores.add_argument("--evidence", type=Path, help="Read extension tests or local trees. Add --chrom for unlisted candidates")
+    cores.set_defaults(func=_cmd_cores)
     return parser
 
 

@@ -88,6 +88,29 @@ By default `observations` returns up to 25 matching people. Use `--all` for nonm
 
 Inspect a component directly to see its `local_cooccurrence` links. A combination points to all its parts, even if no pair received a direct link. Two allele pairs with an `overlaps` link share a marker. This link records evidence reuse only. Local patterns inherit the catalog's broad review tier, so `--strict-standard` will exclude them.
 
+### Query the mini-Y survey
+
+The [survey](audits/MINI_Y_SURVEY.md) admits a local allele pattern when the other positions predict each hidden allele in separate ancient families. Use the full catalog with the companion report and tables in `audits/`. The first command lists 21 new definitions that also have support on phased modern chromosomes. The second looks for any admitted definition that overlaps the given inclusive GRCh37 interval. The last two inspect a definition and one of the original two-marker leads.
+
+```sh
+STORE=work/archives/atlas-catalog/store
+REPORT=audits/mini_y_survey.json
+pattern-atlas cores "$STORE" "$REPORT" --novel --phased
+pattern-atlas cores "$STORE" "$REPORT" --chrom 1 --start-bp 19690000 --end-bp 19740000
+pattern-atlas cores "$STORE" "$REPORT" --id core_373e0cfa98dde605a166
+pattern-atlas cores "$STORE" "$REPORT" --id rcl_17fa7136388c8a21
+```
+
+`novel` excludes marker sets contained within either earlier catalog. A phase value of `NA` means that one or more positions could not be aligned in the modern panel. A strict call requires strong model support and can lack measurements. An exact observation requires the proposed allele at every position in one person. The ancient assay can sample either parental chromosome at each position.
+
+Add `--evidence "$EVIDENCE"` to either lookup to read the [archived tests](audits/MINI_Y_SURVEY_REPRODUCE.md#recover-the-detailed-evidence). For a pair this returns the proposed extensions and their individual results. For a core it returns the hidden-marker comparisons and any local trees. To inspect a candidate outside the supplement, supply its chromosome as well. For example, the following candidate has a replicated modern split and only one ancient carrier with both tags observed.
+
+```sh
+pattern-atlas cores "$STORE" "$REPORT" --chrom 1 --id core_e495f1e545b4446ce50e --evidence "$EVIDENCE"
+```
+
+In Python, `CoreCatalog(Catalog.open(store), report).graph()` builds a separate [history graph](HISTORY.md) from the two paths. Import `CoreCatalog` from `pattern_atlas.cores` and `Catalog` from `pattern_atlas.history`. The graph includes 47 marker states and 46 timelines with exact observations. Each timeline records the earliest and latest sample mean dates. Intermediate years remain unassigned and the graph contains no proposed ancestors.
+
 ## 4. Inspect competing copies and cross-scale edges
 
 Inspect one vertex alongside its sibling copies and incident edges in JSON:

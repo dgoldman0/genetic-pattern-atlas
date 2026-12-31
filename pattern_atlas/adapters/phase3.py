@@ -102,3 +102,23 @@ def chromosome(folder, chrom, grid, populations, clean):
         raise ValueError("Incomplete phased genotypes")
     first = np.where(flip[:, None, None], 1 - genotypes, genotypes)
     return pos[take], cm[take], cols, first.astype(np.int8)
+
+
+def assay_sites(marker_file, expected, columns):
+    """Read explicit assay positions including strand-ambiguous ancient-only sites.
+
+    These alleles stay in assay order. This lookup never authorizes a match
+    across panels. Cross-panel comparisons must still use marker_grid and align.
+    """
+    if digest(marker_file) != expected:
+        raise ValueError("Wrong marker grid")
+    keep = set(columns)
+    result = {}
+    with marker_file.open() as stream:
+        for col, line in enumerate(stream):
+            if col in keep:
+                _, c, _, bp, a, b = line.split()
+                result[col] = (int(c), int(bp), a, b)
+    if set(result) != keep:
+        raise ValueError("Unknown assay position")
+    return result

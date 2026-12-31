@@ -4,7 +4,7 @@ This document covers compute execution discipline, deterministic build verificat
 
 ## Numerical environment
 
-The six read-only commands need only the core package. For new builds use [Discovery revision `cf2993e9baef8b4f8733fd94149068c3627b5eda`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda). It supplies Genetic Network Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
+The seven read-only commands need only the core package. For new builds use [Discovery revision `cf2993e9baef8b4f8733fd94149068c3627b5eda`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda). It supplies Genetic Network Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
 
 Set `DISCOVERY` to a local copy of the Discovery repository containing that revision. From the atlas root, in a fresh Python environment, export the source to an empty working directory and install the three projects together.
 
@@ -91,6 +91,8 @@ The catalog uses the Tàrrega-inclusive bundle and the `catalog_with_udg_damage`
 The [marker recovery procedure](audits/POPULATION_INPUTS.md) in `builders.populate` reconstructs the grids in the historical inputs. Standard numerical loads check each grid against its evidence block. Fresh fits include the grid in the profile key.
 
 The [modern backward pilot](audits/MODERN_REPRODUCE.md) uses the same assay grid and adds public Phase 3 inputs for modern discovery. Verify the two modern placement files before loading historical genotypes. The three frozen modern groups and their candidate expansions retain their own marker definitions in the companion history graph. The catalog stays unchanged.
+
+The [mini-Y survey replay](audits/MINI_Y_SURVEY_REPRODUCE.md) specifies its own Discovery revision, the supplemental tables and the archive of masked predictions and overlapping local trees. The `cores` command checks the supplement against this catalog.
 
 #### Reproduce the local graph and family check
 

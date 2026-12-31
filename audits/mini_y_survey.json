@@ -1,0 +1,693 @@
+{
+  "bounds": {
+    "ancient": 0.01,
+    "ancient_branch": 0.0025,
+    "block": 0.005,
+    "modern_branch": 0.0025,
+    "phase": 0.015,
+    "target": 0.015
+  },
+  "compact": {
+    "mini_y_branches.tsv": "c06595c23fb5a8bac473510e1c12df2c51b976e86cb44b8eed7c931711dc5db7",
+    "mini_y_cores.tsv": "98c18d1c5fd50f8a57dc6a11fac9e65f142ff02ac56856d6b2549ab110c737f6",
+    "mini_y_diagnostic.json": "cda640cb107abf735023534d19437999d18e1eff9f3e2711103357521245c212",
+    "mini_y_pairs.tsv": "dba3326638ec8e3cd850d53e64851a5de199dae5ab028ab756c209713a9b7139"
+  },
+  "design": "0051c6904d1c384178d18f3330e0fdf7e354bf6b737767ea021f3abcc125cda7",
+  "evidence": "cd1452c8d8ee4a642397ec66f9266dadbddac9768e7181c57f5142b6c1e65e3f",
+  "inherited": {
+    "alternative": 957,
+    "distinct_alternative": 897,
+    "eligible": 1140,
+    "extended": [
+      "rcl_232937961ae72e5f",
+      "rcl_2cb18167c4f38890",
+      "rcl_7881669d40c11b4e",
+      "rcl_d7df8d316faa1fde",
+      "rcl_da31d820fa317f08",
+      "rcl_eb6f30ae65112019"
+    ],
+    "fitted": 3204,
+    "independent": 93,
+    "near": 271,
+    "overlap": {
+      "additional": 104,
+      "disjoint": 8,
+      "exact": 765,
+      "regrouped": 80
+    },
+    "tier1": 123
+  },
+  "inputs": {
+    "collection": "5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b",
+    "markers_snp": "8ded7425997160914c2f9b6e31350a6c1d9a6b9467daaca06fb66043f9a406d0",
+    "merge_manifest": "8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33",
+    "panel_npz": "f5c8f489ee9fa5c58b0970fbf0a49df093371b66f1750d52e92f1b3e5c70d98a",
+    "panel_tsv": "2ef43b5927511c870bd68a6b56a82037a7723942233d4c96e307359027ee9302",
+    "store_manifest": "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
+  },
+  "pair_diagnostic": {
+    "connected": 46,
+    "no_joint": 0,
+    "no_rare_pair": 44
+  },
+  "placements": {
+    "all_clusters": {
+      "contrasts": 9,
+      "donors": 112,
+      "gain": -0.008941233663455783,
+      "included": 109,
+      "placements": 337,
+      "pooled": 0.5430931216266184,
+      "site_interval": [
+        -0.061040876690182246,
+        0.044225161669606175
+      ],
+      "sites": [
+        1,
+        2,
+        10,
+        6,
+        2,
+        3,
+        10,
+        4,
+        3,
+        5,
+        1,
+        6,
+        18,
+        3,
+        4,
+        1,
+        4,
+        4
+      ],
+      "strongest": 0.5520343552900742,
+      "trials": 51584
+    },
+    "regional": {
+      "contrasts": 0,
+      "donors": 0,
+      "included": 0,
+      "placements": 0,
+      "trials": 51584
+    },
+    "three_positions": {
+      "contrasts": 2,
+      "donors": 37,
+      "gain": 0.0,
+      "included": 11,
+      "placements": 76,
+      "pooled": 0.85,
+      "site_interval": [
+        0.0,
+        0.0
+      ],
+      "sites": [
+        5,
+        2,
+        1,
+        3
+      ],
+      "strongest": 0.85,
+      "trials": 51584
+    }
+  },
+  "power": [
+    {
+      "corrected": 0,
+      "linked": false,
+      "n": 4,
+      "nominal": 0,
+      "trials": 200
+    },
+    {
+      "corrected": 0,
+      "linked": true,
+      "n": 4,
+      "nominal": 0,
+      "trials": 200
+    },
+    {
+      "corrected": 0,
+      "linked": false,
+      "n": 8,
+      "nominal": 1,
+      "trials": 200
+    },
+    {
+      "corrected": 0,
+      "linked": true,
+      "n": 8,
+      "nominal": 185,
+      "trials": 200
+    },
+    {
+      "corrected": 0,
+      "linked": false,
+      "n": 16,
+      "nominal": 3,
+      "trials": 200
+    },
+    {
+      "corrected": 0,
+      "linked": true,
+      "n": 16,
+      "nominal": 200,
+      "trials": 200
+    },
+    {
+      "corrected": 0,
+      "linked": false,
+      "n": 32,
+      "nominal": 5,
+      "trials": 200
+    },
+    {
+      "corrected": 199,
+      "linked": true,
+      "n": 32,
+      "nominal": 200,
+      "trials": 200
+    },
+    {
+      "corrected": 0,
+      "linked": false,
+      "n": 64,
+      "nominal": 9,
+      "trials": 200
+    },
+    {
+      "corrected": 200,
+      "linked": true,
+      "n": 64,
+      "nominal": 200,
+      "trials": 200
+    }
+  ],
+  "real": {
+    "approved": {
+      "all": {
+        "aggregate_nats": 1316.821008,
+        "merged": 35,
+        "negative": 2,
+        "paired": 49277,
+        "phase": 21,
+        "positive": 45,
+        "span2000": 33,
+        "unaligned": 26
+      },
+      "novel": {
+        "aggregate_nats": 1311.088016,
+        "merged": 34,
+        "negative": 2,
+        "paired": 48440,
+        "phase": 21,
+        "positive": 44,
+        "span2000": 32,
+        "unaligned": 25
+      }
+    },
+    "dense": {
+      "all_doses": 233,
+      "groups": 2975,
+      "monotone": 1
+    },
+    "pairs": {
+      "all": {
+        "ancient": 1,
+        "block": 0,
+        "joint": 0,
+        "nominated": 2064,
+        "phase": 205,
+        "target": 6,
+        "tried": 2064
+      },
+      "near": {
+        "aligned": 33,
+        "ancient": 0,
+        "attainable": 16,
+        "block": 0,
+        "joint": 0,
+        "nominated": 271,
+        "phase": 19,
+        "sites_hits": 118,
+        "target": 0,
+        "tried": 271
+      }
+    },
+    "persistent": [],
+    "resolution": {
+      "admitted": {
+        "best_conditional_tail": 0.5,
+        "best_observed_tail": 0.5,
+        "both_periods": 0,
+        "both_states": 1,
+        "largest": 11,
+        "n": 15,
+        "observations": {
+          "0": 1,
+          "1": 2,
+          "2": 3,
+          "4": 3,
+          "5": 1,
+          "6": 1,
+          "7": 2,
+          "8": 1,
+          "11": 1
+        }
+      },
+      "all": {
+        "best_conditional_tail": 0.16666666666666666,
+        "best_observed_tail": 0.16666666666666666,
+        "both_periods": 4,
+        "both_states": 60,
+        "largest": 15,
+        "n": 38669,
+        "observations": {
+          "0": 23422,
+          "1": 10352,
+          "2": 3118,
+          "3": 1130,
+          "4": 387,
+          "5": 146,
+          "6": 60,
+          "7": 24,
+          "8": 10,
+          "9": 5,
+          "10": 5,
+          "11": 5,
+          "12": 2,
+          "13": 1,
+          "14": 1,
+          "15": 1
+        }
+      }
+    },
+    "search": {
+      "eligible": 208139,
+      "extensions_tried": 286221,
+      "groups": 230386,
+      "low": 79396,
+      "nominated": 157974,
+      "old_edges": 7578,
+      "pairs": 2064,
+      "qualifying_groups": 107310,
+      "qualifying_triples": 519522,
+      "rare": 65451,
+      "triples": 35005929
+    },
+    "strata": {
+      "all": {
+        "aligned": 21626,
+        "ancient": 63,
+        "block": 0,
+        "hits3": 12129,
+        "joint": 126,
+        "n": 157974,
+        "phase": 3509,
+        "target": 652
+      },
+      "archived": {
+        "aligned": 128,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 260,
+        "joint": 0,
+        "n": 1058,
+        "phase": 81,
+        "target": 6
+      },
+      "clear": {
+        "aligned": 18779,
+        "ancient": 47,
+        "block": 0,
+        "hits3": 9618,
+        "joint": 70,
+        "n": 143557,
+        "phase": 2183,
+        "target": 482
+      },
+      "collective": {
+        "aligned": 16141,
+        "ancient": 47,
+        "block": 0,
+        "hits3": 7545,
+        "joint": 67,
+        "n": 124885,
+        "phase": 1535,
+        "target": 468
+      },
+      "extended": {
+        "aligned": 1754,
+        "ancient": 1,
+        "block": 0,
+        "hits3": 1492,
+        "joint": 0,
+        "n": 9469,
+        "phase": 290,
+        "target": 7
+      },
+      "known": {
+        "aligned": 1804,
+        "ancient": 1,
+        "block": 0,
+        "hits3": 1687,
+        "joint": 6,
+        "n": 12236,
+        "phase": 804,
+        "target": 29
+      },
+      "no_edge": {
+        "aligned": 12224,
+        "ancient": 44,
+        "block": 0,
+        "hits3": 3200,
+        "joint": 56,
+        "n": 85037,
+        "phase": 745,
+        "target": 275
+      },
+      "novel": {
+        "aligned": 16975,
+        "ancient": 46,
+        "block": 0,
+        "hits3": 7931,
+        "joint": 64,
+        "n": 131321,
+        "phase": 1379,
+        "target": 453
+      },
+      "original_frequency": {
+        "aligned": 7036,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 511,
+        "joint": 0,
+        "n": 47851,
+        "phase": 324,
+        "target": 5
+      },
+      "outward": {
+        "aligned": 76,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 38,
+        "joint": 0,
+        "n": 2737,
+        "phase": 9,
+        "target": 3
+      },
+      "structural": {
+        "aligned": 2847,
+        "ancient": 16,
+        "block": 0,
+        "hits3": 2511,
+        "joint": 56,
+        "n": 14417,
+        "phase": 1326,
+        "target": 170
+      },
+      "subset": {
+        "aligned": 1691,
+        "ancient": 1,
+        "block": 0,
+        "hits3": 1448,
+        "joint": 6,
+        "n": 11277,
+        "phase": 730,
+        "target": 23
+      }
+    },
+    "trees": {
+      "admitted_four": 9,
+      "admitted_tests": 15,
+      "ancient_can_reach_first": 0,
+      "ancient_conflict_cores": 50367,
+      "ancient_cores": 93754,
+      "ancient_four": 647,
+      "ancient_runs": 1121124,
+      "ancient_supported": 0,
+      "ancient_testable": 24502,
+      "ancient_tests": 38669,
+      "ancient_with_runs": 73257,
+      "modern_can_reach_first": 35,
+      "modern_distinct_cores": 33,
+      "modern_four": 1247,
+      "modern_on_admitted": 0,
+      "modern_supported": 35,
+      "modern_tests": 1297,
+      "modern_unique_tags": 14,
+      "persistent": 0,
+      "phased_conflict_cores": 1362,
+      "phased_cores": 2183,
+      "phased_runs": 5994,
+      "phased_testable": 914,
+      "phased_with_runs": 1913
+    },
+    "windows": {
+      "resolved": 1302,
+      "templates": 13801,
+      "tried": 38878,
+      "windows": 3660
+    }
+  },
+  "shuffle": {
+    "approved": {
+      "all": {
+        "aggregate_nats": 0.0,
+        "merged": 0,
+        "negative": 0,
+        "paired": 0,
+        "phase": 0,
+        "positive": 0,
+        "span2000": 0,
+        "unaligned": 0
+      },
+      "novel": {
+        "aggregate_nats": 0.0,
+        "merged": 0,
+        "negative": 0,
+        "paired": 0,
+        "phase": 0,
+        "positive": 0,
+        "span2000": 0,
+        "unaligned": 0
+      }
+    },
+    "dense": {
+      "all_doses": 208,
+      "groups": 3197,
+      "monotone": 0
+    },
+    "pairs": {
+      "all": {
+        "ancient": 0,
+        "block": 0,
+        "joint": 0,
+        "nominated": 2063,
+        "phase": 110,
+        "target": 0,
+        "tried": 2064
+      },
+      "near": {
+        "aligned": 33,
+        "ancient": 0,
+        "attainable": 1,
+        "block": 0,
+        "joint": 0,
+        "nominated": 271,
+        "phase": 12,
+        "sites_hits": 10,
+        "target": 0,
+        "tried": 271
+      }
+    },
+    "persistent": [],
+    "resolution": {
+      "admitted": {
+        "n": 0
+      },
+      "all": {
+        "best_conditional_tail": 1.0,
+        "best_observed_tail": 1.0,
+        "both_periods": 0,
+        "both_states": 0,
+        "largest": 3,
+        "n": 1375,
+        "observations": {
+          "0": 1309,
+          "1": 59,
+          "2": 5,
+          "3": 2
+        }
+      }
+    },
+    "search": {
+      "eligible": 208139,
+      "extensions_tried": 286221,
+      "groups": 222710,
+      "low": 79396,
+      "nominated": 77485,
+      "old_edges": 7578,
+      "pairs": 2064,
+      "qualifying_groups": 28880,
+      "qualifying_triples": 100377,
+      "rare": 65451,
+      "triples": 35005929
+    },
+    "strata": {
+      "all": {
+        "aligned": 12799,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 211,
+        "joint": 0,
+        "n": 77485,
+        "phase": 2156,
+        "target": 0
+      },
+      "archived": {
+        "aligned": 128,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 0,
+        "joint": 0,
+        "n": 1058,
+        "phase": 82,
+        "target": 0
+      },
+      "clear": {
+        "aligned": 10888,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 191,
+        "joint": 0,
+        "n": 69506,
+        "phase": 1253,
+        "target": 0
+      },
+      "collective": {
+        "aligned": 7723,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 110,
+        "joint": 0,
+        "n": 47671,
+        "phase": 498,
+        "target": 0
+      },
+      "extended": {
+        "aligned": 1745,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 80,
+        "joint": 0,
+        "n": 9422,
+        "phase": 129,
+        "target": 0
+      },
+      "known": {
+        "aligned": 1717,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 2,
+        "joint": 0,
+        "n": 11295,
+        "phase": 772,
+        "target": 0
+      },
+      "no_edge": {
+        "aligned": 5920,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 78,
+        "joint": 0,
+        "n": 36457,
+        "phase": 244,
+        "target": 0
+      },
+      "novel": {
+        "aligned": 9171,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 189,
+        "joint": 0,
+        "n": 58211,
+        "phase": 481,
+        "target": 0
+      },
+      "original_frequency": {
+        "aligned": 3024,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 5,
+        "joint": 0,
+        "n": 17355,
+        "phase": 69,
+        "target": 0
+      },
+      "outward": {
+        "aligned": 85,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 0,
+        "joint": 0,
+        "n": 2957,
+        "phase": 4,
+        "target": 0
+      },
+      "structural": {
+        "aligned": 1911,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 20,
+        "joint": 0,
+        "n": 7979,
+        "phase": 903,
+        "target": 0
+      },
+      "subset": {
+        "aligned": 1604,
+        "ancient": 0,
+        "block": 0,
+        "hits3": 2,
+        "joint": 0,
+        "n": 10336,
+        "phase": 697,
+        "target": 0
+      }
+    },
+    "trees": {
+      "ancient_can_reach_first": 0,
+      "ancient_conflict_cores": 1597,
+      "ancient_cores": 9560,
+      "ancient_four": 0,
+      "ancient_runs": 21820,
+      "ancient_supported": 0,
+      "ancient_testable": 477,
+      "ancient_tests": 1375,
+      "ancient_with_runs": 3704,
+      "modern_can_reach_first": 31,
+      "modern_distinct_cores": 29,
+      "modern_four": 771,
+      "modern_on_admitted": 0,
+      "modern_supported": 31,
+      "modern_tests": 808,
+      "modern_unique_tags": 13,
+      "persistent": 0,
+      "phased_conflict_cores": 840,
+      "phased_cores": 1253,
+      "phased_runs": 3691,
+      "phased_testable": 565,
+      "phased_with_runs": 1111
+    },
+    "windows": {
+      "resolved": 1302,
+      "templates": 13801,
+      "tried": 38878,
+      "windows": 3660
+    }
+  }
+}
