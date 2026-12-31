@@ -537,3 +537,164 @@ def related_components(source: IntervalRelease, family_edges):
             if row.get("kind", "arm") == "arm":
                 edges.append((row["a"], row["b"]))
     return connected_components([*edges, *family_edges], graph.people)
+
+
+def read_pedigree_network(source: IntervalRelease) -> dict[str, Any]:
+    """Read checksum-verified pedigree relationships, birth bounds, and IBD segments.
+
+    Returns canonical `master_id` edges and intervals from `context/merged/pedigrees.jsonl`,
+    `context/merged/relationships.tsv`, and `source.panel.links` without altering any source.
+    """
+    import csv
+
+    graph = source.panel
+    gid_to_mid: dict[str, str] = {}
+    for gid, meta in graph.people.items():
+        gid_to_mid[gid] = str(meta.get("master_id") or gid)
+
+    def _to_mid(raw: str | None) -> str | None:
+        if not raw or raw == "unknown":
+            return None
+        return gid_to_mid.get(raw, raw)
+
+    directed_pc: dict[tuple[str, str], str] = {}
+    undirected_pc: set[tuple[str, str]] = set()
+    full_sibs: dict[tuple[str, str], str] = {}
+    revise_pairs: list[tuple[str, str, str]] = []
+    birth_intervals: dict[str, dict[str, Any]] = {}
+
+    read = source.registry.read_file
+    for line in read("context/merged/pedigrees.jsonl").splitlines():
+        if not line:
+            continue
+        row = json.loads(line)
+        if row["release"] != graph.digest:
+            raise ValueError("Incompatible pedigree record release digest")
+        kind = row.get("kind")
+        if kind == "birth":
+            mid = _to_mid(row.get("person"))
+            if mid:
+                sex = str(row.get("sex") or "?")
+                prev = birth_intervals.get(mid)
+                rec = {
+                    "early": int(row["early"]),
+                    "late": int(row["late"]),
+                    "sex": sex if sex in ("M", "F") else (prev["sex"] if prev else "?"),
+                }
+                if prev is not None:
+                    rec["early"] = min(prev["early"], rec["early"])
+                    rec["late"] = max(prev["late"], rec["late"])
+                birth_intervals[mid] = rec
+        elif kind == "arm":
+            a_raw, b_raw = row.get("a"), row.get("b")
+            ma, mb = _to_mid(a_raw), _to_mid(b_raw)
+            if not ma or not mb or ma == mb:
+                continue
+            pair_sorted = (min(ma, mb), max(ma, mb))
+            ev = row.get("evidence")
+            par_raw = row.get("parent")
+            src = str(row.get("source") or "")
+            if ev == "parent_child":
+                if par_raw in (a_raw, b_raw):
+                    pm = _to_mid(par_raw)
+                    cm = mb if par_raw == a_raw else ma
+                    assert pm is not None
+                    if (cm, pm) in directed_pc:
+                        raise ValueError(f"Opposite-direction parent_child conflict: {pm} <-> {cm}")
+                    directed_pc.setdefault((pm, cm), f"pedigrees:{src}")
+                else:
+                    undirected_pc.add(pair_sorted)
+            elif "full_sibling" in src or "VERIFIED_FULL_SIB" in src:
+                full_sibs.setdefault(pair_sorted, f"pedigrees:{src}")
+
+    reviews = csv.DictReader(
+        read("context/merged/relationships.tsv").decode("utf-8").splitlines(),
+        delimiter="\t",
+    )
+    for row in reviews:
+        if row["release"] != graph.digest:
+            raise ValueError("Incompatible relationship review release digest")
+        a_raw, b_raw = row["a"], row["b"]
+        ma, mb = _to_mid(a_raw), _to_mid(b_raw)
+        if not ma or not mb or ma == mb:
+            continue
+        pair_sorted = (min(ma, mb), max(ma, mb))
+        dec = row["decision"]
+        rel_kind = row["relationship"]
+        if dec == "revise":
+            revise_pairs.append((pair_sorted[0], pair_sorted[1], rel_kind))
+            continue
+        if dec not in ("existing", "accept"):
+            continue
+        if rel_kind == "parent_child":
+            par_raw = row["parent"]
+            if par_raw in (a_raw, b_raw):
+                pm = _to_mid(par_raw)
+                cm = mb if par_raw == a_raw else ma
+                assert pm is not None
+                if (cm, pm) in directed_pc:
+                    raise ValueError(f"Opposite-direction parent_child conflict: {pm} <-> {cm}")
+                directed_pc[(pm, cm)] = f"relationships:{dec}:{row['source']}"
+            else:
+                undirected_pc.add(pair_sorted)
+        elif rel_kind == "full_sibling":
+            full_sibs[pair_sorted] = f"relationships:{dec}:{row['source']}"
+
+    directed_undir = {(min(p, c), max(p, c)) for p, c in directed_pc}
+    undirected_pc -= directed_undir
+
+    # Verify DAG integrity (<= 2 parents per child, zero directed cycles)
+    parents_of: dict[str, set[str]] = defaultdict(set)
+    children_of: dict[str, set[str]] = defaultdict(set)
+    for p, c in directed_pc:
+        parents_of[c].add(p)
+        children_of[p].add(c)
+    for c, ps in parents_of.items():
+        if len(ps) > 2:
+            raise ValueError(f"Child {c} has >2 directed parents: {sorted(ps)}")
+    vis: dict[str, int] = {}
+
+    def _dfs(u: str) -> None:
+        vis[u] = 1
+        for v in sorted(children_of[u]):
+            if vis.get(v) == 1:
+                raise ValueError(f"Directed cycle in pedigree graph at {u} -> {v}")
+            if vis.get(v, 0) == 0:
+                _dfs(v)
+        vis[u] = 2
+
+    for u in sorted(children_of):
+        if vis.get(u, 0) == 0:
+            _dfs(u)
+
+    ibd_segments: list[dict[str, Any]] = []
+    for link in graph.links:
+        ma, mb = _to_mid(link.a), _to_mid(link.b)
+        if not ma or not mb or ma == mb:
+            continue
+        sp = link.span
+        ibd_segments.append({
+            "a": min(ma, mb),
+            "b": max(ma, mb),
+            "chrom": int(sp.chrom),
+            "start_bp": int(sp.start_bp),
+            "end_bp": int(sp.end_bp),
+            "start_cm": float(sp.start_cm),
+            "end_cm": float(sp.end_cm),
+            "ref": str(link.ref),
+        })
+
+    sex_by_mid = {
+        mid: rec["sex"]
+        for mid, rec in birth_intervals.items()
+        if rec["sex"] in ("M", "F")
+    }
+    return {
+        "directed_pc": sorted((p, c, src) for (p, c), src in directed_pc.items()),
+        "undirected_pc": sorted(undirected_pc),
+        "full_sibs": sorted((a, b, src) for (a, b), src in full_sibs.items()),
+        "revise_pairs": sorted(set(revise_pairs)),
+        "ibd_segments": ibd_segments,
+        "birth_intervals": birth_intervals,
+        "sex_by_mid": sex_by_mid,
+    }
