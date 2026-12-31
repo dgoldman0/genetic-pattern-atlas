@@ -12,7 +12,7 @@ import time
 
 import numpy as np
 
-from audits import mini_y, mini_y_support
+from pattern_atlas import canonical_json
 from pattern_atlas.models import formation, fragment, sampling
 
 HERE = Path(__file__).resolve().parent
@@ -30,41 +30,57 @@ def require(condition, message):
         raise ValueError(message)
 
 
+def digest(path):
+    return sha256(path.read_bytes()).hexdigest()
+
+
+def encode(record):
+    return (canonical_json(record) + "\n").encode()
+
+
 def prior_evidence(folder):
     path = folder / "evidence.json.gz"
-    require(mini_y.digest(folder / "summary.json") == PRIOR == mini_y.digest(HERE / "mini_y.json"),
+    require(digest(folder / "summary.json") == PRIOR == digest(HERE / "mini_y.json"),
             "Wrong mini-Y summary")
     summary = json.loads((folder / "summary.json").read_bytes())
-    require(mini_y.digest(path) == summary["evidence_sha256"], "Wrong census ledger")
+    require(digest(path) == summary["evidence_sha256"], "Wrong census ledger")
     prior = json.loads(gzip.decompress(path.read_bytes()))
-    require(prior["sources"] == mini_y.sources(), "Original source mismatch")
+    require(prior["sources"] == summary["sources"]
+            and digest(Path(fragment.__file__)) == prior["sources"]["fragment.py"],
+            "Changed matching or exchange code")
     supplement = HERE / "mini_y_support.json"
-    require(mini_y.digest(supplement) == SUPPORT, "Wrong unrestricted comparison")
+    require(digest(supplement) == SUPPORT, "Wrong unrestricted comparison")
     support = json.loads(supplement.read_bytes())
-    require(mini_y.digest(Path(mini_y_support.__file__)) == support["code"],
-            "Original control code changed")
+    require(support["summary"] == PRIOR and support["exchanges"] == summary["controls"] == 199,
+            "Wrong exchange count or source")
     return summary, prior["panels"], support["panels"]
 
 
 def recover_matches(inputs, summary, panels):
     """Replace row identifiers by indices into the old nonempty census, -1 if empty."""
-    info, data = mini_y.read_inputs(inputs)
-    require(info["observations"] == summary["inputs"]["observations"], "Wrong observations")
+    path = inputs / "observations.npz"
+    require(digest(path) == summary["inputs"]["observations"], "Wrong observations")
+    with np.load(path, allow_pickle=False) as handle:
+        data = dict(handle)
+    by_key = {k: i for i, k in enumerate(data["keys"])}
+    strict = (data["full"] >= .80) & (data["full_minor"] >= 2) & data["enough"]
+    indices = {}
+    for key, panel in panels.items():
+        cols = [by_key[k] for k in panel["keys"]]
+        require(data["chrom"][cols].tolist() == panel["chrom"], "Wrong chromosome order")
+        hit = strict[:, cols]
+        nonempty = np.flatnonzero(hit.any(axis=1))
+        observed = [[int(data["train"][i]), int(data["site"][i]), int(data["period"][i]),
+                     np.flatnonzero(hit[i]).tolist()] for i in nonempty]
+        require(observed == panel["observations"], "Changed census observations")
+        indices[key] = np.full(len(hit), -1, dtype=int)
+        indices[key][nonempty] = np.arange(len(nonempty))
     matches = {key: {} for key in ARMS}
-    for key in ARMS:
-        require(mini_y.census(info, data, key) == panels[key], "Changed census observations")
     for role, mask in zip(ROLES, (data["train"], ~data["train"])):
         strata = list(zip(*(data[k][mask] for k in ("region", "country", "period", "assay"))))
         pairs = fragment.matched_pairs(data["background"][mask], strata)
         for key in ARMS:
-            cols = mini_y.panel(info, data, key)[0]
-            present = ((data["full"][mask][:, cols] >= .80)
-                       & (data["full_minor"][mask][:, cols] >= 2)
-                       & data["enough"][mask][:, cols]).any(axis=1)
-            ids = np.full(len(present), -1, dtype=int)
-            ids[present] = [i for i, row in enumerate(panels[key]["observations"])
-                            if row[0] == int(role == "discovery")]
-            matches[key][role] = ids[pairs].tolist()
+            matches[key][role] = indices[key][mask][pairs].tolist()
     return matches
 
 
@@ -115,7 +131,7 @@ def previous_controls(key, samples, matches, chrom, prior):
         indices = np.arange(2*len(matches[role])).reshape(-1, 2)
         inputs.append((flags, indices))
     totals = []
-    for i in range(mini_y.TRIALS):
+    for i in range(199):
         rng = np.random.default_rng(sampling.deterministic_seed(f"mini-y/{ARMS[key]}/{i}"))
         groups = []
         for flags, indices in inputs:
@@ -126,8 +142,9 @@ def previous_controls(key, samples, matches, chrom, prior):
             groups.append(seen)
         totals.append(len(groups[0] & groups[1]))
     value = prior["value"]
-    require(dict(value=value, **mini_y_support.distribution(totals, value)) == prior,
-            "Unrestricted exchanges changed")
+    check = dict(value=value, missing=0, median=statistics.median(totals), low=min(totals),
+                 high=max(totals), at_least=sum(n >= value for n in totals))
+    require(check == prior, "Unrestricted exchanges changed")
     return prior
 
 
@@ -152,7 +169,7 @@ def compare(key, samples, chrom, constraint, expected_count):
     stats = {name: distribution(value, controls)
              for name, value, controls in zip(formation.MEASURES, actual, zip(*draws), strict=True)}
     return dict(mobile_pairs_with_triples=dict(zip(ROLES, mobile)), support=support,
-                statistics=stats, draws_sha256=sha256(mini_y.encode(draws)).hexdigest())
+                statistics=stats, draws_sha256=sha256(encode(draws)).hexdigest())
 
 
 def decision(stats):
@@ -178,8 +195,8 @@ def analyze(summary, panels, supplement, matches):
         for label in ("count", "profile"):
             results[key][label] = compare(key, samples, chrom, label, prior["value"])
     primary = results["clean"]["count"]["statistics"]["shared"]
-    sources = {p.name: mini_y.digest(p) for p in (DESIGN, Path(__file__), Path(formation.__file__),
-                                                  Path(sampling.__file__))}
+    sources = {p.name: digest(p) for p in (DESIGN, Path(__file__), Path(formation.__file__),
+                                          Path(sampling.__file__))}
     return dict(prior=PRIOR, supplement=SUPPORT, sources=sources, draws=DRAWS, panels=results,
                 decision=decision(primary))
 
@@ -191,7 +208,7 @@ def main(args):
         archive = args.verify / "matches.json.gz"
         expected = SUMMARY.read_bytes()
         require(expected == (args.verify / "summary.json").read_bytes(), "Wrong summary")
-        require(mini_y.digest(archive) == json.loads(expected)["matches_sha256"], "Wrong matches")
+        require(digest(archive) == json.loads(expected)["matches_sha256"], "Wrong matches")
         matches = json.loads(gzip.decompress(archive.read_bytes()))
     else:
         require(args.out is not None, "Supply an output directory")
@@ -199,13 +216,13 @@ def main(args):
         args.out.mkdir()
         archive = args.out / "matches.json.gz"
         with archive.open("xb") as f, gzip.GzipFile(filename="", fileobj=f, mode="wb", mtime=0) as stream:
-            stream.write(mini_y.encode(matches))
+            stream.write(encode(matches))
     result = analyze(summary, panels, supplement, matches)
-    result["matches_sha256"] = mini_y.digest(archive)
+    result["matches_sha256"] = digest(archive)
     if args.verify:
-        require(mini_y.encode(result) == expected, "Conditional replay mismatch")
+        require(encode(result) == expected, "Conditional replay mismatch")
     else:
-        (args.out / "summary.json").write_bytes(mini_y.encode(result))
+        (args.out / "summary.json").write_bytes(encode(result))
     print(f"{time.monotonic()-start:.1f}s, {result['decision']}")
 
 
