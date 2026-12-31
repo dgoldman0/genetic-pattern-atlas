@@ -169,7 +169,10 @@ def reconstruct(c, args):
         for row in doc["rows"]:
             if row["flag"] or (not row["phase"] and row["discovery"]["n"] < 4):
                 continue
-            trees.append(branches(row, data, calls, phase, indices, lookup, row["phase"]))
+            # Preserve the ba968e3 output byte for byte. The diploid follow-up
+            # recounts modern tags in assay order and reports the difference.
+            trees.append(branches(row, data, calls, phase, indices, lookup, row["phase"],
+                                  replay_minor_tags=True))
         write(args.out/f"trees-{arm}-{c}.json.gz", trees)
     print("Local reconstructions complete", c, flush=True)
 

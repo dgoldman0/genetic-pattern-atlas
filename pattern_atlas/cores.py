@@ -100,18 +100,24 @@ class CoreCatalog:
                 continue
             yield key, row
 
-    def inspect(self, name, evidence=None, *, chrom=None):
+    def inspect(self, name, evidence=None, *, chrom=None, diploid=None):
         """Look up screened definitions without conferring catalog status on them."""
         if name in self.pairs:
             result = {"component": name, **self.pairs[name]}
         elif name in self.records:
             result = self.records[name].copy()
-        elif evidence and chrom in range(1, 23):
+        elif (evidence or diploid) and chrom in range(1, 23):
             result = {"id": name, "admitted": False, "chrom": chrom}
         else:
-            raise ValueError("Unknown core or pair. For other candidates provide --evidence and --chrom")
+            raise ValueError("Unknown core or pair. For other candidates use --chrom with --evidence or --diploid")
         if chrom is not None and chrom != result["chrom"]:
             raise ValueError("Chromosome mismatch")
+        if diploid:
+            from .diploid import DiploidEvidence
+            if name in self.pairs:
+                raise ValueError("Choose a proposed extension ID for diploid observations")
+            results = DiploidEvidence(diploid, self.evidence)
+            result["diploid"] = results.inspect(result["chrom"], name)
         if not evidence:
             return result
         path = evidence/"manifest.json"

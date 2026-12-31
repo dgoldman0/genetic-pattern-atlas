@@ -15,7 +15,7 @@ The [regional mini-Y study](MINI_Y.md) used fitted states that passed regional a
 | Question | Evidence required | Result outside flagged intervals |
 |---|---|---|
 | Does a pattern predict missing ancient DNA? | Hide each position in turn. Every test must show adjusted enrichment, at least three hits across at least two sites, and a positive predictive gain over the discovery marginal. | 47 ancient predictive cores. One is a subset of an earlier marker set. |
-| Do the alleles occur together on the same chromosome? | In phased modern donors, require at least four full copies and adjusted linkage for each allele conditional on the others. | All 21 alignable new cores passed. The ancient chromosome copies remain uncertain. |
+| Do the alleles occur together on the same chromosome? | In phased modern donors, require at least four full copies and adjusted linkage for each allele conditional on the others. | All 21 alignable new cores passed. A [diploid follow-up](MINI_Y_DIPLOID.md) placed ten new cores on individual ancient copies. |
 | Do distinct branches persist across time? | A split supported by two neighboring markers must replicate in separate carriers. Both states must recur in two ancient periods at least a millennium apart. | No historical branch qualified. |
 
 We added the 47 predictive cores to a separate, queryable Atlas supplement. The catalog retains the earlier definitions. An unmeasured position leaves a comparison unresolved. A failed prediction excludes a pattern from this supplement without deciding whether it ever existed as a haplotype.
@@ -73,7 +73,9 @@ After pedigree screening, we chose one chromosome per donor from 1,399 public Ph
 
 For example, at chromosome 1, positions 229,962,416–229,988,711 on GRCh37, the two tags agreed in all 47 reserved modern carriers. Thirty-six carried one state and eleven the other. Only one ancient carrier had both tags measured. Even this clear modern comparison supplied almost no evidence about ancient branching.
 
-| Ancient branch evidence | Across both routes | On admitted cores |
+The table preserves the original results. [Correcting the allele coding of the modern predictions](MINI_Y_DIPLOID.md#correction-to-the-earlier-historical-counts) raised the count with both states observed at least twice from 60 to 62. The other totals and the historical decision stand.
+
+| Ancient branch evidence as archived | Across both routes | On admitted cores |
 |---|---:|---:|
 | Predictions tested | 38,669 | 15 |
 | At least four carriers measured at both tags | 647 | 9 |

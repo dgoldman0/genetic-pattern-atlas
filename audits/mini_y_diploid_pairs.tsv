@@ -1,0 +1,272 @@
+component	screened	flagged	compatible	forced_ids	forced	compatible_phase	forced_phase_ids	forced_phase
+rcl_007129b36594e021	5	0	0		0	0		0
+rcl_01e7a876ce3ecea7	6	0	3		0	0		0
+rcl_0412c4f0dd2bb5e9	4	0	4	core_733964023ecd7b26fbfe	1	0		0
+rcl_04381b62089f3275	5	0	4		0	0		0
+rcl_0504a5546a9ee031	6	0	3		0	0		0
+rcl_051ab5d65ee6b23e	6	0	5		0	2		0
+rcl_06ca17ae7ec5ed88	5	0	0		0	0		0
+rcl_06e5588b83b9a070	5	0	0		0	0		0
+rcl_08996dc0e64c2d77	4	0	3		0	0		0
+rcl_0a85c6d8cba16701	4	0	3		0	0		0
+rcl_0b4a936ffe5d5bbe	5	0	0		0	0		0
+rcl_0b62e419e8cec3f8	5	0	2		0	0		0
+rcl_0b821ec68434de24	4	0	0		0	0		0
+rcl_0d7db8fe9feb7149	6	0	3		0	0		0
+rcl_0dbdc344e044e414	5	0	4		0	0		0
+rcl_0e461ee212ec80c8	7	0	4	core_460b0fd2e1e6894bfbd0	1	0		0
+rcl_0f18734ecc2e8bb4	4	0	3		0	0		0
+rcl_0f2d28219732b09e	3	0	2		0	0		0
+rcl_0f53016701f3f4e2	7	0	2	core_0890a974593e336efcfa	1	0		0
+rcl_10023d3203ce8e6c	6	0	3		0	0		0
+rcl_12042ffe069843a5	4	0	3		0	1		0
+rcl_120603662fa6b1b1	4	0	3		0	0		0
+rcl_17abccd9005b77ca	5	1	4		0	0		0
+rcl_17fa7136388c8a21	5	0	4		0	3		0
+rcl_196584c41e3eb128	6	0	3		0	0		0
+rcl_19da20792ca52622	4	0	3		0	0		0
+rcl_1a1206f15e42aaf3	5	0	4		0	0		0
+rcl_1b7004128c0608bc	6	0	4		0	0		0
+rcl_1ca801c05856788b	4	0	0		0	0		0
+rcl_1dc4a3a290a3994f	5	0	0		0	0		0
+rcl_200df34844075f4e	4	0	3		0	0		0
+rcl_204c67ebbee7b126	4	0	3		0	0		0
+rcl_232937961ae72e5f	4	0	3		0	0		0
+rcl_24eef9dbe8935d51	8	0	6		0	0		0
+rcl_2578d6b7c1608e60	4	0	0		0	0		0
+rcl_26085c88115e15da	6	0	4	core_4d1d715fef0db9a1022d,core_edf97d4cf1373ac63d13,core_5ad76bcb9105e8bb223a	3	0		0
+rcl_28478f075b2aa7b9	4	3	0		0	0		0
+rcl_28ca3a60fc477e9b	4	2	2		0	0		0
+rcl_28cdf0079d97a54e	4	0	4	core_3704282b27b80035cf41,core_3d003ef9019996a4a114,core_113f40e85ab23ae1213a,core_47f1842d6a1d9383d4b2	4	0		0
+rcl_293a7594cceb92dd	6	0	4		0	0		0
+rcl_2afb5ee90fe1d603	5	0	0		0	0		0
+rcl_2b189951255f4352	5	0	5	core_710e6000c1da9575e12f,core_967551b87f8779246a3c,core_6bae14ce1ee95de5c17b,core_f7aa8f88b3962ef48ce2	4	0		0
+rcl_2b89714e33cd88e2	6	0	2		0	0		0
+rcl_2c17a6a12ea9587c	5	0	3	core_83745ebe365e2b53cd6a,core_3965e0061ecbf2b0f15f	2	0		0
+rcl_2cb18167c4f38890	6	0	0		0	0		0
+rcl_2cd4c3bbfb7dd7d7	4	0	2	core_c9d0a3eb423a69f92f3a	1	0		0
+rcl_2d45f5fef9acaa98	5	0	0		0	0		0
+rcl_2f15d81fe6b6e733	5	0	0		0	0		0
+rcl_2f94e8ee09738e68	5	0	0		0	0		0
+rcl_2fd6f9b4db60c335	4	0	0		0	0		0
+rcl_311057f1634fa516	3	0	0		0	0		0
+rcl_311c1fc3b96e34df	4	0	0		0	0		0
+rcl_314b7c41c905b1fd	3	0	0		0	0		0
+rcl_345c1fa549f365a5	4	0	2		0	0		0
+rcl_366f3e7089042c55	4	1	1		0	0		0
+rcl_37061e20ae589c08	7	0	4		0	2		0
+rcl_381d6a7046408964	6	0	5		0	0		0
+rcl_38ad35ece6472575	6	0	0		0	0		0
+rcl_39c9ffdaebaf7432	5	0	4		0	0		0
+rcl_39d4cf1cceba1685	5	0	2		0	0		0
+rcl_3a83f484baa73ffe	5	0	2		0	0		0
+rcl_3bfe2ed6fcd2e3e7	4	0	4		0	0		0
+rcl_3da305b8e3fdc61d	4	0	2		0	0		0
+rcl_3dcc97aef49b3a58	6	0	0		0	0		0
+rcl_3ec1effd584cc9b0	5	0	0		0	0		0
+rcl_41435614680caead	4	0	3		0	0		0
+rcl_41bdaa02bbc501ec	6	0	4		0	0		0
+rcl_41ff8dec6da4f65b	5	0	0		0	0		0
+rcl_43b4aac1fa7c3822	4	0	1		0	0		0
+rcl_4441cee6ebbb3b70	5	0	0		0	0		0
+rcl_44df0b5a491a2129	4	0	3		0	0		0
+rcl_457c044dc8301ff5	4	0	3		0	0		0
+rcl_460cc34f2d21e62d	6	0	0		0	0		0
+rcl_4756cd7b75073071	4	0	3		0	0		0
+rcl_48ffad1fe37b9279	5	0	0		0	0		0
+rcl_4950123fd0be871c	5	0	5		0	0		0
+rcl_4bcf7ea28675d260	4	0	2	core_626d1be3b685c2bccb7d,core_013de77cf4c28d2ea744	2	0		0
+rcl_4ca61c15b1db5073	5	0	4		0	0		0
+rcl_4cb8d27f3a1892cb	3	3	0		0	0		0
+rcl_4cff2af111ff4ad2	5	0	2		0	0		0
+rcl_4e0bc1b1c792b436	4	0	2		0	0		0
+rcl_4f0c5105edf5a535	4	0	0		0	0		0
+rcl_4fa89753567fc3fb	5	0	4	core_2064d96ca88ca87e0a0f,core_c36bc86c7d5a1a7b7334,core_079b3376fe3dbcb3ebea	3	0		0
+rcl_50a0938232f73a65	4	0	0		0	0		0
+rcl_50b1b28b78f3a67b	4	0	1		0	0		0
+rcl_50c92b10c1753f25	5	0	0		0	0		0
+rcl_52424c24e84a1852	3	1	0		0	0		0
+rcl_543f3f597639ad1a	4	0	2		0	0		0
+rcl_547bbe628a1e6922	4	0	2		0	0		0
+rcl_549da40d6669c91f	4	0	2		0	0		0
+rcl_54fbae9f9ea368f8	4	0	1		0	0		0
+rcl_552480f7373dec83	5	0	2		0	0		0
+rcl_555c6fc12cb6e6ee	4	0	3		0	0		0
+rcl_560b9f62bc930653	4	0	1		0	0		0
+rcl_56de71b30385be25	6	0	5	core_698284c7172a1c2b7acf,core_aec7735cb61e9ec41685	2	0		0
+rcl_5853887cfa468acf	5	0	0		0	0		0
+rcl_59b055744ad96ede	4	0	2		0	0		0
+rcl_5a8dbeef2c50caaa	3	2	1	core_dd995dfb7c2b3e4feebd	1	0		0
+rcl_5b6864d003a9d94e	4	0	3		0	0		0
+rcl_5b77b1d6638b953d	5	0	0		0	0		0
+rcl_5cc217d54361bca3	4	0	0		0	0		0
+rcl_5e25ec325ce7c9c9	4	0	2		0	0		0
+rcl_633bc293afd35969	6	0	2		0	0		0
+rcl_633c8d1cd78891bb	6	0	0		0	0		0
+rcl_640976dd92511b8b	5	0	0		0	0		0
+rcl_64ef703397395891	5	1	4		0	0		0
+rcl_65227ece0e5408c3	5	0	3	core_950b2851848eb3f001c0,core_4e9d015c6e020af6f49e,core_9bac21817149c3c66e35	3	0		0
+rcl_6532559023b0c998	4	0	3		0	0		0
+rcl_67783189d07592a1	7	0	0		0	0		0
+rcl_6842932fc5f7dbc5	4	0	4	core_3302a5dea40fb1b85461,core_5dda92789c42a23a8ea6,core_b3a61875dc7f494f7671	3	0		0
+rcl_69c4c77f9198e10e	4	2	4		0	0		0
+rcl_6a4b59c27baae7fc	5	0	4		0	0		0
+rcl_6c0e27b396551993	5	0	2		0	0		0
+rcl_6c754b0b320fb28d	4	0	1		0	0		0
+rcl_6c8d0c421bba8215	5	0	0		0	0		0
+rcl_6ce5123f945b536b	5	1	0		0	0		0
+rcl_6ee0dcf87b91a2e7	5	0	4		0	0		0
+rcl_6f11d99aebb7acf8	5	0	3		0	0		0
+rcl_6fddefde0762e114	3	2	2	core_caa2408539504634c4e1	1	0		0
+rcl_70f62967edd1af5f	4	0	2		0	0		0
+rcl_710e0bf1d6752f5b	4	0	2	core_fe89d4c6232da08ed9b8,core_a24c2ec2f56b52d54f3c	2	0		0
+rcl_73e6f84b0a13f6ce	5	0	4		0	1		0
+rcl_75c0cc8acc95719b	8	0	4	core_f1a5da3bf1438f06f976,core_5aba9eeb2853cb09eeba	2	0		0
+rcl_7602926fcf7190db	5	0	3		0	0		0
+rcl_76fd5e2c4d023166	4	0	0		0	0		0
+rcl_77dd3c3c57d7487d	5	0	0		0	0		0
+rcl_784d942f9ed7eb94	6	0	5		0	0		0
+rcl_7881669d40c11b4e	5	0	5		0	2		0
+rcl_78a9436dec76d02d	7	0	4	core_a86137519524fc3b9bb0	1	0		0
+rcl_7af5ff32478d9da7	5	0	2		0	0		0
+rcl_7d1b165f3fa4aed7	4	0	0		0	0		0
+rcl_7e29e7697c9a3d5f	6	0	1		0	1		0
+rcl_7ee897820294c78a	4	1	3		0	0		0
+rcl_7f1f54a227c57c21	4	0	0		0	0		0
+rcl_8058e12338d2eb9a	5	0	0		0	0		0
+rcl_80fbdd4dc0475b30	3	1	2	core_3653cf66eee99efebb85,core_c25adb67cd5e6b9d4b4e	2	0		0
+rcl_83ed3a346f092dce	5	0	0		0	0		0
+rcl_845bd6c2a9e51722	3	2	2		0	0		0
+rcl_853b0424dfe11c8e	4	0	3		0	0		0
+rcl_860ea88243550c35	3	2	0		0	0		0
+rcl_88abfe2e42140b7f	4	0	0		0	0		0
+rcl_8a25d680152e670e	4	0	0		0	0		0
+rcl_8c16bba5d80f6890	4	0	3	core_98e9ec307a3eeba840f3	1	0		0
+rcl_8c49f3694e0b180e	4	0	2		0	0		0
+rcl_8c8a9ac1a5ef8573	4	0	0		0	0		0
+rcl_908972c864b28ca1	4	0	2		0	0		0
+rcl_92e5e2fdb0060485	5	0	0		0	0		0
+rcl_93d58b72878d7a45	3	2	3		0	0		0
+rcl_94dfcf920a502465	5	0	3	core_2a8e03cbd62a4d512fc4,core_ea51b6ce97c5f1060d14,core_6a87135e9d820ac750af	3	0		0
+rcl_95cf7e2104b01192	4	0	3		0	0		0
+rcl_96959ff86ec43668	3	0	0		0	0		0
+rcl_9714fbd66f1b29c9	6	0	4		0	0		0
+rcl_97f980d627f08eef	5	0	3		0	0		0
+rcl_9a922f2c43a4a6ed	5	0	0		0	0		0
+rcl_9b00ab05f31d0030	5	0	0		0	0		0
+rcl_9b73f4c9887db0cb	4	0	1		0	0		0
+rcl_9cdcc6c8f824f5ce	4	0	1		0	0		0
+rcl_9e13349ccbbf7381	5	0	4		0	0		0
+rcl_9f93021c3178d533	4	0	3		0	0		0
+rcl_9fa464bf0030a7e4	3	1	3	core_434eac2896a2d39a5546,core_bffea376e355c5a03b2e,core_ee9b5ca07c9a2f99b7cf	3	0		0
+rcl_a07dd4f526799161	4	0	4	core_59a924b3b60c8547af4a,core_332019d8a936c9d76bc1	2	0		0
+rcl_a16836e52026c93f	6	0	3		0	0		0
+rcl_a2a04ef3d2156477	6	0	0		0	0		0
+rcl_a30aa8d71161a5e9	6	0	5		0	0		0
+rcl_a4b579883198fba3	5	0	2		0	0		0
+rcl_a5b2990ec4b4baa8	4	0	0		0	0		0
+rcl_a5b3281ef796f0ae	4	0	3		0	0		0
+rcl_a65a8b270e120d52	4	0	2		0	0		0
+rcl_a695ef72d7eee9f9	5	0	5		0	0		0
+rcl_a83e64d0dedcd78b	5	0	2	core_fcbecc55a267ef0e6ef2	1	0		0
+rcl_aa45687c222d7fa5	4	0	4		0	0		0
+rcl_aa45fdc0ab598cfc	6	0	0		0	0		0
+rcl_aba705fd0136d6bf	6	0	2		0	1		0
+rcl_abd63f0fbb2eca23	5	0	3		0	0		0
+rcl_acee968b69d3677f	6	0	5		0	0		0
+rcl_acf35ed95a6ec8ef	6	0	4		0	0		0
+rcl_ada755ccc481514c	5	0	3		0	0		0
+rcl_ae81913d4e5bd767	3	2	2	core_83824df918cf413e42f1	1	0		0
+rcl_aedd5cb7f8ad5b65	4	0	2		0	0		0
+rcl_b0f5da9a83bde84f	5	1	0		0	0		0
+rcl_b34ae642bb2fb694	5	0	5		0	0		0
+rcl_b39faadeccfeb951	6	0	4		0	0		0
+rcl_b3e181e23ddecd97	4	0	3	core_6ae09aa8b1ae4dcf196d	1	0		0
+rcl_b4ba01283095a425	4	0	2	core_52c17f84210eb44646b1,core_20acc434e63b80239f14	2	0		0
+rcl_b4e16f299ef7d165	6	0	3		0	0		0
+rcl_b58c58aa9c008551	2	3	1		0	0		0
+rcl_b61c16b0f72a6a52	4	0	0		0	0		0
+rcl_b6fd8c741d019fa0	1	3	1		0	0		0
+rcl_b869c1809d6d0ef4	4	0	0		0	0		0
+rcl_b898451a36e6817f	4	0	3		0	0		0
+rcl_b8a39493b6b5bcfc	6	0	0		0	0		0
+rcl_b8d979908439e1c0	4	0	0		0	0		0
+rcl_b95a41f57e0d1c0d	4	0	2		0	0		0
+rcl_b979fcec968f8ce9	4	0	2		0	0		0
+rcl_ba04b7e944e85ab9	4	0	0		0	0		0
+rcl_bb05177dc2fcff3d	4	0	3		0	0		0
+rcl_bbf31b6640433f1b	4	0	3		0	2		0
+rcl_bd13ce3f881e3de4	4	0	3	core_dfcea0838e0736d8f325,core_ce4b19e83ad624cbba3a,core_eee2d5c39f3b602acf84	3	0		0
+rcl_bd7705088aa6d771	5	0	1		0	0		0
+rcl_be0e4fc825f8460a	4	0	2		0	0		0
+rcl_be59362da6383c01	4	0	1		0	0		0
+rcl_bf237ba83268d9d6	4	0	3		0	0		0
+rcl_c02ed7382d2a885e	6	0	0		0	0		0
+rcl_c2ced6a4a74df09b	4	0	0		0	0		0
+rcl_c35561c4723fb80d	4	0	3		0	0		0
+rcl_c3be54b847125490	4	0	0		0	0		0
+rcl_c6b9cc75b5479724	8	0	4		0	1		0
+rcl_c9c982dc9cadea47	5	0	1		0	0		0
+rcl_cb4411a16f5e82e4	6	0	5	core_8cdead7a1de53bf280e0	1	0		0
+rcl_cd4ef04a5636e208	3	0	1		0	0		0
+rcl_cf26464c00a48a45	6	0	5		0	0		0
+rcl_cf26e133053a7c56	4	0	0		0	0		0
+rcl_d024c59985d965cd	4	0	2		0	0		0
+rcl_d07121d0f927ba3a	4	0	0		0	0		0
+rcl_d0e5ed8531a525c7	6	0	0		0	0		0
+rcl_d2e3601103de9a02	5	0	1		0	1		0
+rcl_d380b2586e8e4d19	5	0	4	core_225665394cf8c7f2f115,core_69f3068024a25016bf93,core_8d23831d35a2702eb63f	3	0		0
+rcl_d467d6b0f6c94700	4	0	2		0	0		0
+rcl_d4d269f1ffece206	4	0	2		0	0		0
+rcl_d4e4ce393f1c103c	4	0	0		0	0		0
+rcl_d76a9af48e1752cb	5	0	3		0	0		0
+rcl_d7df8d316faa1fde	3	1	3		0	0		0
+rcl_da31d820fa317f08	8	0	0		0	0		0
+rcl_db23624ebaf871c8	4	0	2		0	0		0
+rcl_db3753f1d93d64ee	4	0	0		0	0		0
+rcl_db8b042ddbb1852c	5	0	4		0	0		0
+rcl_dddbeb6417fe088d	4	0	4	core_6492562b06ef9e3dad92,core_6de30d2d3d2e975cff95,core_3310b999418ae39e7230,core_05b849f4746053aa6453	4	0		0
+rcl_ddfb62b6f446342b	5	0	0		0	0		0
+rcl_df953af1853b6cd8	6	0	0		0	0		0
+rcl_e0349e729b9a8698	3	1	3		0	0		0
+rcl_e29aff0f1418abb3	4	0	1		0	0		0
+rcl_e3756dae99f47dd7	4	0	0		0	0		0
+rcl_e40a029ce8da3d4c	4	0	0		0	0		0
+rcl_e44b578c3e8f3bdc	4	0	1		0	0		0
+rcl_e565773d9f3c729c	5	2	3		0	0		0
+rcl_e57e46a5550ffc6e	4	0	0		0	0		0
+rcl_e61245f45d846efa	4	0	3		0	0		0
+rcl_e6f026393226b63b	3	0	0		0	0		0
+rcl_e740335ba5817d6f	0	4	0		0	0		0
+rcl_e87e6c282f37e78e	4	0	1		0	0		0
+rcl_e89d4f86ab6e9b14	5	0	0		0	0		0
+rcl_e89e1c6d42536c48	5	0	0		0	0		0
+rcl_e8a728d581093f94	4	0	0		0	0		0
+rcl_e9439ee3ef36fa60	4	0	0		0	0		0
+rcl_eb48f34431fd2750	5	0	3		0	0		0
+rcl_eb6f30ae65112019	5	0	5		0	0		0
+rcl_ec765c32326e5519	5	0	0		0	0		0
+rcl_eca3273bf46f0f9f	4	0	0		0	0		0
+rcl_eccd9e44036fe495	4	0	0		0	0		0
+rcl_f16af5c2e02e04a1	5	0	5		0	0		0
+rcl_f310a3e48ac2d567	5	0	0		0	0		0
+rcl_f34b4a2b324c3180	4	0	0		0	0		0
+rcl_f3c9b4110d596256	5	0	4	core_7970a71247ad25224de4	1	0		0
+rcl_f4b85f3fa9200db9	7	0	6	core_e1ecb3ef17186c688b5b,core_da16e305f109c0809c19	2	3	core_da16e305f109c0809c19	1
+rcl_f4d425803a4d3eb3	6	0	3		0	0		0
+rcl_f62cfeb694908d16	4	0	2		0	0		0
+rcl_f760ee617a35272d	4	0	0		0	0		0
+rcl_f761b965a0401c37	5	0	2		0	0		0
+rcl_f7994b1c7738ba87	5	0	3		0	0		0
+rcl_f83b2430ca1298ab	5	0	2		0	0		0
+rcl_f9a4fefc59426094	5	0	3		0	0		0
+rcl_f9f0a1755725dfeb	4	0	0		0	0		0
+rcl_fa5a9dab17e87c04	5	0	0		0	0		0
+rcl_fa78b3fb870fc6c9	5	0	0		0	0		0
+rcl_fb6444b8da950ea2	4	0	0		0	0		0
+rcl_fb76da885322afbf	4	1	2		0	0		0
+rcl_fbbe5efaa0adc525	4	0	0		0	0		0
+rcl_fd5d5f09046eb1a4	6	0	5		0	0		0
+rcl_fe4941e6060844c9	4	0	0		0	0		0
+rcl_fee4d6bf4783aa52	4	0	1		0	0		0
+rcl_ff14f59a7cee58b4	4	0	3		0	0		0

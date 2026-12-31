@@ -53,3 +53,14 @@ class Integration(unittest.TestCase):
         self.assertEqual(partial["full_p"], row["full_p"])
         self.assertEqual(len(branches(row, data, x, {}, None,
                                       {v: i for i, v in enumerate(cols)}, False)["tests"]), 1)
+        # Phased donors are encoded by first assay allele. In the ancient
+        # minor-indicator matrix, only the right tag has reversed polarity.
+        data["minor"][-1] = 0
+        minor_calls = x.copy()
+        minor_calls[-1] = 1-x[-1]
+        args = (row, data, minor_calls, phase, left, {v: i for i, v in enumerate(cols)}, True)
+        corrected = branches(*args)["tests"]
+        legacy = branches(*args, replay_minor_tags=True)["tests"]
+        for t in corrected:
+            self.assertLess(t["ancient"]["p"], .00001)
+        self.assertEqual(next(t for t in legacy if t["route"] == "phased")["ancient"]["p"], 1.)

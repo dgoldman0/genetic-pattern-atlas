@@ -13,36 +13,17 @@ import time
 import numpy as np
 
 from pattern_atlas.adapters import phase3
-from pattern_atlas.adapters.discovery import read_intervals, related_components, unpack_dosage
-from pattern_atlas.builders.inputs import CHROMS, COLLECTION, GRID
+from pattern_atlas.adapters.discovery import unpack_dosage
+from pattern_atlas.builders.inputs import CHROMS, GRID
 from pattern_atlas.models.baselines import build_pc_strata, fit_loco_pca_suite, project_pca_ridge
 from pattern_atlas.models.short_ld import single_draws
 from pattern_atlas.research.chromosomes import reference_markers
+from pattern_atlas.research.core_inputs import representatives
 from pattern_atlas.research.inputs import catalog_pins, load_catalog
 from pattern_atlas.research.patterns import index_patterns, mapped_windows
 
 STATE = {}
 CLOCK = time.monotonic()
-
-
-def representatives(cohort, release):
-    first = {}
-    edges = [(m.genetic_id, first.setdefault(m.family, m.genetic_id)) for m in cohort.members]
-    roots = related_components(read_intervals(release, COLLECTION), edges)
-    groups = [roots[m.genetic_id] for m in cohort.members]
-    forbidden = {groups[i] for i in np.r_[cohort.catalog, cohort.reference]}
-
-    def unique(indices, blocked):
-        chosen = {}
-        for i in sorted(indices, key=lambda j: cohort.members[j].master_id):
-            if groups[i] not in blocked:
-                chosen.setdefault(groups[i], i)
-        return np.array(list(chosen.values()))
-
-    cat, fit = unique(cohort.catalog, set()), unique(cohort.fit_only, forbidden)
-    if (len(cat), len(fit), len(set(groups[i] for i in np.r_[cat, fit]))) != (7999, 587, 8586):
-        raise ValueError("Component count or separation changed")
-    return cat, fit
 
 
 def export(chrom):

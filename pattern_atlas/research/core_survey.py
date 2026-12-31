@@ -127,8 +127,12 @@ def evaluate(chrom, spec, data, draws, phase, ix, indices):
                 discovery=time_record(hit[:n], dates[:n]), modern=modern)
 
 
-def branches(record, data, calls, phase, indices, lookup, phased):
-    """Fit on the construction partition and score oriented tags in separate carriers."""
+def branches(record, data, calls, phase, indices, lookup, phased, *, replay_minor_tags=False):
+    """Score split predictions in the allele coding of their construction panel.
+
+    The frozen survey used minor indicators even for splits learned in first-allele
+    coding. Only its historical replay should opt into that convention.
+    """
     ix = [lookup[j] for j in record["cols"]]
     n, cm, cols = data["n"], data["cm"], data["cols"]
     strict = core.strict_calls(calls[ix], data["maf"][ix], n)
@@ -159,8 +163,13 @@ def branches(record, data, calls, phase, indices, lookup, phased):
             tests.append(dict(route="phased", tags=tag, modern=modern))
     for row in tests:
         a, b, same = row["tags"]
-        x, y = calls[[lookup[a], lookup[b]], n:]
+        loc = [lookup[a], lookup[b]]
+        x, y = calls[loc, n:]
         keep = test & (x >= 0) & (y >= 0)
-        row["ancient"] = local_trees.branch_test(x[keep] == 1, y[keep] == same,
+        left, right = 1, same
+        if row["route"] == "phased" and not replay_minor_tags:
+            left, minor_right = map(int, data["minor"][loc])
+            right = int(minor_right == same)
+        row["ancient"] = local_trees.branch_test(x[keep] == left, y[keep] == right,
                                                  data["labels"][n:][keep], data["dates"][n:][keep])
     return dict(**report, tests=tests, id=record["id"])

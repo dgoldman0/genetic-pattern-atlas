@@ -163,6 +163,8 @@ def _cmd_cores(args: argparse.Namespace) -> int:
 
     if args.evidence and not args.id:
         raise ValueError("Select a core or pair with --id for detailed evidence")
+    if args.diploid and not args.id:
+        raise ValueError("Select a definition with --id for diploid observations")
     if args.id and (args.novel or args.phased or args.start_bp is not None or args.end_bp is not None):
         raise ValueError("Range and support filters apply to the list. Remove them for --id")
     if (args.start_bp is not None or args.end_bp is not None) and args.chrom is None:
@@ -171,7 +173,8 @@ def _cmd_cores(args: argparse.Namespace) -> int:
         raise ValueError("Reversed physical interval")
     survey = CoreCatalog(Catalog.open(args.store), args.report)
     if args.id:
-        print(json.dumps(survey.inspect(args.id, args.evidence, chrom=args.chrom), sort_keys=True, indent=2))
+        result = survey.inspect(args.id, args.evidence, chrom=args.chrom, diploid=args.diploid)
+        print(json.dumps(result, sort_keys=True, indent=2))
         return 0
     print("core\tchrom\tstart_bp\tend_bp\tsequence\tnovel\tphase\tstrict_calls\texact_observations")
     for key, r in survey.find(chrom=args.chrom, start=args.start_bp, end=args.end_bp,
@@ -259,6 +262,7 @@ def build_parser() -> argparse.ArgumentParser:
     cores.add_argument("--phased", action="store_true", help="Require independent modern linkage")
     cores.add_argument("--id", help="Inspect a core or an original two-marker component")
     cores.add_argument("--evidence", type=Path, help="Read extension tests or local trees. Add --chrom for unlisted candidates")
+    cores.add_argument("--diploid", type=Path, help="Read direct bounds, inferred copies and oriented tag evidence")
     cores.set_defaults(func=_cmd_cores)
     return parser
 

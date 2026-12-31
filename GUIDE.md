@@ -109,6 +109,16 @@ Add `--evidence "$EVIDENCE"` to either lookup to read the [archived tests](audit
 pattern-atlas cores "$STORE" "$REPORT" --chrom 1 --id core_e495f1e545b4446ce50e --evidence "$EVIDENCE"
 ```
 
+Use the [diploid archive](audits/MINI_Y_DIPLOID_REPRODUCE.md#recover-the-observations) to see which exact patterns the ancient genotypes place on a single copy. The first example retrieves the chromosome 8 core observed at Buffa. The second retrieves a proposed extension from the [two-marker leads](audits/mini_y_diploid_pairs.tsv). The third shows a paternal assignment of one state of a modern branch.
+
+```sh
+pattern-atlas cores "$STORE" "$REPORT" --id core_e7d3be93c41f90cc7e92 --diploid "$DIPLOID"
+pattern-atlas cores "$STORE" "$REPORT" --chrom 7 --id core_da16e305f109c0809c19 --diploid "$DIPLOID" --evidence "$EVIDENCE"
+pattern-atlas cores "$STORE" "$REPORT" --chrom 20 --id core_6d728ebe088d24c80851 --diploid "$DIPLOID"
+```
+
+Within `diploid.core`, direct, read-based and ambiguous counts use one representative per connected group. Family transmissions and imputed copies can overlap those observations. In `diploid.splits`, each four-element list follows the order 00, 01, 10, 11 after orienting both markers. A person can admit more than one possible assignment. Use `old_corrected` for the [corrected historical counts](audits/MINI_Y_DIPLOID.md#correction-to-the-earlier-historical-counts). The earlier ledger remains available as `old_recorded`. The Python equivalent is `survey.inspect(key, chrom=chrom, diploid=folder)` with a `Path` to the archive.
+
 In Python, `CoreCatalog(Catalog.open(store), report).graph()` builds a separate [history graph](HISTORY.md) from the two paths. Import `CoreCatalog` from `pattern_atlas.cores` and `Catalog` from `pattern_atlas.history`. The graph includes 47 marker states and 46 timelines with exact observations. Each timeline records the earliest and latest sample mean dates. Intermediate years remain unassigned and the graph contains no proposed ancestors.
 
 ## 4. Inspect competing copies and cross-scale edges
