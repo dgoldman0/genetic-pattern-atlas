@@ -504,3 +504,27 @@ def physical_regions(markers_path: Path) -> tuple[dict[int, int], dict[int, int]
                 regions[col] = int(pos > hi)
             positions[col] = pos
     return positions, regions
+
+
+def related_components(source: IntervalRelease, family_edges):
+    """Conservative sampling groups including every recorded arm and review.
+
+    Connect through other registry people even if they cannot contribute an
+    assay. A shared component is a reason to avoid reuse, not a kinship call.
+    """
+    import csv
+    from genetic_network.pedigrees.groups import connected_components
+
+    graph = source.panel
+    edges = [(link.a, link.b) for link in graph.links]
+    read = source.registry.read_file
+    arms = map(json.loads, read("context/merged/pedigrees.jsonl").splitlines())
+    reviews = csv.DictReader(read("context/merged/relationships.tsv").decode().splitlines(),
+                             delimiter="\t")
+    for records in (arms, reviews):
+        for row in records:
+            if row["release"] != graph.digest:
+                raise ValueError("Incompatible relationship source")
+            if row.get("kind", "arm") == "arm":
+                edges.append((row["a"], row["b"]))
+    return connected_components([*edges, *family_edges], graph.people)
