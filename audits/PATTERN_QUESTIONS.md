@@ -62,6 +62,8 @@ The completed [autosomal branch longevity audit](AUTOSOMAL_BRANCHES.md) ([design
 
 ### Which constituents remain associated across time?
 
+The [mini-Y comparison](MINI_Y.md) asks how much a fragment identifies about a larger pattern when every constituent has already qualified as a regional haplotype. Among 93 states qualified without evaluation families, complete triples recurred across samples. Two members failed to predict the third reliably against a similarly frequent regional rival. The stricter census found 27 triples with an earlier discovery and later evaluation at distinct sites, compared with a median of 26 in matched exchanges. Recognition from larger surviving subsets remains open.
+
 The [pattern history graph](../HISTORY.md) records shared parts and proposed descent separately. The [concordance study](CONCORDANCE.md) tests how well an earlier grouping of four parts predicts their association in later families. It compares local, linked, distant and cross-chromosome scales and checks the named diagnostics of the branch candidate separately.
 
 The [simulation stress test](CONCORDANCE_STRESS.md) separates three questions. Do the same parts stay paired, can we follow the group as members change, and can we identify its predecessors? With simulated replacement and ancient gaps, providing true ancestry left most moderate pairings unresolved. Strong overlapping groups could remain traceable through complete turnover. Joint ancestry at a fusion remained unreliable even when the initial pairing recurred.
