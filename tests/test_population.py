@@ -147,6 +147,16 @@ class PopulationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "parent"):
                 check_inputs(p, p, "catalog")
 
+    def test_refit_keeps_the_benchmark_on_its_own_parent(self):
+        from pattern_atlas.builders.inputs import COLLECTION, PINS, REFIT_COLLECTION, REFIT_PARENT, population_pins
+        new = population_pins("catalog", REFIT_COLLECTION)
+        self.assertEqual(new["parent"], REFIT_PARENT)
+        self.assertNotEqual(new["parent"], PINS["catalog"]["parent"])
+        self.assertEqual(dict(new, parent=PINS["catalog"]["parent"]), population_pins("catalog", COLLECTION))
+        for mode, col in [("benchmark", REFIT_COLLECTION), ("catalog", "0"*64)]:
+            with self.assertRaisesRegex(ValueError, "Unregistered"):
+                population_pins(mode, col)
+
     def test_graph_roundtrip_and_recipe_support(self):
         from pattern_atlas.builders.local_graph import add_hits
         st = AtlasStore(metadata={"source_release": "rel", "local_population": {"parent":"base"}})
@@ -232,6 +242,10 @@ class PopulationTests(unittest.TestCase):
             rebind(store, groups, raw, tv, np.arange(2))
         store.blocks["0"] = stale
         report = rebind(store, groups, raw, tv, np.arange(2))
+        from pattern_atlas.builders.bindings import verify_profiles
+        self.assertEqual(verify_profiles(store, groups, raw, tv, np.arange(2))["checked"], 2)
+        with self.assertRaisesRegex(ValueError, "marker grid"):
+            verify_profiles(store, groups, raw, tv, np.array([0]))
         self.assertEqual(report["wrong_grid"], 1)
         self.assertEqual(len(store.profiles), 2)
         for key, vertex in store.vertices.items():
@@ -240,6 +254,10 @@ class PopulationTests(unittest.TestCase):
             self.assertEqual(profile_key(data), vertex.profile_digest)
             self.assertEqual(sequence_key(data["seq"]), old)
             self.assertNotEqual(profile_key(dict(data, p_ref=np.array([.1]))), vertex.profile_digest)
+
+        store.profiles[vertex.profile_digest]["seq"][0] = .25
+        with self.assertRaisesRegex(ValueError, "profile key"):
+            verify_profiles(store, groups, raw, tv, np.arange(2))
 
     def test_overlapping_pairs_share_evidence_without_carriage_claim(self):
         from pattern_atlas.builders.local_graph import add_hits

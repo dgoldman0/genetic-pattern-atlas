@@ -10,12 +10,12 @@ import numpy as np
 from .. import AtlasStore
 from ..adapters.discovery import (
     CATALOG_REVIEW_PRESETS, file_sha256, load_packed_panel, physical_regions,
-    read_intervals, screen_catalog_release, toolkit_versions,
+    read_intervals, reviewed_burials, screen_catalog_release, toolkit_versions,
 )
-from ..builders.inputs import CHROMS, COLLECTION, GRID, PINS
+from ..builders.inputs import CHROMS, COLLECTION, GRID, PINS, REFIT_COLLECTION, REFIT_GRAPH, VERSIONS
 from ..builders.partition import check_partition, partition_catalog_release
 from .cohorts import Cohort, assemble_cohort
-from .pins import STORE_MANIFEST_PIN
+from .pins import REFIT_MANIFEST, STORE_MANIFEST_PIN
 
 # The archived catalog records its own toolkit even when new builds use newer wheels.
 TOOLKIT_PIN = {"adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5"}
@@ -43,19 +43,22 @@ def verify_catalog_inputs(
     release_dir: Path,
     *,
     strict_toolkit_pin: bool = False,
+    collection: str = COLLECTION,
 ) -> dict[str, str]:
     """Reject mixed catalog, benchmark, or registry data inputs before loading arrays.
 
     Always verifies every data SHA-256 pin (`manifest.json`, `checksums.tsv`, and the four
     genotype bundle files) and returns the live imported Discovery toolkit versions. Set
-    `strict_toolkit_pin=True` only when replaying an exact legacy package-version environment.
+    `strict_toolkit_pin=True` to require the toolkit versions associated with the selected catalog.
     """
     versions = toolkit_versions()
-    if strict_toolkit_pin and versions != TOOLKIT_PIN:
-        raise ValueError(f"Expected pinned Discovery toolkit {TOOLKIT_PIN}, got {versions}")
-    if file_sha256(store_dir / "manifest.json") != STORE_MANIFEST_PIN:
+    pins = catalog_pins(collection)
+    toolkit = VERSIONS if collection == REFIT_COLLECTION else TOOLKIT_PIN
+    if strict_toolkit_pin and versions != toolkit:
+        raise ValueError(f"Expected pinned Discovery toolkit {toolkit}, got {versions}")
+    if file_sha256(store_dir / "manifest.json") != pins["store_manifest"]:
         raise ValueError("Store manifest digest mismatch")
-    if file_sha256(release_dir / "checksums.tsv") != COLLECTION:
+    if file_sha256(release_dir / "checksums.tsv") != collection:
         raise ValueError("Genetic Networks collection mismatch")
     for name in ("merge_manifest.tsv", "panel.tsv", "panel.npz", "markers.snp"):
         expected = GRID if name == "markers.snp" else PINS["catalog"][name]
@@ -71,13 +74,19 @@ def load_catalog(
     *,
     load_incidences: bool = False,
     strict_toolkit_pin: bool = False,
+    collection: str = COLLECTION,
 ) -> CatalogInputs:
-    """Bind primary assays to the catalog's actual roles and nuclear families."""
+    """Keep archived analyses on their original fit unless a new collection is requested."""
     versions = verify_catalog_inputs(
-        store_dir, panel_dir, release_dir, strict_toolkit_pin=strict_toolkit_pin,
+        store_dir, panel_dir, release_dir, strict_toolkit_pin=strict_toolkit_pin, collection=collection,
     )
     store = AtlasStore.load(store_dir, load_profiles=True, load_incidences=load_incidences)
-    source = read_intervals(release_dir, COLLECTION)
+    source = read_intervals(release_dir, collection)
+    corrections = {}
+    if collection == REFIT_COLLECTION:
+        if source.registry.release != REFIT_GRAPH:
+            raise ValueError("Wrong graph for the refit")
+        corrections = reviewed_burials(source)
     packed, roster, tv = load_packed_panel(panel_dir)
     markers = panel_dir / "markers.snp"
     release = screen_catalog_release(
@@ -85,16 +94,25 @@ def load_catalog(
     )
     plan, census = partition_catalog_release(release, CHROMS, review_policy=REVIEW_POLICY)
     check_partition(store, plan)
-    cohort = assemble_cohort(plan, roster, source.panel.people)
+    # Slot four is auxiliary dating metadata. It plays no part in fitting or family splits.
+    # Suppress the raw millennium when the reviewed range crosses the boundary.
+    for entries in plan["roles"].values():
+        for entry in entries:
+            if entry[6] in corrections:
+                early, late = corrections[entry[6]]
+                entry[4] = early // 1000 if early // 1000 == late // 1000 else None
+    cohort = assemble_cohort(plan, roster, source.panel.people, reviewed_burials=corrections)
     positions, regions = physical_regions(markers)
     return CatalogInputs(store, plan, census, cohort, packed, tv, positions, regions, versions)
 
 
-def catalog_pins() -> dict[str, str]:
+def catalog_pins(collection: str = COLLECTION) -> dict[str, str]:
     """Return source identities in the vocabulary of the completed audit reports."""
+    if collection not in (COLLECTION, REFIT_COLLECTION):
+        raise ValueError("Unknown catalog collection")
     return {
-        "store_manifest": STORE_MANIFEST_PIN,
-        "collection": COLLECTION,
+        "store_manifest": REFIT_MANIFEST if collection == REFIT_COLLECTION else STORE_MANIFEST_PIN,
+        "collection": collection,
         "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
         "markers_snp": GRID,
         "panel_tsv": PINS["catalog"]["panel.tsv"],

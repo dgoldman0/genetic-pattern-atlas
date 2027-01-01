@@ -92,7 +92,45 @@ Large row-level stores, `profiles.npz` arrays, and compressed study trial tables
 
 ### Local pattern catalog
 
-Use `work/archives/atlas-catalog/store` for the [current catalog](audits/POPULATION.md). The directory `atlas-catalog` is a relative link to `by-manifest/<sha256>` under the archive root. The compute archive uses the same layout under `genetic-pattern-atlas/archives/`. The digest identifies a snapshot even when the working link moves. Pin the digest and source commit when recording a study.
+Use `work/archives/atlas-catalog/store` for the [current catalog](audits/refit.json). The directory `atlas-catalog` is a relative link to `by-manifest/<sha256>` under the archive root. The compute archive uses the same layout under `genetic-pattern-atlas/archives/`. The digest identifies a snapshot even when the working link moves. Pin the digest and source commit when recording a study.
+
+#### Reproduce the current catalog
+
+The catalog covers 13,153 people. Its eight store files total 676,126,392 bytes. The SHA-256 of `store/manifest.json` is `fd031e7bc1c416fba612071a060f975095002a2dfe4db0067aabb4101e44d60f`. With `population.json` and `seal.json`, the snapshot totals 676,157,145 bytes. Verify the [three outer digests](audits/refit.json) and the seven entries in the store manifest. The [original catalog and linked studies](#original-catalog-and-linked-studies) retain their own inputs, including the family benchmark.
+
+Use Genetic Networks `e94e82bdb5f268b61c661db5cef2d8f4b3ff31a5` and the [numerical environment](#numerical-environment) above. The merged graph has SHA-256 `66c2e6fa6791ca7244814783ac76ebdd4cca0c81e6a85e9c5dface320fafef7e`. Set `REGISTRY` to the Genetic Networks checkout. Choose fresh directories for the fitted profiles (`PARENT`) and the complete catalog (`OUT`). Both stages use the same Tàrrega-inclusive panel and the same screened families.
+
+```sh
+set -eu
+export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
+COLLECTION=5d425938e5e2fcfd1a4af90c77b7a8faa437fa19b6bc5e8adb6f177e433e0fd2
+RELEASE="$REGISTRY/releases/$COLLECTION"
+PANEL=$(python3 -B "$REGISTRY/genotype_bundle.py" "$RELEASE" \
+  --bundle-id 8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33)
+nice -n 15 python3 -B -W error -m pattern_atlas.builders.run_build \
+  --release-dir "$RELEASE" --expected-collection "$COLLECTION" --panel-dir "$PANEL" \
+  --mode catalog --review-policy catalog_with_udg_damage --chroms 1-22 \
+  --source-panel merged_45panel_tarrega --name atlas-catalog --out-dir "$PARENT"
+nice -n 15 python3 -B -W error -m pattern_atlas.builders.populate \
+  --mode catalog --release-dir "$RELEASE" --expected-collection "$COLLECTION" \
+  --panel-dir "$PANEL" --parent "$PARENT/store" --out-dir "$OUT" --workers 4
+nice -n 15 python3 -BS -m pattern_atlas.cli verify "$OUT/store" --json
+nice -n 15 python3 -B -W error -m audits.population \
+  --parent "$PARENT/store" --catalog "$OUT" > "$OUT.audit.json"
+cmp audits/refit.json "$OUT.audit.json"
+```
+
+The parent manifest has SHA-256 `49cb8adf07ded3829083b4cec941d9f2fc775d8873289ade61a6634e84edd115`. Repeat both stages in fresh directories with three workers for the second stage. Compare the two parent stores and the two complete catalogs with `diff -qr`. The parent build reports include timings outside the stores. Archive the parent and catalog separately under `by-manifest/`, each by its own manifest digest.
+
+For numerical work on this catalog, import `REFIT_COLLECTION` from `pattern_atlas.builders.inputs` and pass `collection=REFIT_COLLECTION` to `pattern_atlas.research.inputs.load_catalog`. The default selects the original study inputs. For a person with a reviewed burial range, read `Member.reviewed_burial`. Accessing `mean_ce` raises an error because the review supplies bounds only.
+
+#### Original catalog and linked studies
+
+For the [original population study](audits/POPULATION.md), the mini-Y survey and the history graphs, set `ARCHIVE` to the archive root. In older commands that use the working link, substitute the following store and use the [corresponding release and panel](#reproduce-the-local-graph-and-family-check).
+
+```sh
+STORE="$ARCHIVE/by-manifest/91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41/store"
+```
 
 The SHA-256 of `store/manifest.json` is `91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41`. The eight store files total 675,527,724 bytes. The full snapshot includes `population.json`, `seal.json` and the three files in `benchmark/`, for a total of 675,712,837 bytes. When restoring the snapshot, verify all [six outer digests](audits/population.json) and the seven file entries in the manifest.
 
@@ -199,7 +237,7 @@ cmp audits/window_coverage.json "$OUT.windows.json"
 
 The numbered paths below identify inputs cited by completed analyses. For a byte replay, use the original source revision and its recorded software environment.
 
-The diaspora benchmarks used the snapshot at `work/archives/atlas-catalog-v3/` and its compute copy at `genetic-pattern-atlas/catalog-v3/primary/`. Its store manifest has SHA-256 `7cec8bea271176793488efa9dfb39d8e43d7aad95f869697644735a158b71b3c`. Commit `a5f86e8` records the original audit, package label `0.2.0` and replay instructions. The working catalog preserves all seven store payloads, both nomination records and the evaluation ledger byte for byte.
+The diaspora benchmarks used the snapshot at `work/archives/atlas-catalog-v3/` and its compute copy at `genetic-pattern-atlas/catalog-v3/primary/`. Its store manifest has SHA-256 `7cec8bea271176793488efa9dfb39d8e43d7aad95f869697644735a158b71b3c`. Commit `a5f86e8` records the original audit, package label `0.2.0` and replay instructions. The [original catalog](#original-catalog-and-linked-studies) preserves all seven store payloads, both nomination records and the evaluation ledger byte for byte.
 
 ### Verified autosomal store (`atlas-autosomes-v1`)
 

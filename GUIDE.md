@@ -33,7 +33,7 @@ pattern-atlas verify path/to/store --json
 - Strict isolation between fit cohorts (`reference`, `catalog`, `fit`) and held-out cohorts (`discovery`, `evaluation`).
 - Abstention consistency (`n_obs_markers == 0` requires `supported: false` and `llr: 0.0`).
 
-Exit code `0` means the file and graph checks passed. Numerical loads also compare the marker grid of each fitted profile with its evidence block. Use the [corrected catalog](audits/POPULATION_INPUTS.md) for analyses that read short-template arrays.
+Exit code `0` means the file and graph checks passed. Numerical loads also compare the marker grid of each fitted profile with its evidence block. Use the [current catalog](OPERATIONS.md#local-pattern-catalog) for new analyses and the [corrected study inputs](audits/POPULATION_INPUTS.md) for historical replays.
 
 ## 3. Search patterns by genomic locus or builder
 
@@ -79,17 +79,17 @@ Output columns:
 
 ### Query local patterns and their evidence
 
-Start with the type of pattern or a region. The following queries use the full catalog at its stable path. Record the digest of `store/manifest.json` with any results that need to be reproduced. All commands also work as `python3 -BS -m pattern_atlas.cli` in the source checkout.
+Start with the type of pattern or a region. The following vertex identifiers belong to the [current catalog](OPERATIONS.md#reproduce-the-current-catalog). Record the digest of `store/manifest.json` with any results that need to be reproduced. All commands also work as `python3 -BS -m pattern_atlas.cli` in the source checkout.
 
 ```sh
 STORE=work/archives/atlas-catalog/store
 pattern-atlas find "$STORE" --builder rare_pair --chrom 12
 pattern-atlas find "$STORE" --builder local_combination --min-parts 3
-pattern-atlas inspect "$STORE" --vertex vtx_a1e3c82564d74155 --relation contains
-pattern-atlas observations "$STORE" --vertex vtx_a1e3c82564d74155 --role catalog --all --limit 0
+pattern-atlas inspect "$STORE" --vertex vtx_cd6788d21a551806 --relation contains
+pattern-atlas observations "$STORE" --vertex vtx_cd6788d21a551806 --role catalog --all --limit 0
 ```
 
-The last command returns one JSON record per catalog representative. To measure how often both flanks accompany the middle of this three-part combination, count rows with `in_comparison` true. Those people match the middle and have usable observations on both sides. Divide the number with `match` true by that count. The [population report](audits/POPULATION.md) gives the worked comparison and explains how the catalog selects representatives.
+The last command returns one JSON record per catalog representative. To measure how often both flanks accompany the middle of this three-part combination, count rows with `in_comparison` true. Those people match the middle and have usable observations on both sides. Divide the number with `match` true by that count. The [original population report](audits/POPULATION.md) illustrates this calculation on the earlier fit and explains how the catalog selects representatives.
 
 By default `observations` returns up to 25 matching people. Use `--all` for nonmatches and abstentions too, `--limit 0` to read every qualifying row or `--person-id` to see one participant's evidence regardless of support. Template scores are mixture weights. An observed allele pair has a binary score. A missing score leaves the match unknown. Reference and long-core fitting rows can be inspected separately, and only `--role catalog` reproduces local discovery.
 
@@ -107,7 +107,7 @@ also match the [bundle](https://github.com/dgoldman0/genetic-networks/blob/main/
 to `metadata.local_population["merge_manifest.tsv"]`.
 
 ```sh
-VERTEX=vtx_38d2091dddb296cb
+VERTEX=vtx_d90536a3fd36c179
 pattern-atlas inspect "$STORE" --vertex "$VERTEX"
 pattern-atlas observations "$STORE" --vertex "$VERTEX" --all --limit 0 |
   python3 -c 'import collections, json, sys
@@ -152,10 +152,10 @@ the larger pattern omits it.
 
 ### Query the mini-Y survey
 
-The [survey](audits/MINI_Y_SURVEY.md) admits a local allele pattern when the other positions predict each hidden allele in separate ancient families. Use the full catalog with the companion report and tables in `audits/`. The first command lists new definitions that also have support on phased modern chromosomes. The second looks for any admitted definition that overlaps the given inclusive GRCh37 interval. The last two inspect a definition and one of the original two-marker leads.
+The [survey](audits/MINI_Y_SURVEY.md) admits a local allele pattern when the other positions predict each hidden allele in separate ancient families. Use the [original catalog](OPERATIONS.md#original-catalog-and-linked-studies) with the companion report and tables in `audits/`. The first command lists new definitions that also have support on phased modern chromosomes. The second looks for any admitted definition that overlaps the given inclusive GRCh37 interval. The last two inspect a definition and one of the original two-marker leads.
 
 ```sh
-STORE=work/archives/atlas-catalog/store
+STORE=work/archives/by-manifest/91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41/store
 REPORT=audits/mini_y_survey.json
 pattern-atlas cores "$STORE" "$REPORT" --novel --phased
 pattern-atlas cores "$STORE" "$REPORT" --chrom 1 --start-bp 19690000 --end-bp 19740000
@@ -234,7 +234,7 @@ The [descriptive catalog](OPERATIONS.md#local-pattern-catalog) includes all elig
 
 ## 7. Build a multi-scale store
 
-The [full population procedure](OPERATIONS.md#local-pattern-catalog) uses `builders.populate` with the original pinned parents. The `run_build` examples below fit short templates and long segments from scratch.
+The [full population procedure](OPERATIONS.md#local-pattern-catalog) uses `builders.populate` with the parent fitted to the same collection. The `run_build` examples below fit short templates and long segments from scratch.
 
 Install the [pinned compute environment](OPERATIONS.md#numerical-environment). For a registered collection set `REGISTRY` to the Genetic Networks checkout and `COLLECTION` to the expected SHA-256 of its release's `checksums.tsv`. Use the registry's verified panel directory for either benchmark or catalog builds. The [autosomal replay instructions](OPERATIONS.md#reproduce-the-autosomal-benchmark) give the original collection pin.
 

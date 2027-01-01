@@ -6,11 +6,11 @@ A short stretch of DNA can appear inside several longer haplotypes, so people wh
 
 ## Exploring the catalog
 
-Built read-only on `13,152` dated ancient genomes from [Genetic Networks](https://github.com/dgoldman0/genetic-networks), the [descriptive catalog](audits/POPULATION.md) covers all `22` autosomes. Start with a short allele pattern and follow its links to the longer haplotypes that contain it. Where several copies fit the observations, the [diploid audit](audits/MINI_Y_DIPLOID.md) explains which genotypes and family transmissions can place the pattern on a single chromosome. Pair pattern queries with measured segments and family records in [Genetic Networks](https://github.com/dgoldman0/genetic-networks) when testing inheritance.
+Built read-only on `13,153` dated ancient genomes from [Genetic Networks](https://github.com/dgoldman0/genetic-networks), the [descriptive catalog](OPERATIONS.md#local-pattern-catalog) covers all `22` autosomes. Start with a short allele pattern and follow its links to the longer haplotypes that contain it. Where several copies fit the observations, the [diploid audit](audits/MINI_Y_DIPLOID.md) explains which genotypes and family transmissions can place the pattern on a single chromosome. Pair pattern queries with measured segments and family records in [Genetic Networks](https://github.com/dgoldman0/genetic-networks) when testing inheritance.
 
 Across chromosomes, a combination can recur in a community even as children inherit different subsets of their parents’ alleles. Explore the [interactive pattern biographies](audits/pattern_lives.html), the [topology viewer](audits/topology.html), and the [cumulative history graph](HISTORY.md) to trace how those combinations change through time. The [research index](audits/INDEX.md) links the studies of [local prediction](audits/AUTOSOMES.md), [persistence across families and populations](audits/PERSISTENCE_SCALE.md), and [natural selection](audits/SWEEPS.md).
 
-Use [GUIDE.md](GUIDE.md) to query a store, inspect competing copies, or run reproducible builds, and consult [OPERATIONS.md](OPERATIONS.md#local-pattern-catalog) for pinned catalog builds (always citing the `manifest.json` SHA-256 digest to identify an exact build; see [POPULATION_INPUTS.md](audits/POPULATION_INPUTS.md) for the short-template marker-grid repair in current archives).
+Use [GUIDE.md](GUIDE.md) to query a store, inspect competing copies, or run reproducible builds, and consult [OPERATIONS.md](OPERATIONS.md#local-pattern-catalog) for the catalog build and the inputs to archived studies. Cite the SHA-256 digest of `manifest.json` to identify the exact build.
 
 ## Package architecture
 
@@ -50,8 +50,8 @@ Find combinations of three or more templates in the full catalog and check one a
 ```sh
 STORE=work/archives/atlas-catalog/store
 pattern-atlas find "$STORE" --builder local_combination --min-parts 3
-pattern-atlas inspect "$STORE" --vertex vtx_a1e3c82564d74155
-pattern-atlas observations "$STORE" --vertex vtx_a1e3c82564d74155 --role catalog
+pattern-atlas inspect "$STORE" --vertex vtx_cd6788d21a551806
+pattern-atlas observations "$STORE" --vertex vtx_cd6788d21a551806 --role catalog
 ```
 
 Search for longer shared segments by locus and builder.

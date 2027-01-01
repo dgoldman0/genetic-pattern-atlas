@@ -14,7 +14,8 @@ import numpy as np
 
 from pattern_atlas import AtlasStore, canonical_json
 from pattern_atlas.builders.bindings import profile_key, sequence_key
-from pattern_atlas.builders.populate import PINS, summarize
+from pattern_atlas.builders.inputs import GRID, PINS, REFIT_COLLECTION, REFIT_GRAPH, population_pins
+from pattern_atlas.builders.populate import summarize
 from pattern_atlas.adapters.discovery import file_sha256
 
 
@@ -110,12 +111,22 @@ def recount(store):
 
 
 def audit(parent, root, benchmark):
-    base = AtlasStore.load(parent, load_profiles=True, repair_profile_manifest=PINS["catalog"]["parent"])
+    report = json.loads((root/"population.json").read_text())
+    collection = report["pins"]["collection"]
+    expected = population_pins("catalog", collection)
+    fresh = collection == REFIT_COLLECTION
+    require(fresh == (benchmark is None), "Benchmark belongs only to the original catalog")
+    require(report["pins"] == dict(expected, collection=collection, markers=GRID), "Wrong population inputs")
+    require(file_sha256(parent/"manifest.json") == expected["parent"], "Wrong parent digest")
+    base = AtlasStore.load(parent, load_profiles=True, repair_profile_manifest=None if fresh else expected["parent"])
     store = AtlasStore.load(root/"store", load_profiles=True)
     manifest = json.loads((root/"store"/"manifest.json").read_text())
-    report = json.loads((root/"population.json").read_text())
     meta = store.metadata["local_population"]
-    require(file_sha256(parent/"manifest.json") == meta["parent"] == PINS["catalog"]["parent"], "Wrong parent")
+    require(all(meta[k] == v for k, v in report["pins"].items()), "Wrong parent or panel")
+    require(base.metadata["source_collection"] == store.metadata["source_collection"] == collection, "Wrong collection")
+    require(base.metadata["source_release"] == store.metadata["source_release"], "Different graphs")
+    if fresh:
+        require(store.metadata["source_release"] == REFIT_GRAPH, "Wrong graph")
     require(file_sha256(root/"seal.json") == meta["nomination_digest"], "Changed selection seal")
     require(store.census() == report["store_census"] == manifest["census"], "Counts")
     require(report["totals"] == summarize(report["chromosomes"]), "Screen accounting")
@@ -128,7 +139,9 @@ def audit(parent, root, benchmark):
         bound = store.vertices[vid]
         payload = store.profiles[bound.profile_digest]
         store.check_profile_columns(bound, payload["cols"])
-        if original.builder == "short_ld":
+        if fresh:
+            require(bound == original and profile_key(payload) == original.profile_digest, "Changed fitted profile")
+        elif original.builder == "short_ld":
             right_grid = np.array_equal(base.profiles[original.profile_digest]["cols"], payload["cols"])
             wrong_templates += int(not right_grid)
             first.setdefault((original.chrom, original.start_cm, original.end_cm), right_grid)
@@ -153,6 +166,9 @@ def audit(parent, root, benchmark):
             coverage["short_windows"] * len(store.person_roles), "Window accounting")
     pins = {str(f.relative_to(root)): file_sha256(f)
             for f in (root/"store"/"manifest.json", root/"population.json", root/"seal.json")}
+    if fresh:
+        return dict(pins=pins, coverage=dict(coverage), binding=report["binding"], census=store.census(),
+                    recount=counts, selection=report["totals"])
     pins.update({"benchmark/"+name: file_sha256(benchmark/name)
                  for name in ("population.json", "seal.json", "evaluation.jsonl")})
     return dict(pins=pins, coverage=dict(coverage), binding=report["binding"], census=store.census(), recount=counts,
@@ -161,7 +177,8 @@ def audit(parent, root, benchmark):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for opt in ("parent", "catalog", "benchmark"):
+    parser.add_argument("--benchmark", type=Path, help="Required for the original catalog only")
+    for opt in ("parent", "catalog"):
         parser.add_argument("--"+opt, type=Path, required=True)
     args = parser.parse_args()
     print(json.dumps(audit(args.parent, args.catalog, args.benchmark), indent=2, sort_keys=True))

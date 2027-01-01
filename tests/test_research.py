@@ -160,6 +160,37 @@ class CatalogTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Family unit"):
             self.assemble(self.plan, self.roster, self.people)
 
+    def test_calendar_uses_reviewed_range_without_reusing_old_mean(self):
+        from pattern_atlas.adapters.discovery import reviewed_burials
+        from pattern_atlas.research.cohorts import Member
+        row = (b"release\tperson\tkind\tearly\tlate\tage_min\tage_max\tsource\n"
+               b"rel\tassay\tburial\t-1700\t-1600\t0\t100\tcorrected\n")
+        original = {"mean_ce": 300}
+        source = SimpleNamespace(panel=SimpleNamespace(people={"assay":original}),
+                                 registry=SimpleNamespace(release="rel", read_file=lambda path: row))
+        bounds = reviewed_burials(source)["assay"]
+        self.assertEqual(bounds, (-1700, -1600))
+        person = Member(0, 1, "person", "assay", "family", "fit", original, {}, bounds)
+        self.assertEqual(person.registry["mean_ce"], 300)
+        with self.assertRaisesRegex(ValueError, "reviewed burial"):
+            _ = person.mean_ce
+        source.registry.release = "other"
+        with self.assertRaisesRegex(ValueError, "calendar release"):
+            reviewed_burials(source)
+
+    def test_archived_and_refitted_catalogs_cannot_be_mixed(self):
+        from pattern_atlas.research import inputs
+        for a, b in [(inputs.COLLECTION, inputs.REFIT_COLLECTION),
+                     (inputs.REFIT_COLLECTION, inputs.COLLECTION)]:
+            pins = {"manifest.json": inputs.catalog_pins(a)["store_manifest"], "checksums.tsv": b,
+                    "markers.snp": inputs.GRID, **inputs.PINS["catalog"]}
+            with patch.object(inputs, "file_sha256", side_effect=lambda p: pins[p.name]):
+                for expected in (a, b):
+                    with self.assertRaisesRegex(ValueError, "collection mismatch|manifest digest mismatch"):
+                        inputs.verify_catalog_inputs(Path("s"), Path("p"), Path("r"), collection=expected)
+        with self.assertRaisesRegex(ValueError, "Unknown"):
+            inputs.catalog_pins("not-registered")
+
     def test_catalog_rejects_wrong_pin_before_numerical_loading(self):
         from pattern_atlas.research import inputs
 

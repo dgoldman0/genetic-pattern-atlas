@@ -1,4 +1,4 @@
-"""Public release, map and parent-store pins for the two catalog builds."""
+"""Public release, map and parent-store pins for catalog and benchmark builds."""
 from collections import defaultdict
 
 CHROMS = tuple(range(1, 23))
@@ -19,6 +19,20 @@ PINS = {
     },
 }
 GRID = "8ded7425997160914c2f9b6e31350a6c1d9a6b9467daaca06fb66043f9a406d0"
+
+
+REFIT_COLLECTION = "5d425938e5e2fcfd1a4af90c77b7a8faa437fa19b6bc5e8adb6f177e433e0fd2"
+REFIT_GRAPH = "66c2e6fa6791ca7244814783ac76ebdd4cca0c81e6a85e9c5dface320fafef7e"
+REFIT_PARENT = "49cb8adf07ded3829083b4cec941d9f2fc775d8873289ade61a6634e84edd115"
+
+
+def population_pins(mode, collection):
+    """Only the descriptive catalog was refitted. Preserve the frozen benchmark."""
+    if collection == COLLECTION:
+        return PINS[mode]
+    if mode == "catalog" and collection == REFIT_COLLECTION:
+        return dict(PINS["catalog"], parent=REFIT_PARENT)
+    raise ValueError(f"Unregistered collection for {mode}: {collection}")
 
 
 def grouped_templates(store):

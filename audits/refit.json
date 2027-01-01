@@ -1,0 +1,135 @@
+{
+  "binding": {
+    "checked": 13798,
+    "profiles": 28624,
+    "wrong_grid": 0
+  },
+  "census": {
+    "blocks": 32443,
+    "cross_scale_edges": 257303,
+    "edges": 276202,
+    "edges_by_relation": {
+      "cross_scale:contains_scale:fit": 118251,
+      "cross_scale:cross_scale_branch:fit": 14782,
+      "cross_scale:flank_short_ld_left:fit": 59449,
+      "cross_scale:flank_short_ld_right:fit": 62897,
+      "ibd_clade:competing_copy:fit": 2642,
+      "local_combination:contains:catalog": 1908,
+      "local_combination:local_cooccurrence:catalog": 942,
+      "local_combination:right_branch:catalog": 1,
+      "rare_pair:overlaps:catalog": 15330
+    },
+    "incidences": 45305,
+    "incidences_supported": 45287,
+    "name": "atlas-catalog",
+    "people_by_role": {
+      "catalog": 8272,
+      "fit": 2812,
+      "reference": 2069
+    },
+    "profiles": 28624,
+    "projection_cells": 281145375,
+    "schema": 1,
+    "vertices": 37151,
+    "vertices_by_builder_kind": {
+      "ibd_clade:core_segment": 14826,
+      "local_combination:compound_branch": 950,
+      "rare_pair:observed_pair": 7577,
+      "short_ld:local_haplotype": 13798
+    }
+  },
+  "coverage": {
+    "low_frequency_markers": 65451,
+    "short_templates": 13798,
+    "short_windows": 3660,
+    "supported_windows": 32926530,
+    "unassessed_windows": 15213450,
+    "zero_marker_windows": 2773194
+  },
+  "pins": {
+    "population.json": "d92edff4ee544405bfd23d4d093a49962919b8a7a9417fdf3131b448d7f935c7",
+    "seal.json": "4303341a9cd787e900ffa0581e202935a4d694ad847a844751553f8a138205ad",
+    "store/manifest.json": "fd031e7bc1c416fba612071a060f975095002a2dfe4db0067aabb4101e44d60f"
+  },
+  "recount": {
+    "cells": {
+      "supported": 156683167,
+      "unassessed": 124462208,
+      "usable_template_windows": 32926530
+    },
+    "rare_columns": 8425,
+    "rare_pairs_sharing_markers": 5515,
+    "selected": {
+      "mixed_pair": 16,
+      "rare_pair": 7577,
+      "template_pair": 926,
+      "triple": 8
+    },
+    "triples_by_selected_subpairs": {
+      "0": 4,
+      "1": 3,
+      "2": 1
+    },
+    "wrong_first_template_grid_windows": 0
+  },
+  "selection": {
+    "observed": {
+      "extension": {
+        "below_screen": 14,
+        "insufficient_joint": 17,
+        "sparse": 18,
+        "tested": 49
+      },
+      "mixed_pair": {
+        "below_screen": 6313,
+        "insufficient_joint": 132933,
+        "selected": 16,
+        "tested": 139262
+      },
+      "rare_pair": {
+        "below_screen": 1956,
+        "insufficient_joint": 759721,
+        "selected": 7577,
+        "tested": 769254
+      },
+      "template_pair": {
+        "below_screen": 110520,
+        "insufficient_joint": 16729,
+        "selected": 926,
+        "tested": 128175
+      },
+      "triple": {
+        "below_screen": 40324,
+        "insufficient_joint": 83985,
+        "no_variance": 68,
+        "selected": 8,
+        "sparse": 11659,
+        "tested": 136044
+      }
+    },
+    "review": [
+      "triple"
+    ],
+    "shuffle": {
+      "rare_pair": {
+        "below_screen": 327,
+        "insufficient_joint": 768927,
+        "tested": 769254
+      },
+      "template_pair": {
+        "below_screen": 111723,
+        "insufficient_joint": 16447,
+        "selected": 5,
+        "tested": 128175
+      },
+      "triple": {
+        "below_screen": 39292,
+        "insufficient_joint": 83821,
+        "no_variance": 43,
+        "selected": 1,
+        "sparse": 12887,
+        "tested": 136044
+      }
+    }
+  }
+}

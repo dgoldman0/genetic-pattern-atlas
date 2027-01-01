@@ -110,10 +110,10 @@ A timeline gives one study's assessments of a definition. A dated node represent
 
 ## Build and query
 
-Use Python 3.10 or later and the [verified catalog](OPERATIONS.md#local-pattern-catalog). The builder needs only the standard library. It checks the catalog and the three report digests, then writes a fresh directory. A local archive may already contain the verified build. In that case start with the manifest comparison.
+Use Python 3.10 or later and the [original catalog](OPERATIONS.md#original-catalog-and-linked-studies). The builder needs only the standard library. It checks the catalog and the three report digests, then writes a fresh directory. A local archive may already contain the verified build. In that case start with the manifest comparison.
 
 ```sh
-STORE=work/archives/atlas-catalog/store
+STORE=work/archives/by-manifest/91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41/store
 GRAPH=work/archives/history/dba7db2d304fc990842299159bccbf3332fd66b031c75b37813227a7d0367a39
 python3 -BS -m pattern_atlas.research.history --store "$STORE" --reports audits --out-dir "$GRAPH"
 cmp "$GRAPH/manifest.json" audits/history_manifest.json

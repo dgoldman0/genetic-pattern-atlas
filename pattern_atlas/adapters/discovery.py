@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from collections import Counter, defaultdict
+import csv
 from hashlib import sha256
 import json
 import math
@@ -15,6 +16,7 @@ from adaptive_kinship.packed import load_packed_panel, load_tv_map, unpack_dosag
 from adaptive_kinship.panels import digest as file_sha256, read as read_tsv
 from genetic_kinship.reconstruction import FrequencyModel, haplotype, prepare
 from genetic_kinship.reference import reference_counts
+from genetic_network.chronology import date_intervals
 from genetic_network.intervals import IntervalRelease, MarkerAxis, Measurement, review_class
 from genetic_network.model import Link, Span
 from genetic_network.reconsider import pair as canonical_pair
@@ -122,6 +124,16 @@ def classify_review(review: str, *, udg_damage_only: bool = False) -> str:
         if udg_damage_only and review in BENIGN_UDG_WARNING_REVIEWS:
             return "damage_recorded"
     return cls
+
+
+def reviewed_burials(source: IntervalRelease) -> dict[str, tuple[int, int]]:
+    """Verify the collection-bound calendar and return its explicit burial corrections."""
+    raw = source.registry.read_file("context/merged/date_overrides.tsv")
+    rows = list(csv.DictReader(raw.decode("utf-8").splitlines(), delimiter="\t"))
+    if not rows or any(row["kind"] != "burial" for row in rows):
+        raise ValueError("Expected reviewed burial ranges")
+    bounds = date_intervals(source.panel.people, {}, rows, source.registry.release, "burial")
+    return {row["person"]: bounds[row["person"]] for row in rows}
 
 
 def read_intervals(release_dir: Path, expected_collection: str | None) -> IntervalRelease:
@@ -521,7 +533,6 @@ def related_components(source: IntervalRelease, family_edges):
     Connect through other registry people even if they cannot contribute an
     assay. A shared component is a reason to avoid reuse, not a kinship call.
     """
-    import csv
     from genetic_network.pedigrees.groups import connected_components
 
     graph = source.panel
@@ -545,7 +556,6 @@ def read_pedigree_network(source: IntervalRelease) -> dict[str, Any]:
     Returns canonical `master_id` edges and intervals from `context/merged/pedigrees.jsonl`,
     `context/merged/relationships.tsv`, and `source.panel.links` without altering any source.
     """
-    import csv
 
     graph = source.panel
     gid_to_mid: dict[str, str] = {}

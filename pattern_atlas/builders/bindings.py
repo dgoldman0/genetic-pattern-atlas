@@ -1,4 +1,4 @@
-"""Bind allele profiles to the intended loci in the two frozen input stores."""
+"""Verify fresh allele profiles and recover marker grids in the two original stores."""
 from __future__ import annotations
 
 from collections import Counter
@@ -32,6 +32,28 @@ def reference_grid(raw, cols):
     p = ((calls == 1).sum(axis=0) + 0.5) / (n + 1.)
     keep = (n / max(1, len(calls)) >= MIN_REF_COVER) & (p >= MIN_REF_FREQ) & (p <= MAX_REF_FREQ)
     return cols[keep], p[keep]
+
+
+def verify_profiles(store, groups, packed, tv, ref_rows):
+    """Check complete profile keys and reconstruct every fitted short-template grid."""
+    for vertex in store.vertices.values():
+        payload = store.profiles[vertex.profile_digest]
+        store.check_profile_columns(vertex, payload["cols"])
+        if profile_key(payload) != vertex.profile_digest:
+            raise ValueError(f"Wrong profile key at {vertex.vertex_id}")
+    checked = 0
+    for chrom, windows in groups.items():
+        cm, cols = tv[chrom]
+        for (start, end), templates in windows.items():
+            window = cols[np.searchsorted(cm, start):np.searchsorted(cm, end)]
+            grid, freq = reference_grid(unpack_dosage(packed, ref_rows, window), window)
+            for vertex in templates:
+                payload = store.profiles[vertex.profile_digest]
+                if (not np.array_equal(grid, payload["cols"]) or
+                        not np.array_equal(freq, payload["p_ref"]) or payload["seq"].shape != grid.shape):
+                    raise ValueError(f"Wrong marker grid or frequencies at {vertex.vertex_id}")
+                checked += 1
+    return {"checked": checked, "wrong_grid": 0, "profiles": len(store.profiles)}
 
 
 def rebind(store, groups, packed, tv, ref_rows):

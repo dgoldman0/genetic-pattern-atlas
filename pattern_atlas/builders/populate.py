@@ -22,19 +22,23 @@ from ..adapters.discovery import (
 )
 from ..models.baselines import fit_loco_pca_suite, project_pca_ridge
 from ..models.short_ld import MIN_OBS_WINDOW, project_templates, single_draws
-from .bindings import rebind
-from .inputs import CHROMS, COLLECTION, GRID, PINS, VERSIONS, grouped_templates
+from .bindings import rebind, verify_profiles
+from .inputs import (
+    CHROMS, COLLECTION, GRID, PINS, REFIT_COLLECTION, REFIT_GRAPH, VERSIONS,
+    grouped_templates, population_pins,
+)
 from .partition import build_catalog_partition, build_partition, check_partition, representative_rows
 from .recurrence import (
     Event, Matcher, endpoints, events, mask, permuted_order, search_rare, search_templates, strata,
 )
 
-def check_inputs(parent, panel, mode):
-    pins = PINS[mode]
+def check_inputs(parent, panel, mode, collection=COLLECTION):
+    pins = population_pins(mode, collection)
     for name, expected in {**pins, "markers.snp": GRID}.items():
         path = parent / "manifest.json" if name == "parent" else panel / name
         if file_sha256(path) != expected:
             raise ValueError(f"Wrong input for {mode}: {name}")
+    return pins
 
 
 def write_json(path, obj):
@@ -235,6 +239,29 @@ def parallel(target, workers):
         return list(pool.map(target, CHROMS))
 
 
+def verify_serial(results):
+    """Replay chromosome 22 in-process with the same shared arrays before assembly."""
+    from dataclasses import replace
+
+    global _shared
+    original = _shared
+    chrom = 22
+    with TemporaryDirectory(dir=original.folder) as tmp:
+        folder = Path(tmp)
+        try:
+            _shared = replace(original, folder=folder)
+            single = population_chromosome(chrom)
+        finally:
+            _shared = original
+        expected = next(row for row in results if row["chrom"] == chrom)
+        if canonical_json(single) != canonical_json(expected):
+            raise ValueError("Serial chromosome summary mismatch")
+        for name in (f"{chrom}.bin", f"index-{chrom}.json", f"observed-{chrom}.json", f"shuffle-{chrom}.json"):
+            if file_sha256(folder / name) != file_sha256(original.folder / name):
+                raise ValueError(f"Serial chromosome output mismatch: {name}")
+    print("Serial chromosome 22 check passed", flush=True)
+
+
 def run(args):
     global _shared
     mode = args.mode
@@ -245,10 +272,15 @@ def run(args):
         raise ValueError("Install the pinned compute extra")
     if not 1 <= args.workers <= 8:
         raise ValueError("Expected one to eight chromosome workers")
-    check_inputs(args.parent, args.panel_dir, mode)
-    store = AtlasStore.load(args.parent, load_profiles=True, repair_profile_manifest=PINS[mode]["parent"])
+    collection = args.expected_collection
+    pins = check_inputs(args.parent, args.panel_dir, mode, collection)
+    fresh = collection == REFIT_COLLECTION
+    store = AtlasStore.load(args.parent, load_profiles=True,
+                            repair_profile_manifest=None if fresh else pins["parent"])
+    if fresh and store.metadata["source_release"] != REFIT_GRAPH:
+        raise ValueError("Wrong parent graph")
     kwargs = dict(release_dir=args.release_dir, roster_path=args.panel_dir / "panel.tsv",
-                  chroms=CHROMS, expected_collection=COLLECTION)
+                  chroms=CHROMS, expected_collection=collection)
     if benchmark:
         plan, census = build_partition(**kwargs)
     else:
@@ -263,13 +295,14 @@ def run(args):
     if any(roster[r[0]]["genetic_id"] != r[6] or roster[r[0]]["master_id"] != r[5] for r in people):
         raise ValueError("Panel identity mismatch")
     groups = grouped_templates(store)
-    binding = rebind(store, groups, packed, tv, np.array([r[0] for r in reference]))
+    bind = verify_profiles if fresh else rebind
+    binding = bind(store, groups, packed, tv, np.array([r[0] for r in reference]))
     print("Verified all marker grids", binding, flush=True)
     positions, regions = physical_regions(args.panel_dir / "markers.snp")
     print("Verified input pins and roster. Fitting leave-one-chromosome-out controls.", flush=True)
     pcs = fit_loco_pca_suite(packed, tv, np.array([r[0] for r in reference]), CHROMS)
     args.out_dir.mkdir(parents=True, exist_ok=False)
-    report = {"mode": mode, "pins": dict(PINS[mode], collection=COLLECTION, markers=GRID),
+    report = {"mode": mode, "pins": dict(pins, collection=collection, markers=GRID),
               "toolkit": versions, "numpy": np.__version__, "pattern_atlas": __version__,
               "python": sys.version.split()[0], "partition": census, "binding": binding}
     with TemporaryDirectory(dir=args.out_dir) as work:
@@ -278,6 +311,8 @@ def run(args):
                          catalog, reference, rows, positions, regions, folder, benchmark)
         print("Searching 22 autosomes with matched controls.", flush=True)
         results = parallel(population_chromosome, args.workers)
+        if args.workers > 1:
+            verify_serial(results)
         report["chromosomes"] = results
         report["totals"] = summarize(results)
         seal = {r["chrom"]: {k: r[k] for k in ("observed_sha256", "shuffle_sha256")} for r in results}
@@ -311,6 +346,7 @@ def main():
     for name in ("parent", "panel-dir", "release-dir", "out-dir"):
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--mode", choices=("catalog", "benchmark"), required=True)
+    parser.add_argument("--expected-collection", default=COLLECTION, help="Explicit registry digest for the refit")
     parser.add_argument("--workers", type=int, default=1)
     run(parser.parse_args())
 
