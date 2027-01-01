@@ -95,6 +95,61 @@ By default `observations` returns up to 25 matching people. Use `--all` for nonm
 
 Inspect a component directly to see its `local_cooccurrence` links. A combination points to all its parts, even if no pair received a direct link. Two allele pairs with an `overlaps` link share a marker. This link records evidence reuse only. Local patterns inherit the catalog's broad review tier, so `--strict-standard` will exclude them.
 
+### Trace a pattern back to its carriers
+
+For a local pattern, take a vertex from `find` and inspect its
+definition before looking up people. This example uses a rare pair.
+Set `RELEASE` to the [verified Genetic Networks release](https://github.com/dgoldman0/genetic-networks/blob/main/GUIDE.md#1-point-your-shell-at-a-release)
+used to build the catalog. Match the SHA-256 digests of `checksums.tsv`
+and `merged.jsonl` to `metadata.source_collection` and
+`metadata.source_release` in the store manifest. For genotype work,
+also match the [bundle](https://github.com/dgoldman0/genetic-networks/blob/main/GENOTYPES.md)
+to `metadata.local_population["merge_manifest.tsv"]`.
+
+```sh
+VERTEX=vtx_38d2091dddb296cb
+pattern-atlas inspect "$STORE" --vertex "$VERTEX"
+pattern-atlas observations "$STORE" --vertex "$VERTEX" --all --limit 0 |
+  python3 -c 'import collections, json, sys
+print(collections.Counter(json.loads(row)["match"] for row in sys.stdin))'
+```
+
+For this pair, `True` counts matches, `False` counts observed nonmatches
+and `None` counts people without a score. Use only the first two counts
+in the denominator. To check one person, pass their `master_id` to
+`observations`, then match both the returned `person_id` and
+`genetic_id` to the registry. The second identifier selects the assay.
+
+```sh
+MASTER=I14740
+pattern-atlas observations "$STORE" --vertex "$VERTEX" --person-id "$MASTER"
+ASSAY=I14740.SG
+awk -F '\t' -v id="$ASSAY" -v person="$MASTER" 'NR == 1 || ($1 == id && $2 == person)' \
+  "$RELEASE/context/merged/historical_profiles.tsv"
+```
+
+Check the assay's review flags in `merged.jsonl`, its family and date
+records in `context/merged`, and the observation's `split_role`.
+Group repeated assays and connected relatives before counting independent
+support. A registry member outside the store has no score here. Check the
+study's own observations for people assessed separately.
+
+A pair can be part of a larger rare cluster. To compare a fitted state
+such as `h2` between studies, recover each study's ordered positions,
+allele coding, marker mask, fitting roster and model revision. Compare
+the fitted allele probabilities with **both** candidate states in a
+two-state cluster. The suffix gives the local fit order. Leave the
+correspondence open if two assignments fit equally well. Score the
+whole cluster under each frozen model on the same observed markers.
+A nonmatch at one pair can coexist with a high carrier probability
+for the cluster.
+
+For a group spanning several chromosomes, follow the [nested histories](HISTORY.md#query-the-cumulative-biographies)
+of the subgroup and each enclosing pattern. Compare active members in
+the same period, then check prediction on separate families and marker
+blocks. A subgroup can predict another member even in a period when
+the larger pattern omits it.
+
 ### Query the mini-Y survey
 
 The [survey](audits/MINI_Y_SURVEY.md) admits a local allele pattern when the other positions predict each hidden allele in separate ancient families. Use the full catalog with the companion report and tables in `audits/`. The first command lists new definitions that also have support on phased modern chromosomes. The second looks for any admitted definition that overlaps the given inclusive GRCh37 interval. The last two inspect a definition and one of the original two-marker leads.
