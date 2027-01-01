@@ -82,6 +82,11 @@ def _cmd_inspect(args: argparse.Namespace) -> int:
         "edges": [e.to_dict() for e in edges[: args.limit]],
         "total_edges": len(edges),
     }
+    if args.supplement is not None:
+        from .supplements import SupplementCatalog
+
+        supp = SupplementCatalog.open(args.store, args.supplement)
+        payload["supplement"] = supp.for_vertex(store, args.vertex)
     print(json.dumps(payload, indent=2, sort_keys=True))
     return 0
 
@@ -185,6 +190,77 @@ def _cmd_cores(args: argparse.Namespace) -> int:
     return 0
 
 
+def _cmd_supplement(args: argparse.Namespace) -> int:
+    from .supplements import SupplementCatalog
+
+    if (args.start_bp is not None or args.end_bp is not None) and args.chrom is None:
+        raise ValueError("A physical interval requires --chrom")
+    if args.start_bp is not None and args.end_bp is not None and args.start_bp > args.end_bp:
+        raise ValueError("Reversed physical interval")
+
+    supp = SupplementCatalog.open(args.store, args.supplement)
+    if args.census:
+        print(json.dumps(supp.census(), indent=2, sort_keys=True))
+        return 0
+
+    anns = (
+        supp.find_annotations(
+            target_id=args.target_id,
+            annotation_id=args.id,
+            target_kind=args.target_kind,
+            category=args.category,
+            chrom=args.chrom,
+            start_bp=args.start_bp,
+            end_bp=args.end_bp,
+        )
+        if args.section in ("all", "annotations")
+        else []
+    )
+    comps = (
+        supp.find_companion(
+            pattern_id=args.id,
+            category=args.category,
+            chrom=args.chrom,
+            start_bp=args.start_bp,
+            end_bp=args.end_bp,
+            novel_only=args.novel,
+        )
+        if args.section in ("all", "companion")
+        else []
+    )
+    if args.limit:
+        anns = anns[: args.limit]
+        comps = comps[: args.limit]
+
+    if args.json:
+        print(
+            json.dumps(
+                {
+                    "census": supp.census(),
+                    "annotations": anns,
+                    "companion_patterns": comps,
+                },
+                indent=2,
+                sort_keys=True,
+            )
+        )
+        return 0
+
+    if anns:
+        print("section\tid\ttarget_kind\ttarget_id\tchrom\tstart_bp\tend_bp\tcategory")
+        for r in anns:
+            print("annotation", r["annotation_id"], r["target_kind"], r["target_id"],
+                  r["chrom"], r["start_bp"], r["end_bp"], r["category"], sep="\t")
+    if comps:
+        print("section\tpattern_id\tchrom\tstart_bp\tend_bp\tcategory\tnovel_vs_catalog")
+        for r in comps:
+            print("companion", r["pattern_id"], r["chrom"], r["start_bp"], r["end_bp"],
+                  r["category"], int(bool(r.get("novel_vs_catalog", False))), sep="\t")
+    if not anns and not comps:
+        print(json.dumps(supp.census(), indent=2, sort_keys=True))
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="pattern-atlas", description=__doc__)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -217,6 +293,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_ins.add_argument("store", type=Path)
     p_ins.add_argument("--vertex", required=True)
     p_ins.add_argument("--relation")
+    p_ins.add_argument("--supplement", type=Path, help="Optional manifest-pinned external supplement JSON")
     p_ins.add_argument("--limit", type=int, default=25)
     p_ins.add_argument("--no-verify", action="store_true")
     p_ins.set_defaults(func=_cmd_inspect)
@@ -264,6 +341,23 @@ def build_parser() -> argparse.ArgumentParser:
     cores.add_argument("--evidence", type=Path, help="Read extension tests or local trees. Add --chrom for unlisted candidates")
     cores.add_argument("--diploid", type=Path, help="Read direct bounds, inferred copies and oriented tag evidence")
     cores.set_defaults(func=_cmd_cores)
+
+    supp = sub.add_parser("supplement", help="Verify and query a manifest-pinned external annotation supplement")
+    supp.add_argument("store", type=Path)
+    supp.add_argument("supplement", type=Path, help="Path to a supplement_schema: 1 JSON file")
+    supp.add_argument("--section", choices=("all", "annotations", "companion"), default="all")
+    supp.add_argument("--census", action="store_true", help="Print supplement summary counts as JSON")
+    supp.add_argument("--id", help="Exact annotation_id or companion pattern_id")
+    supp.add_argument("--target-id", help="Filter annotations by target_id (vertex, cluster, or core ID)")
+    supp.add_argument("--target-kind", choices=("vertex", "rare_cluster", "mini_y_core", "interval"))
+    supp.add_argument("--category", help="Filter by external category label")
+    supp.add_argument("--chrom", type=int, choices=range(1, 23))
+    supp.add_argument("--start-bp", type=int)
+    supp.add_argument("--end-bp", type=int)
+    supp.add_argument("--novel", action="store_true", help="Restrict companion patterns to novel_vs_catalog")
+    supp.add_argument("--limit", type=int, default=50, help="Maximum rows per section (0 for all)")
+    supp.add_argument("--json", action="store_true", help="Emit JSON output")
+    supp.set_defaults(func=_cmd_supplement)
     return parser
 
 

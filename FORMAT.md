@@ -193,3 +193,7 @@ Record checks run at insertion, with graph checks during validation, save and lo
 6. **Zero-marker abstention accounting:** When `n_obs_markers == 0`, an incidence must set `supported=False`, `llr=0.0`, and `posterior_any=None`.
 7. **Referential & duplicate integrity:** Every block, vertex, and edge reference must resolve; duplicate primary keys with differing payloads fail immediately.
 8. **Disjoint-evidence auditing:** `AtlasStore.check_disjoint_evidence(vertex_ids)` returns any `evidence_block_id` shared by two or more vertices. Separately check marker overlap between distinct blocks, repeated assays and prior selection before treating evidence as independent.
+
+## Manifest-pinned external supplements (`supplement_schema: 1`)
+
+External annotations and separate companion-scan patterns live outside the `AtlasStore` directory in deterministic JSON sidecars verified by [supplements.py](pattern_atlas/supplements.py) using only the Python 3.10+ standard library. Each sidecar pins `store_manifest` to the exact 64-hex SHA-256 of the target store's `manifest.json`, keeps `schema: 1` untouched, and separates `annotations` (keyed by `target_kind` and `target_id` across `vertex`, `rare_cluster`, `mini_y_core`, or `interval`) from `companion_patterns` (each carrying `pattern_id`, GRCh37 `chrom`/`start_bp`/`end_bp`, `category`, and `novel_vs_catalog`). Loading a sidecar against a store with a differing `manifest.json` digest raises an immediate `ValueError`.

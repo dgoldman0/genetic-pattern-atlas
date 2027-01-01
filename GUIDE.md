@@ -183,15 +183,26 @@ Within `diploid.core`, direct, read-based and ambiguous counts use one represent
 
 In Python, `CoreCatalog(Catalog.open(store), report).graph()` builds a separate [history graph](HISTORY.md) from the two paths. Import `CoreCatalog` from `pattern_atlas.cores` and `Catalog` from `pattern_atlas.history`. For each state with exact observations, read the earliest and latest sample mean dates from its timeline. Intermediate years remain unassigned and the graph contains no proposed ancestors.
 
-## 4. Inspect competing copies and cross-scale edges
+## 4. Inspect competing copies, cross-scale edges, and external supplements
 
-Inspect one vertex alongside its sibling copies and incident edges in JSON:
+Inspect one vertex alongside its sibling copies and incident edges in JSON, optionally attaching matching records from a manifest-pinned external supplement (`supplement_schema: 1`):
 
 ```sh
 pattern-atlas inspect path/to/store --vertex vtx_...
 pattern-atlas inspect path/to/store --vertex vtx_... --relation flank_short_ld_right
 pattern-atlas inspect path/to/store --vertex vtx_... --relation cross_scale_branch
+pattern-atlas inspect path/to/store --vertex vtx_... --supplement path/to/supplement.json
 ```
+
+To verify and query a manifest-pinned external supplement directly (either annotations attached to existing catalog patterns or separate companion-scan patterns outside the catalog):
+
+```sh
+pattern-atlas supplement path/to/store path/to/supplement.json --census
+pattern-atlas supplement path/to/store path/to/supplement.json --section annotations --chrom 14
+pattern-atlas supplement path/to/store path/to/supplement.json --section companion --novel --json
+```
+
+`supplement` verifies that the sidecar's `store_manifest` matches the exact SHA-256 of `store/manifest.json` before returning rows, keeping external analyses strictly decoupled from `schema: 1` catalog records.
 
 The JSON payload contains five coordinated views:
 
