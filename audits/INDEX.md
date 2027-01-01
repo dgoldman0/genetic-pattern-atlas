@@ -6,7 +6,7 @@ Each audit below records its design, controls, numerical outputs, and decisions.
 
 | Topic | Reports and designs |
 |---|---|
-| Catalog inputs, marker-grid repair, and 22-autosome descriptive survey | [POPULATION_INPUTS.md](POPULATION_INPUTS.md) and [POPULATION.md](POPULATION.md) |
+| Catalog inputs, marker-grid repair, and 22-autosome descriptive survey | [POPULATION_INPUTS.md](POPULATION_INPUTS.md), [POPULATION.md](POPULATION.md), and [refit.json](refit.json) |
 | Multi-scale withheld-allele prediction and two-copy recognition | [AUTOSOMES.md](AUTOSOMES.md) and [RECOGNITION.md](RECOGNITION.md) |
 | Genome-wide compact predictive cores (`mini-Y`) and ancient diploid copy placement | [MINI_Y_SURVEY.md](MINI_Y_SURVEY.md) and [MINI_Y_DIPLOID.md](MINI_Y_DIPLOID.md) |
 | Cis hitchhiking, phase-pinning, recombination controls, and sweep tests | [SWEEPS.md](SWEEPS.md) ([design](SWEEPS_DESIGN.md)) |

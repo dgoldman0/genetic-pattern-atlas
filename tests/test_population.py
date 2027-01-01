@@ -274,3 +274,137 @@ class PopulationTests(unittest.TestCase):
         with self.assertRaises(StoreInvariantError):
             st.add_edge(replace(edge, edge_id="wrong", n_shared=1))
         st.validate()
+
+    def test_verify_serial_checks_summary_and_output_digests(self):
+        from dataclasses import dataclass
+        from unittest.mock import patch
+        from pattern_atlas.builders import populate
+
+        @dataclass(frozen=True)
+        class FakeShared:
+            folder: Path
+
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            names = ("22.bin", "index-22.json", "observed-22.json", "shuffle-22.json")
+            for name in names:
+                (root / name).write_text(f"payload:{name}", encoding="utf-8")
+            expected = [{"chrom": 22, "coverage": {"short_windows": 1}}]
+
+            def matching_worker(chrom):
+                self.assertEqual(chrom, 22)
+                for name in names:
+                    (populate._shared.folder / name).write_text(f"payload:{name}", encoding="utf-8")
+                return {"chrom": 22, "coverage": {"short_windows": 1}}
+
+            sentinel = FakeShared(root)
+            with patch.object(populate, "_shared", sentinel), \
+                    patch.object(populate, "population_chromosome", side_effect=matching_worker):
+                populate.verify_serial(expected)
+                self.assertIs(populate._shared, sentinel)
+
+            def bad_summary(chrom):
+                matching_worker(chrom)
+                return {"chrom": 22, "coverage": {"short_windows": 2}}
+
+            with patch.object(populate, "_shared", sentinel), \
+                    patch.object(populate, "population_chromosome", side_effect=bad_summary):
+                with self.assertRaisesRegex(ValueError, "summary mismatch"):
+                    populate.verify_serial(expected)
+                self.assertIs(populate._shared, sentinel)
+
+            def bad_file(chrom):
+                out = matching_worker(chrom)
+                (populate._shared.folder / "shuffle-22.json").write_text("tampered", encoding="utf-8")
+                return out
+
+            with patch.object(populate, "_shared", sentinel), \
+                    patch.object(populate, "population_chromosome", side_effect=bad_file):
+                with self.assertRaisesRegex(ValueError, "output mismatch: shuffle-22.json"):
+                    populate.verify_serial(expected)
+                self.assertIs(populate._shared, sentinel)
+
+    def test_audit_refit_branch_enforces_pins_and_rejects_benchmark(self):
+        from hashlib import sha256
+        from unittest.mock import patch
+        from audits import population as audit_mod
+        from pattern_atlas.builders.bindings import profile_key
+        from pattern_atlas.builders.inputs import GRID, PINS, REFIT_COLLECTION, REFIT_GRAPH
+
+        np = self.np
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            parent_dir = root / "parent"
+            cat_root = root / "catalog"
+            cat_store = cat_root / "store"
+            cat_root.mkdir()
+
+            payload = {"cols": np.array([0], dtype=np.int64),
+                       "p_ref": np.array([0.5], dtype=np.float64),
+                       "seq": np.array([0.8], dtype=np.float64)}
+            pkey = profile_key(payload)
+            md = sha256((0).to_bytes(8, "little")).hexdigest()
+
+            parent = AtlasStore(
+                name="atlas-catalog",
+                metadata={"source_collection": REFIT_COLLECTION, "source_release": REFIT_GRAPH},
+            )
+            parent.register_person("P1", "catalog", fit_view="non_ibd_catalog")
+            blk = EvidenceBlock("b0", "GRCh37", "grch37_1240k_std", 1, 0.0, 0.5, 1, md,
+                                REFIT_GRAPH, "panel", "non_ibd_catalog", "catalog")
+            parent.add_block(blk)
+            vtx = PatternVertex("v0", 1, "short_ld", "local_haplotype", blk.view_name, 1,
+                                (1,), 0.0, 0.5, None, None, ("b0",), "c0",
+                                "unresolved_pseudohaploid", pkey, 1, 1.0, 0.0)
+            parent.add_vertex(vtx)
+            parent.set_profile(pkey, payload)
+            parent.save(parent_dir)
+            parent_digest = sha256((parent_dir / "manifest.json").read_bytes()).hexdigest()
+
+            seal_path = cat_root / "seal.json"
+            seal_path.write_text("{}\n", encoding="utf-8")
+            seal_digest = sha256(seal_path.read_bytes()).hexdigest()
+            pins = dict(PINS["catalog"], parent=parent_digest, collection=REFIT_COLLECTION, markers=GRID)
+
+            cat = AtlasStore(
+                name="atlas-catalog",
+                metadata={
+                    "source_collection": REFIT_COLLECTION,
+                    "source_release": REFIT_GRAPH,
+                    "local_population": dict(pins, nomination_digest=seal_digest),
+                },
+            )
+            cat.register_person("P1", "catalog", fit_view="non_ibd_catalog")
+            cat.add_block(blk)
+            cat.add_vertex(vtx)
+            cat.set_profile(pkey, payload)
+            write_projections(cat_root / "tmp_proj.zip", [["P1", "P1.AG"]], [([vtx.vertex_id], struct.pack("<2H", 6, 49000))])
+            cat.projections = Projections(cat_root / "tmp_proj.zip", cat)
+            cat.save(cat_store)
+            (cat_root / "tmp_proj.zip").unlink()
+
+            totals = {"observed": {}, "shuffle": {}, "review": []}
+            pop_report = {
+                "pins": pins,
+                "binding": {"checked": 1, "profiles": 1, "wrong_grid": 0},
+                "store_census": cat.census(),
+                "chromosomes": [{"chrom": 1, "coverage": {"short_windows": 1, "supported_windows": 1, "unassessed_windows": 0},
+                                 "observed": {}, "shuffle": {}}],
+                "totals": totals,
+            }
+            (cat_root / "population.json").write_text(json.dumps(pop_report), encoding="utf-8")
+
+            fake_pins = lambda mode, col: dict(PINS["catalog"], parent=parent_digest)
+            with patch.object(audit_mod, "population_pins", side_effect=fake_pins):
+                with self.assertRaisesRegex(ValueError, "original catalog"):
+                    audit_mod.audit(parent_dir, cat_root, root / "bench")
+                result = audit_mod.audit(parent_dir, cat_root, None)
+                self.assertEqual(result["binding"], pop_report["binding"])
+                self.assertEqual(result["census"], cat.census())
+                self.assertEqual(result["recount"]["wrong_first_template_grid_windows"], 0)
+                self.assertEqual(set(result["pins"]), {"store/manifest.json", "population.json", "seal.json"})
+
+                # Wrong graph digest must be rejected on the fresh refit path
+                with patch.object(audit_mod, "REFIT_GRAPH", "0" * 64):
+                    with self.assertRaisesRegex(ValueError, "Wrong graph"):
+                        audit_mod.audit(parent_dir, cat_root, None)

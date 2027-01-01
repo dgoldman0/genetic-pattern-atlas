@@ -16,11 +16,11 @@ python3 -m pip install "$TOOLKIT" "$TOOLKIT/genetic_kinship" "$TOOLKIT/adaptive_
 python3 -m pip check
 ```
 
-To install from wheels, set `WHEELS` to the directory containing the four project wheels. Supply NumPy 2.5.5 and SciPy 1.18.1 for the archived tests on CPython 3.13.18. With all six wheels in the same directory, run the following from outside the source trees in a fresh environment.
+To install from wheels, set `WHEELS` to the directory containing the four project wheels. Supply NumPy 2.5.5 and SciPy 1.18.1 for the archived tests on CPython 3.13.18. With all six wheels in the same directory, run the following from outside the source trees in a fresh environment. The earlier `0.1.1rc1` candidate wheel (`b6628b1`) predates the refit loader and builder interfaces; use `0.1.1rc2` (or source revision `73a09d0` and later) for the current catalog.
 
 ```sh
 python3 -m pip install --no-index --find-links "$WHEELS" \
-  'genetic-pattern-atlas[compute]==0.1.1rc1' numpy==2.5.5 scipy==1.18.1
+  'genetic-pattern-atlas[compute]==0.1.1rc2' numpy==2.5.5 scipy==1.18.1
 python3 -m pip check
 ```
 
@@ -96,7 +96,7 @@ Use `work/archives/atlas-catalog/store` for the [current catalog](audits/refit.j
 
 #### Reproduce the current catalog
 
-The catalog covers 13,153 people. Its eight store files total 676,126,392 bytes. The SHA-256 of `store/manifest.json` is `fd031e7bc1c416fba612071a060f975095002a2dfe4db0067aabb4101e44d60f`. With `population.json` and `seal.json`, the snapshot totals 676,157,145 bytes. Verify the [three outer digests](audits/refit.json) and the seven entries in the store manifest. The [original catalog and linked studies](#original-catalog-and-linked-studies) retain their own inputs, including the family benchmark.
+The catalog covers 13,153 people. Its eight store files total 676,126,392 bytes. The SHA-256 of `store/manifest.json` is `fd031e7bc1c416fba612071a060f975095002a2dfe4db0067aabb4101e44d60f`. With `population.json` and `seal.json`, the snapshot totals 676,157,145 bytes. Verify the [three outer digests](audits/refit.json) and the seven entries in the store manifest. All eight three-part `local_combination` vertices in this fit carry `"status": "review"` because the single shuffled control selected one triple (`1/8 = 12.5%`, exceeding the `5%` review threshold; one shuffle cannot estimate a false discovery rate). The archived `population.json` inside the snapshot records the build-time `"0.1.1rc1"` source label from commit `73a09d0`; package `0.1.1rc2` distributes those refit interfaces explicitly. The [original catalog and linked studies](#original-catalog-and-linked-studies) retain their own inputs, including the family benchmark.
 
 Use Genetic Networks `e94e82bdb5f268b61c661db5cef2d8f4b3ff31a5` and the [numerical environment](#numerical-environment) above. The merged graph has SHA-256 `66c2e6fa6791ca7244814783ac76ebdd4cca0c81e6a85e9c5dface320fafef7e`. Set `REGISTRY` to the Genetic Networks checkout. Choose fresh directories for the fitted profiles (`PARENT`) and the complete catalog (`OUT`). Both stages use the same Tàrrega-inclusive panel and the same screened families.
 

@@ -11,7 +11,7 @@ from .format import (
 )
 from .store import AtlasStore, StoreInvariantError
 
-__version__ = "0.1.1rc1"
+__version__ = "0.1.1rc2"
 __all__ = [
     "__version__",
     "SCHEMA_VERSION",

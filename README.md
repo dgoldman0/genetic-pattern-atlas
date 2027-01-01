@@ -54,6 +54,8 @@ pattern-atlas inspect "$STORE" --vertex vtx_cd6788d21a551806
 pattern-atlas observations "$STORE" --vertex vtx_cd6788d21a551806 --role catalog
 ```
 
+In the refitted catalog, all eight three-part combinations (including `vtx_cd6788d21a551806`) carry `"status": "review"` because the single shuffled control selected one triple (`1/8`, above the `5%` review threshold; see [audits/refit.json](audits/refit.json)).
+
 Search for longer shared segments by locus and builder.
 
 ```sh
