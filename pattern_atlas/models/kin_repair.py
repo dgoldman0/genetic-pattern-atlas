@@ -275,6 +275,157 @@ def coparent_conditioned_parent_posterior(
     return pred_draw, post_z
 
 
+def ordered_two_copy_parent_posterior(
+    child_draws: np.ndarray,
+    copy_groups: list[str] | None,
+    p_ref: np.ndarray,
+    *,
+    coparent_draw: np.ndarray | None = None,
+    error: float = 0.005,
+    switch_prob: float = 0.05,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Exact Mendelian posterior over ordered parental copies `(gA, gB)` in `{0, 1}^2`.
+
+    Returns `(pred_draw, post_z, post_ordered)` where `post_z` has shape `(3, M)` over
+    diploid genotypes `Z in {0, 1, 2}` and `post_ordered` has shape `(4, M)` over
+    `[(0,0), (0,1), (1,0), (1,1)]`. Anchor child (`"best"`) defines copy `gA` (`sp = 0`);
+    `"same_copy"` and `"opp_copy"` siblings update `(gA, gB)` with block-level copy-switch
+    allowance `switch_prob`. When `copy_groups` is None, all children are exchangeable so
+    `(0,1)` and `(1,0)` remain symmetric (`phi = 0.5`).
+    """
+    dr = np.asarray(child_draws, dtype=np.int8)
+    if dr.ndim == 1:
+        dr = dr[None, :]
+    pf = np.clip(np.asarray(p_ref, dtype=np.float64), _EPS, 1.0 - _EPS)
+    s = 1.0 - 2.0 * float(error)
+    sp = float(switch_prob)
+    kp = 1.0 - sp
+    m = len(pf)
+    groups = copy_groups if copy_groups is not None else ["unknown"] * dr.shape[0]
+
+    lp_u = np.stack([
+        2.0 * np.log(1.0 - pf),
+        np.log(1.0 - pf) + np.log(pf),
+        np.log(pf) + np.log(1.0 - pf),
+        2.0 * np.log(pf),
+    ], axis=0)
+
+    if coparent_draw is None:
+        p0 = np.clip(error + s * (0.5 * pf), _EPS, 1.0 - _EPS)
+        p1 = np.clip(error + s * (0.5 + 0.5 * pf), _EPS, 1.0 - _EPS)
+        pu = np.clip(error + s * (0.25 + 0.5 * pf), _EPS, 1.0 - _EPS)
+        q_best = np.stack([p0, p0, p1, p1], axis=0)
+        q_same = np.stack([p0, kp * p0 + sp * p1, kp * p1 + sp * p0, p1], axis=0)
+        q_opp = np.stack([p0, kp * p1 + sp * p0, kp * p0 + sp * p1, p1], axis=0)
+        q_unk = np.stack([p0, pu, pu, p1], axis=0)
+        lp = lp_u.copy()
+        for j, grp in enumerate(groups):
+            row = dr[j]
+            i1 = row == 1
+            i0 = row == 0
+            q = q_best if grp == "best" else (q_same if grp == "same_copy" else (q_opp if grp == "opp_copy" else q_unk))
+            lp = np.where(i1[None, :], lp + np.log(q), np.where(i0[None, :], lp + np.log(1.0 - q), lp))
+        lp -= lp.max(axis=0, keepdims=True)
+        w_u = np.exp(lp)
+        w_u /= w_u.sum(axis=0, keepdims=True)
+    else:
+        cp = np.asarray(coparent_draw, dtype=np.int8)
+        lp_v = np.stack([
+            2.0 * np.log(1.0 - pf),
+            np.log(2.0) + np.log(pf) + np.log(1.0 - pf),
+            2.0 * np.log(pf),
+        ], axis=0)
+        q_cp = np.array([
+            np.clip(error, _EPS, 1.0 - _EPS),
+            0.5,
+            np.clip(1.0 - error, _EPS, 1.0 - _EPS),
+        ], dtype=np.float64)[:, None]
+        cp1 = cp == 1
+        cp0 = cp == 0
+        lp_v = np.where(cp1[None, :], lp_v + np.log(q_cp), np.where(cp0[None, :], lp_v + np.log(1.0 - q_cp), lp_v))
+        lp = lp_u[:, None, :] + lp_v[None, :, :]
+        zv_vals = np.array([0.0, 1.0, 2.0], dtype=np.float64)
+        p_g0 = np.clip(error + s * (0.25 * zv_vals), _EPS, 1.0 - _EPS)
+        p_g1 = np.clip(error + s * (0.50 + 0.25 * zv_vals), _EPS, 1.0 - _EPS)
+        p_gu = np.clip(error + s * (0.25 + 0.25 * zv_vals), _EPS, 1.0 - _EPS)
+        q_best = np.stack([p_g0, p_g0, p_g1, p_g1], axis=0)
+        q_same = np.stack([p_g0, kp * p_g0 + sp * p_g1, kp * p_g1 + sp * p_g0, p_g1], axis=0)
+        q_opp = np.stack([p_g0, kp * p_g1 + sp * p_g0, kp * p_g0 + sp * p_g1, p_g1], axis=0)
+        q_unk = np.stack([p_g0, p_gu, p_gu, p_g1], axis=0)
+        for j, grp in enumerate(groups):
+            row = dr[j]
+            i1 = row == 1
+            i0 = row == 0
+            q = q_best if grp == "best" else (q_same if grp == "same_copy" else (q_opp if grp == "opp_copy" else q_unk))
+            lq1 = np.log(q)[:, :, None]
+            lq0 = np.log(1.0 - q)[:, :, None]
+            lp = np.where(i1[None, None, :], lp + lq1, np.where(i0[None, None, :], lp + lq0, lp))
+        flat = lp.reshape(12, m)
+        flat -= flat.max(axis=0, keepdims=True)
+        w = np.exp(flat)
+        w /= w.sum(axis=0, keepdims=True)
+        w_u = w.reshape(4, 3, m).sum(axis=1)
+
+    post_z = np.stack([w_u[0], w_u[1] + w_u[2], w_u[3]], axis=0)
+    pred_draw = np.clip(error + s * (0.5 * post_z[1] + post_z[2]), _EPS, 1.0 - _EPS)
+    return pred_draw, post_z, w_u
+
+
+def diploid_genotype_brier_3state(post_z: np.ndarray, true_dosage: np.ndarray) -> np.ndarray:
+    """Multiclass Brier score across diploid genotype states `Z in {0, 1, 2}`."""
+    pz = np.asarray(post_z, dtype=np.float64)
+    y = np.asarray(true_dosage, dtype=np.int8)
+    oh = np.stack([(y == 0).astype(np.float64), (y == 1).astype(np.float64), (y == 2).astype(np.float64)], axis=0)
+    return ((pz - oh) ** 2).sum(axis=0)
+
+
+def diploid_genotype_logloss_3state(post_z: np.ndarray, true_dosage: np.ndarray) -> np.ndarray:
+    """Multiclass negative log-likelihood across diploid genotype states `Z in {0, 1, 2}`."""
+    pz = np.clip(np.asarray(post_z, dtype=np.float64), _EPS, 1.0)
+    y = np.asarray(true_dosage, dtype=np.int64)
+    return -np.log(pz[y, np.arange(len(y))])
+
+
+def diploid_het_brier(post_z: np.ndarray, true_dosage: np.ndarray) -> np.ndarray:
+    """Binary Brier score for recovering parental heterozygotes (`Z == 1`)."""
+    p_het = np.clip(np.asarray(post_z[1], dtype=np.float64), _EPS, 1.0 - _EPS)
+    y_het = (np.asarray(true_dosage, dtype=np.int8) == 1).astype(np.float64)
+    return (p_het - y_het) ** 2
+
+
+def block_het_pair_phase_concordance(
+    post_ordered: np.ndarray,
+    true_g_a: np.ndarray,
+    *,
+    min_conf: float = 0.05,
+) -> tuple[int, int]:
+    """Label-invariant pairwise cis/trans phase concordance across true parental heterozygotes.
+
+    Given `post_ordered` of shape `(4, H)` over `[(0,0), (0,1), (1,0), (1,1)]` restricted to
+    `H` true parental heterozygous sites with known ordered ground-truth copy-A allele
+    `true_g_a in {0, 1}`, computes `phi = P(1,0) / (P(0,1) + P(1,0))`, retains sites with
+    `|phi - 0.5| >= min_conf`, and returns `(n_concordant_pairs, n_total_pairs)` checking
+    whether `(phi[i] > 0.5) == (phi[j] > 0.5)` matches `true_g_a[i] == true_g_a[j]`.
+    """
+    po = np.asarray(post_ordered, dtype=np.float64)
+    ga = np.asarray(true_g_a, dtype=np.int8)
+    denom = np.maximum(po[1] + po[2], 1e-12)
+    phi = po[2] / denom
+    keep = np.abs(phi - 0.5) >= float(min_conf)
+    n_k = int(keep.sum())
+    if n_k < 2:
+        return 0, 0
+    pred_bit = (phi[keep] > 0.5).astype(np.int8)
+    true_bit = ga[keep]
+    # Concordant pair iff (pred_i == pred_j) == (true_i == true_j), equivalent to
+    # (pred_i ^ true_i) == (pred_j ^ true_j) — computable in O(H) time!
+    match_flag = int((pred_bit == true_bit).sum())
+    mismatch_flag = n_k - match_flag
+    n_total = n_k * (n_k - 1) // 2
+    n_conc = match_flag * (match_flag - 1) // 2 + mismatch_flag * (mismatch_flag - 1) // 2
+    return int(n_conc), int(n_total)
+
+
 def flank_opposite_copy_check(
     focal_flank: np.ndarray,
     rel_flank: np.ndarray,

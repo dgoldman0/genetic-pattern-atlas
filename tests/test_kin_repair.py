@@ -8,13 +8,17 @@ import numpy as np
 from pattern_atlas.models.kin_repair import (
     bernoulli_brier,
     bernoulli_logloss,
+    block_het_pair_phase_concordance,
     classify_sibling_copy_groups,
     combine_focal_em_and_kin,
     component_cluster_bootstrap_diff,
     coparent_conditioned_parent_posterior,
     copy_state_parent_posterior,
+    diploid_genotype_brier_3state,
+    diploid_het_brier,
     exchangeable_parent_posterior,
     flank_opposite_copy_check,
+    ordered_two_copy_parent_posterior,
 )
 
 
@@ -166,6 +170,46 @@ class KinRepairModelTests(unittest.TestCase):
         comp_null = {i: ((0.060 if i < 10 else 0.066) * 100, 0.063 * 100, 100) for i in range(20)}
         res_null = component_cluster_bootstrap_diff(comp_null, n_boot=500, seed_label="null")
         self.assertGreater(res_null["p_a_lt_b"], 0.20)
+
+    def test_diploid_two_copy_phasing_breaks_marginal_symmetry_tie(self):
+        rng = np.random.default_rng(606)
+        n_blocks, m = 120, 80
+        b3_exch = b3_copy = bhet_exch = bhet_copy = 0.0
+        conc_copy = tot_copy = conc_exch = tot_exch = 0
+        for _ in range(n_blocks):
+            p = rng.uniform(0.15, 0.45, size=m)
+            uA, uB = rng.binomial(1, p).astype(np.int8), rng.binomial(1, p).astype(np.int8)
+            vA, vB = rng.binomial(1, p).astype(np.int8), rng.binomial(1, p).astype(np.int8)
+            z_true = uA + uB
+            cp_draw = np.where(rng.random(m) < 0.5, vA, vB).astype(np.int8)
+            # Two opposite-copy children (child 0 gets uA, child 1 gets uB)
+            c0 = np.where(rng.random(m) < 0.5, uA, vA).astype(np.int8)
+            c1 = np.where(rng.random(m) < 0.5, uB, vB).astype(np.int8)
+            ch = np.stack([c0, c1], axis=0)
+
+            _, pz_exch, po_exch = ordered_two_copy_parent_posterior(ch, None, p, coparent_draw=cp_draw)
+            _, pz_copy, po_copy = ordered_two_copy_parent_posterior(
+                ch, ["best", "opp_copy"], p, coparent_draw=cp_draw, switch_prob=0.05
+            )
+            b3_exch += float(diploid_genotype_brier_3state(pz_exch, z_true).sum())
+            b3_copy += float(diploid_genotype_brier_3state(pz_copy, z_true).sum())
+            bhet_exch += float(diploid_het_brier(pz_exch, z_true).sum())
+            bhet_copy += float(diploid_het_brier(pz_copy, z_true).sum())
+
+            het = z_true == 1
+            if int(het.sum()) >= 2:
+                cc, tt = block_het_pair_phase_concordance(po_copy[:, het], uA[het], min_conf=0.05)
+                conc_copy += cc
+                tot_copy += tt
+                ce, te = block_het_pair_phase_concordance(po_exch[:, het], uA[het], min_conf=0.05)
+                conc_exch += ce
+                tot_exch += te
+
+        self.assertLess(b3_copy, b3_exch)
+        self.assertLess(bhet_copy, bhet_exch)
+        self.assertEqual(tot_exch, 0)  # Exchangeable is identically symmetric (phi == 0.5 -> zero phased pairs)
+        self.assertGreater(tot_copy, 500)
+        self.assertGreater(conc_copy / tot_copy, 0.78)
 
 
 if __name__ == "__main__":
