@@ -11,6 +11,7 @@ Each audit below records its design, controls, numerical outputs, and decisions.
 | Genome-wide compact predictive cores (`mini-Y`) and ancient diploid copy placement | [MINI_Y_SURVEY.md](MINI_Y_SURVEY.md) and [MINI_Y_DIPLOID.md](MINI_Y_DIPLOID.md) |
 | Copy-constrained close-kin sparsity repair, trio controls, and Karasuk-3 diploid phasing | [KIN_REPAIR.md](KIN_REPAIR.md) ([design](KIN_REPAIR_DESIGN.md)) and [DIPLOID_KIN_PHASING.md](DIPLOID_KIN_PHASING.md) |
 | Archaic hominin and ancestral outgroup classification, companion discovery, and trajectories | [ARCHAIC.md](ARCHAIC.md) ([design](ARCHAIC_DESIGN.md)), [ARCHAIC_TRAJECTORIES.md](ARCHAIC_TRAJECTORIES.md), and [archaic_supplement.json](archaic_supplement.json) |
+| Gene overlap, biological pathways, and recurrence of archaic-associated patterns in later burials | [ARCHAIC_RETENTION.md](ARCHAIC_RETENTION.md) ([design](ARCHAIC_RETENTION_DESIGN.md)) |
 | Cis hitchhiking, phase-pinning, recombination controls, and sweep tests | [SWEEPS.md](SWEEPS.md) ([design](SWEEPS_DESIGN.md)) |
 
 ## Temporal persistence, turnover, and directional dynamics
