@@ -1,22 +1,23 @@
 # Genetic Pattern Atlas Guide
 
+This guide covers the core workflows for Genetic Pattern Atlas: deciding which questions belong in the pattern store versus upstream person networks, verifying and querying a `schema: 1` store with the zero-dependency CLI, reading competing copies and flanking extensions accurately, and running reproducible builds from pinned public inputs.
+
 ## 1. Match your question to the right tool
 
-Start with the evidence you have.
+Genetic Pattern Atlas is **pattern-centric**; upstream [genetic-networks](https://github.com/dgoldman0/genetic-networks) and [genetic-network-discovery](https://github.com/dgoldman0/genetic-network-discovery) are **person-centric**. Choosing the right entry point gives you the strongest signal directly:
 
-| Starting point | What to do |
-|---|---|
-| A locus or a set of alleles | [Find patterns in the region](#3-search-patterns-by-genomic-locus-or-builder). Inspect their components, alternatives and flanks. |
-| A pattern that recurs in several periods | Use [`history`](HISTORY.md#build-and-query) to compare dated observations and recover the source for each proposed relationship. A vertex can belong to several patterns. |
-| A person, family or measured segment | Look up identities, holds, relatives and measured intervals in [Genetic Networks](https://github.com/dgoldman0/genetic-networks/blob/main/GUIDE.md). Use [Discovery](https://github.com/dgoldman0/genetic-network-discovery/blob/main/GUIDE.md) to test pedigree paths or compare chromosome assignments. |
+- **Use Genetic Pattern Atlas when asking about loci and haplotypes:** which competing chromosome copies occupy a 6–12 cM locus, what alleles co-travel along each copy (for predicting withheld or missing markers), and which 0.5 cM population haplotypes nest inside (`contains_scale`) or branch off the flanks (`flank_short_ld_*`, `cross_scale_branch`) of a specific copy—especially when rescuing sparse observations.
+- **Use `genetic-networks` and `genetic-network-discovery` when asking about people and pedigrees:** who shares measured IBD segments with whom, ranking closest pairwise donors inside dense hubs, reconciling specimen identities or holds, and reconstructing multi-generation family trees.
 
 ### Bringing known person relationships into a pattern-centered atlas
 
-Match each person's registry `master_id` to the [person query](#5-look-up-biological-person-provenance). Keep repeated assays together and use the family records to group relatives before counting independent observations.
+When pairing read-only pedigrees and measured IBD segments from `genetic-networks` with `Genetic Pattern Atlas` ([audits/PERSISTENCE_SCALE.md](audits/PERSISTENCE_SCALE.md)), match each individual's registry `master_id` through the [person query](#5-look-up-biological-person-provenance), keep repeated assays grouped, and account for connected family units before counting independent observations. Known relationships play two distinct roles depending on physical linkage:
 
-* **For one chromosome**, inspect `competing_vertices` and the markers that distinguish the alternatives. A relative can supply an observation missing in the target. Check whether both assignments still fit before attributing that observation to a particular parental copy.
-* **For several chromosomes**, use the same people and periods for each constituent. Count people who meet both carrier criteria separately from families in which different members carry different parts. Pool siblings when the question concerns which of a parent's alleles the children collectively retained.
-* **For a subgroup**, use `history` to find its enclosing patterns. Compare predictions from the subgroup and the larger combination on the same withheld markers and families.
+- **Single-chromosome (`cis`) observational lens and copy anchor:** Because linked alleles travel on one physical copy, relatives sharing a segment supply overlapping observations of that same copy. Inspect `competing_vertices` and their distinguishing markers alongside family evidence to counter sparse coverage, test whether alleles sit on one parental copy or split across maternal and paternal copies, and separate physical inheritance (`S0_copy`, staying coherent across kin buried at different sites) from shared cemetery background (`S4`).
+- **Multi-chromosome (`trans`) calibration ruler and boundary detector:** Across unlinked chromosomes, independent assortment shuffles constituents every generation. Evaluate every constituent on the same individuals and periods, separating individuals who carry both parts from families whose members carry different parts. Pooling a parent's children recovers more of a sparsely sequenced parent's carried parts through passive Mendelian segregation (a lift also shown by matched uncorrelated chromosome sets), without creating family-level cohesion beyond shared ancestry. Contrasting related lineages against unrelated cemetery and regional peers instead pins the social scale where an unlinked constellation actually persists—across a broad regional population (`S5_population`), inside a marriage-bounded community (`S4_community`), or transiently inside incoming lineages within a transitioning settlement before intermarriage blends them.
+- **Evidence boundary:** Treat known person relationships as observational leverage and scale calibration—never as independent support that separate loci co-evolved or travel together.
+
+For questions about a pattern through time—including comparing a nested subgroup against its enclosing patterns on the same withheld markers and families—use [the `history` command](HISTORY.md#build-and-query). A catalog vertex can belong to several overlapping patterns, and `history` retrieves their dated assessments, source records, and proposed relationships across studies.
 
 ## 2. Verify a store before reading it
 
@@ -89,7 +90,7 @@ pattern-atlas inspect "$STORE" --vertex vtx_a1e3c82564d74155 --relation contains
 pattern-atlas observations "$STORE" --vertex vtx_a1e3c82564d74155 --role catalog --all --limit 0
 ```
 
-The last command returns one JSON record per catalog representative. To estimate how often both flanks accompany the middle, count rows with `in_comparison` true, then count how many of those rows have `match` true. The denominator includes only people who match the middle and have usable observations on both sides.
+On chromosome 12 between 88 and 89.5 centimorgans, this three-part combination has 24 matches among 415 catalog representatives who match the middle and have usable observations on both sides. The last command returns one JSON record per catalog representative. Count rows with `in_comparison` true to recover 415 and rows with `match` true to recover 24. The [population report](audits/POPULATION.md) explains the comparison and the limits of this result.
 
 By default `observations` returns up to 25 matching people. Use `--all` for nonmatches and abstentions too, `--limit 0` to read every qualifying row or `--person-id` to see one participant's evidence regardless of support. Template scores are mixture weights. An observed allele pair has a binary score. A missing score leaves the match unknown. Reference and long-core fitting rows can be inspected separately, and only `--role catalog` reproduces local discovery.
 
@@ -97,7 +98,7 @@ Inspect a component directly to see its `local_cooccurrence` links. A combinatio
 
 ### Query the mini-Y survey
 
-The [survey](audits/MINI_Y_SURVEY.md) admits a local allele pattern when the other positions predict each hidden allele in separate ancient families. Use the full catalog with the companion report and tables in `audits/`. The first command filters for new definitions with support on phased modern chromosomes. The second looks for any admitted definition that overlaps the given inclusive GRCh37 interval. The last two inspect a definition and one of the original two-marker leads.
+The [survey](audits/MINI_Y_SURVEY.md) admits a local allele pattern when the other positions predict each hidden allele in separate ancient families. Use the full catalog with the companion report and tables in `audits/`. The first command lists 21 new definitions that also have support on phased modern chromosomes. The second looks for any admitted definition that overlaps the given inclusive GRCh37 interval. The last two inspect a definition and one of the original two-marker leads.
 
 ```sh
 STORE=work/archives/atlas-catalog/store
@@ -110,13 +111,13 @@ pattern-atlas cores "$STORE" "$REPORT" --id rcl_17fa7136388c8a21
 
 `novel` excludes marker sets contained within either earlier catalog. A phase value of `NA` means that one or more positions could not be aligned in the modern panel. A strict call requires strong model support and can lack measurements. An exact observation requires the proposed allele at every position in one person. The ancient assay can sample either parental chromosome at each position.
 
-Add `--evidence "$EVIDENCE"` to either lookup to read the [archived tests](audits/MINI_Y_SURVEY_REPRODUCE.md#recover-the-detailed-evidence). For a pair this returns the proposed extensions and their individual results. For a core it returns the hidden-marker comparisons and any local trees. To inspect a candidate outside the supplement, supply its chromosome as well. Use the split records to compare the evidence in phased modern chromosomes with the ancient observations.
+Add `--evidence "$EVIDENCE"` to either lookup to read the [archived tests](audits/MINI_Y_SURVEY_REPRODUCE.md#recover-the-detailed-evidence). For a pair this returns the proposed extensions and their individual results. For a core it returns the hidden-marker comparisons and any local trees. To inspect a candidate outside the supplement, supply its chromosome as well. For example, the following candidate has a replicated modern split and only one ancient carrier with both tags observed.
 
 ```sh
 pattern-atlas cores "$STORE" "$REPORT" --chrom 1 --id core_e495f1e545b4446ce50e --evidence "$EVIDENCE"
 ```
 
-Use the [diploid archive](audits/MINI_Y_DIPLOID_REPRODUCE.md#recover-the-observations) to see which exact patterns the ancient genotypes place on a single copy. The first example retrieves a chromosome 8 core. The second retrieves a proposed extension from the [two-marker leads](audits/mini_y_diploid_pairs.tsv). The third shows a paternal assignment of one state of a modern branch.
+Use the [diploid archive](audits/MINI_Y_DIPLOID_REPRODUCE.md#recover-the-observations) to see which exact patterns the ancient genotypes place on a single copy. The first example retrieves the chromosome 8 core observed at Buffa. The second retrieves a proposed extension from the [two-marker leads](audits/mini_y_diploid_pairs.tsv). The third shows a paternal assignment of one state of a modern branch.
 
 ```sh
 pattern-atlas cores "$STORE" "$REPORT" --id core_e7d3be93c41f90cc7e92 --diploid "$DIPLOID"
@@ -126,7 +127,7 @@ pattern-atlas cores "$STORE" "$REPORT" --chrom 20 --id core_6d728ebe088d24c80851
 
 Within `diploid.core`, direct, read-based and ambiguous counts use one representative per connected group. Family transmissions and imputed copies can overlap those observations. In `diploid.splits`, each four-element list follows the order 00, 01, 10, 11 after orienting both markers. A person can admit more than one possible assignment. Use `old_corrected` for the [corrected historical counts](audits/MINI_Y_DIPLOID.md#correction-to-the-earlier-historical-counts). The earlier ledger remains available as `old_recorded`. The Python equivalent is `survey.inspect(key, chrom=chrom, diploid=folder)` with a `Path` to the archive.
 
-In Python, `CoreCatalog(Catalog.open(store), report).graph()` builds a separate [history graph](HISTORY.md) from the two paths. Import `CoreCatalog` from `pattern_atlas.cores` and `Catalog` from `pattern_atlas.history`. For each marker state with exact observations, the timeline records the earliest and latest sample mean dates. Use the individual records to check coverage between those dates.
+In Python, `CoreCatalog(Catalog.open(store), report).graph()` builds a separate [history graph](HISTORY.md) from the two paths. Import `CoreCatalog` from `pattern_atlas.cores` and `Catalog` from `pattern_atlas.history`. The graph includes 47 marker states and 46 timelines with exact observations. Each timeline records the earliest and latest sample mean dates. Intermediate years remain unassigned and the graph contains no proposed ancestors.
 
 ## 4. Inspect competing copies and cross-scale edges
 
@@ -167,17 +168,14 @@ Read three fields together when interpreting person rows:
 
 ## 6. Interpret benchmark metrics and practical scope
 
-For an evaluation build, open `build_report.json` to check the split and `eval_cores.tsv` to compare methods on the same cores. Choose the score that measures your intended use.
+When reading `build_report.json`, `eval_cores.tsv`, or the [autosomal evidence audit](audits/AUTOSOMES.md), interpret each metric according to the exact question it measures:
 
-| Task | Fields and interpretation |
-|---|---|
-| Predict withheld alleles | Compare the Brier scores `brier_ref`, `brier_cons`, `brier_mp_loo`, `brier_mc_loo` and `brier_mc_blend_loo`. Lower scores indicate smaller probability errors on withheld 1 cM blocks. |
-| Test whether a flank improves ranking | Compare `auc_sp_mc_net` with `auc_sp_gated_flank_net` and `auc_mc_sum_net` with `auc_fu_gated_flank_net`. The gated scores add positive support on either flank of the selected copy. |
-| Recover regional nominations | Compare `auc_pc_net`, `auc_cons_net`, `auc_mc_sum_net` and `auc_mp_net`. A higher area under the curve indicates better ranking of the original nominations. Check physical transmission with family or phased observations. |
-
-Before combining vertices, call `store.check_disjoint_evidence(vertex_ids)` to identify shared evidence blocks. Check nearby windows for overlapping markers and contributions from the same upstream screen.
-
-Use a benchmark build for held-out scores. The [descriptive catalog](OPERATIONS.md#local-pattern-catalog) uses all eligible contributors under its review rules. Its records identify the source maps and review criteria for each pattern.
+- **Withheld allele Brier scores (`brier_ref`, `brier_cons`, `brier_mp_loo`, `brier_mc_loo`, `brier_mc_blend_loo`):** Test local pattern quality directly on held-out genotypes via strict leave-one-1cM-block-out prediction. Across the 22-autosome benchmark (`230` evaluated cores), competing components lowered error by ~`7.3%` vs. consensus on multi-component cores (`n = 61`), and the discovery-calibrated interior blend (`65%` core / `35%` interior) lowered error by ~`2.9%` vs. consensus overall while matching the strongest single donor (`0.09857` vs. `0.09867`).
+- **One-sided flanking continuation (`auc_sp_mc_net` → `auc_sp_gated_flank_net`, `auc_mc_sum_net` → `auc_fu_gated_flank_net`):** Adds `max(0, flank_left) + max(0, flank_right)` matched to the top-scoring copy so a recombinant flank leaves strong core support intact. Flank rescue delivers its strongest lift on low-signal or masked cores (`+0.0582` mean AUC where baseline `< 0.85`), while already-high cores (`>= 0.85`) remain flat.
+- **Same-network nomination AUC (`auc_pc_net`, `auc_cons_net`, `auc_mc_sum_net`, `auc_mp_net`):** Compares retrieval of regional screening nominations against LOCO `PC1..PC10`, single consensus, and the strongest pairwise donor. Because regional nominations come largely from broad screening windows (`228/295` baseline candidates and `6/295` half-core measured overlaps across `53` individuals in the autosomal benchmark), read AUC as regional retrieval performance; independent family or phased records support claims about physical transmission, and pairwise search in Discovery remains the direct baseline for person-level donor ranking.
+- **Disjoint evidence across vertices:** Call `store.check_disjoint_evidence(vertex_ids)` before combining evidence across vertices to identify shared `EvidenceBlock` IDs, and check overlapping markers and shared upstream screens whenever combining nearby windows.
+- **Benchmark coverage vs. descriptive catalog scope:** The 5-role benchmark allocates half of eligible IBD contributors to `fit` (`2,152` long cores across 22 autosomes) to preserve held-out evaluation. The [descriptive catalog](OPERATIONS.md#local-pattern-catalog) includes all eligible contributors under its review rules and projects alternate maps using physical coordinates. Each pattern records the review criteria used to fit it.
+- **Cis hitchhiking and phase-pinning vs. natural selection:** Across `atlas-catalog`, disjoint cross-block cis prediction (`159/286` rare clusters, `410/919` `local_combination`s) and monotonic diploid homozygote phase-pinning (`590/757` posterior-weighted, `82/134` strict `P(Z=2) >= 0.80`) replicate genome-wide in held-out families ([audits/SWEEPS.md](audits/SWEEPS.md)). Treat that persistence as evidence of unbroken physical chromosome transmission driven broadly by finite recombination, structural/pericentromeric barriers, and demographic founder or admixture ribbons—not automatic evidence of natural selection. Attributing an individual locus to an ecological sweep or balancing regime requires pairing intact linkage with local recombination-rate (`cM/Mb`) and transversion-density controls, structural exclusion, ancestry-adjusted (`LOCO PC1..PC10`) temporal trajectories, or regionally exclusive `K = 2` divergence.
 
 ## 7. Build a multi-scale store
 

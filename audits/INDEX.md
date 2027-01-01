@@ -1,34 +1,34 @@
-# Research on the pattern catalog
+# Research index for the pattern catalog
 
-Each report describes the observations, controls and decisions for its question. The [historical validation studies](../STUDIES.md) cover the earlier experiments. See [catalog operations](../OPERATIONS.md) for the verified inputs and replay instructions.
+Each audit below records its design, controls, numerical outputs, and decisions. Earlier development experiments live in the [16 sealed validation studies](../STUDIES.md), and exact bundle pins and replay instructions live in [OPERATIONS.md](../OPERATIONS.md).
 
-## Predicting an allele or identifying a chromosome copy
+## Single-chromosome prediction, copy resolution, and selection controls
 
-| Question | Evidence |
+| Topic | Reports and designs |
 |---|---|
-| Which observations enter the catalog? | [Input checks](POPULATION_INPUTS.md) and [population survey](POPULATION.md) |
-| How well do local templates and longer segments predict withheld alleles? | [Autosomal comparisons](AUTOSOMES.md) and [two-copy recognition](RECOGNITION.md) |
-| Which compact patterns predict each of their alleles in turn? | [Genome-wide survey](MINI_Y_SURVEY.md) and [ancient chromosome assignments](MINI_Y_DIPLOID.md) |
-| What distinguishes linked alleles from a signal of selection? | [Sweeps and divergent haplotypes](SWEEPS.md) and [design](SWEEPS_DESIGN.md) |
+| Catalog inputs, marker-grid repair, and 22-autosome descriptive survey | [POPULATION_INPUTS.md](POPULATION_INPUTS.md) and [POPULATION.md](POPULATION.md) |
+| Multi-scale withheld-allele prediction and two-copy recognition | [AUTOSOMES.md](AUTOSOMES.md) and [RECOGNITION.md](RECOGNITION.md) |
+| Genome-wide compact predictive cores (`mini-Y`) and ancient diploid copy placement | [MINI_Y_SURVEY.md](MINI_Y_SURVEY.md) and [MINI_Y_DIPLOID.md](MINI_Y_DIPLOID.md) |
+| Cis hitchhiking, phase-pinning, recombination controls, and sweep tests | [SWEEPS.md](SWEEPS.md) ([design](SWEEPS_DESIGN.md)) |
 
-## Following a pattern through time
+## Temporal persistence, turnover, and directional dynamics
 
-Start with the [research questions](PATTERN_QUESTIONS.md), then use the [history graph](../HISTORY.md) to follow a pattern across studies. The [interactive biographies](pattern_lives.html) and [topology viewer](topology.html) show the periods and parts of each group.
+Start with the [pattern-centered research plan](PATTERN_QUESTIONS.md) and the [cumulative history graph](../HISTORY.md), or browse the [interactive pattern biographies](pattern_lives.html) and [topology viewer](topology.html).
 
-| Question | Evidence |
+| Topic | Reports and designs |
 |---|---|
-| How long does a pattern remain recognizable? | [Haplotype biographies](BIOGRAPHIES.md), [branch longevity](AUTOSOMAL_BRANCHES.md) ([design](AUTOSOMAL_BRANCHES_DESIGN.md)) and [replacement of constituents](IDENTITY_HORIZON.md) ([design](IDENTITY_HORIZON_DESIGN.md)) |
-| Which parts of an earlier association remain together? | [Transfer across periods](CONCORDANCE.md), [population replacement simulations](CONCORDANCE_STRESS.md) and [overlapping groups](OVERLAP.md) |
-| What changes when the search starts with later samples? | [Modern groups traced backwards](MODERN_BACKWARD.md), [forward and backward prediction](RETRODICTION.md) ([design](RETRODICTION_DESIGN.md)) and [sampling limits](PATTERN_QUESTIONS.md#what-a-backward-search-can-miss) |
-| Which subgroups stay together or acquire new partners? | [Modularity and partner reuse](MODULARITY_FATE.md) ([design](MODULARITY_FATE_DESIGN.md)) and [patterns within patterns](INTERNAL_PATTERNS.md) |
+| Lifespans, millennial branch longevity, and constituent replacement horizons | [BIOGRAPHIES.md](BIOGRAPHIES.md), [AUTOSOMAL_BRANCHES.md](AUTOSOMAL_BRANCHES.md) ([design](AUTOSOMAL_BRANCHES_DESIGN.md)), and [IDENTITY_HORIZON.md](IDENTITY_HORIZON.md) ([design](IDENTITY_HORIZON_DESIGN.md)) |
+| Cross-period association transfer, population replacement stress tests, and overlapping groups | [CONCORDANCE.md](CONCORDANCE.md), [CONCORDANCE_STRESS.md](CONCORDANCE_STRESS.md), and [OVERLAP.md](OVERLAP.md) |
+| Backward modern-anchored searches, forward-vs.-backward retrodiction, and sampling limits | [MODERN_BACKWARD.md](MODERN_BACKWARD.md), [RETRODICTION.md](RETRODICTION.md) ([design](RETRODICTION_DESIGN.md)), and [sampling boundaries](PATTERN_QUESTIONS.md#what-a-backward-search-can-miss) |
+| Prospective modularity, partner reuse, and nested predictive sub-modules | [MODULARITY_FATE.md](MODULARITY_FATE.md) ([design](MODULARITY_FATE_DESIGN.md)) and [INTERNAL_PATTERNS.md](INTERNAL_PATTERNS.md) |
 
-## Comparing families and populations across chromosomes
+## Multi-chromosome structure across families and populations
 
-| Question | Evidence |
+| Topic | Reports and designs |
 |---|---|
-| How often do the same people carry several parts? | [Pattern biographies](PATTERN_LIVES.md), [family and community comparisons](PERSISTENCE_SCALE.md) and [design](PERSISTENCE_SCALE_DESIGN.md) |
-| What explains the recurrence of a group? | [Three-chromosome prediction](MINI_Y.md) and [test with each person's total fixed](MINI_Y_FORMATION.md) |
-| Which histories can sparse observations distinguish? | [Simulation benchmark](EVOLUTION_BENCHMARK.md) and [empirical comparisons](EVOLUTION.md) ([design](EVOLUTION_DESIGN.md)) |
-| How do groups overlap and nest? | [Hierarchy](HIERARCHICAL.md) ([design](HIERARCHICAL_DESIGN.md)), [topology](TOPOLOGY.md) and [weighted hypergraphs](HYPERGRAPH.md) ([design](HYPERGRAPH_DESIGN.md)) |
+| Empirical multi-chromosome biographies and `S0`–`S5` biological/social persistence scale | [PATTERN_LIVES.md](PATTERN_LIVES.md) and [PERSISTENCE_SCALE.md](PERSISTENCE_SCALE.md) ([design](PERSISTENCE_SCALE_DESIGN.md)) |
+| Three-chromosome mini-Y recurrence and degree-controlled formation nulls | [MINI_Y.md](MINI_Y.md) and [MINI_Y_FORMATION.md](MINI_Y_FORMATION.md) |
+| Competing evolutionary history benchmarks and empirical ancient-archive tracking | [EVOLUTION_BENCHMARK.md](EVOLUTION_BENCHMARK.md) and [EVOLUTION.md](EVOLUTION.md) ([design](EVOLUTION_DESIGN.md)) |
+| Self-nesting hierarchies, four-chromosome topology, and weighted hypergraphs | [HIERARCHICAL.md](HIERARCHICAL.md) ([design](HIERARCHICAL_DESIGN.md)), [TOPOLOGY.md](TOPOLOGY.md), and [HYPERGRAPH.md](HYPERGRAPH.md) ([design](HYPERGRAPH_DESIGN.md)) |
 
-The [research plan](PATTERN_QUESTIONS.md#deferred-research-decision--continuous-pattern-differentiation) records when to reconsider continuous differentiation.
+See the [research plan](PATTERN_QUESTIONS.md#deferred-research-decision--continuous-pattern-differentiation) for the trigger conditions governing deferred work on continuous pattern differentiation.
