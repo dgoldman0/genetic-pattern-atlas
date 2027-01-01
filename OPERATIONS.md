@@ -4,17 +4,27 @@ This document covers compute execution discipline, deterministic build verificat
 
 ## Numerical environment
 
-The seven read-only commands need only the core package. For new builds use [Discovery revision `cf2993e9baef8b4f8733fd94149068c3627b5eda`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda). It supplies Genetic Network Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
+The seven read-only commands need only the core package. For new builds use Discovery revision `c8ce6a219d297095e39413d5c6535008dccb0912`. It supplies Genetic Network Discovery 0.10.0, Genetic Kinship 0.2.7 and Adaptive Kinship 0.6.0. The compute extra pins those packages and pulls in NumPy and SciPy. Historical studies retain their own software pins.
 
 Set `DISCOVERY` to a local copy of the Discovery repository containing that revision. From the atlas root, in a fresh Python environment, export the source to an empty working directory and install the three projects together.
 
 ```sh
 mkdir -p work
 TOOLKIT=$(mktemp -d "$PWD/work/toolkit.XXXXXXXX")
-git -C "$DISCOVERY" archive cf2993e9baef8b4f8733fd94149068c3627b5eda | tar -xf - -C "$TOOLKIT"
+git -C "$DISCOVERY" archive c8ce6a219d297095e39413d5c6535008dccb0912 | tar -xf - -C "$TOOLKIT"
 python3 -m pip install "$TOOLKIT" "$TOOLKIT/genetic_kinship" "$TOOLKIT/adaptive_kinship" '.[compute]'
 python3 -m pip check
 ```
+
+To install from wheels, set `WHEELS` to the directory containing the four project wheels. Supply NumPy 2.5.5 and SciPy 1.18.1 for the archived tests on CPython 3.13.18. With all six wheels in the same directory, run the following from outside the source trees in a fresh environment.
+
+```sh
+python3 -m pip install --no-index --find-links "$WHEELS" \
+  'genetic-pattern-atlas[compute]==0.1.1rc1' numpy==2.5.5 scipy==1.18.1
+python3 -m pip check
+```
+
+For the December test suite, Atlas `b90b90377d4677712d65879408fa621631518c24` and Discovery `ffe1594e551a1f5f306ce1114f6decdd2987febe` work together on that runtime. The older Discovery 0.9.0 wheel lacks the component and regression functions used by those tests. Python 3.11.18 also sums some archived prediction losses differently, even with third-party packages disabled. Keep the original totals for exact comparisons.
 
 The source tree also works on `PYTHONPATH` in an existing numerical environment. Use a fresh Adaptive Kinship background checkpoint with this revision. The toolkit's implementation digest changed. The atlas uses Genetic Kinship's integrated reference model for every build.
 
@@ -96,7 +106,7 @@ The [mini-Y survey replay](audits/MINI_Y_SURVEY_REPRODUCE.md) specifies its own 
 
 #### Reproduce the local graph and family check
 
-Use the [pinned compute packages](#numerical-environment) on a Linux compute host. The verified builds used Python 3.13.18 and NumPy 2.5.5. Set `REGISTRY` to the Genetic Networks checkout and `ARCHIVE` to a directory containing the original `atlas-catalog-v2/store` and `atlas-autosomes-v1/store`. Both remain read-only. Set `OUT` to a fresh output directory. The builder requires a new directory for each run.
+For a byte comparison with the archived reports, use Atlas `9b93941c295798e10fd91605eccc40fdbedc81c2` and [Discovery `cf2993e`](https://github.com/dgoldman0/genetic-network-discovery/tree/cf2993e9baef8b4f8733fd94149068c3627b5eda) on a Linux compute host. That checkout pins Discovery 0.8.5, Genetic Kinship 0.2.5 and Adaptive Kinship 0.4.1. The verified builds used Python 3.13.18 and NumPy 2.5.5. New builds record their own software versions. Set `REGISTRY` to the Genetic Networks checkout and `ARCHIVE` to a directory containing the original `atlas-catalog-v2/store` and `atlas-autosomes-v1/store`. Both remain read-only. Set `OUT` to a fresh output directory. The builder requires a new directory for each run.
 
 ```sh
 set -eu
@@ -159,7 +169,7 @@ SOURCE=$(mktemp -d "$PWD/work/evolution.XXXXXXXX")
 git archive 79d7120 pattern_atlas audits | tar -xf - -C "$SOURCE"
 ```
 
-On the compute host, set `SOURCE` to the exported directory and `ARCHIVE` to the archive root. Use the [pinned numerical environment](#numerical-environment) with absolute paths for all inputs. Compare the output with the report in the same export.
+On the compute host, set `SOURCE` to the exported directory and `ARCHIVE` to the archive root. Use the [archived catalog environment](#reproduce-the-local-graph-and-family-check) with absolute paths for all inputs. Compare the output with the report in the same export.
 
 ```sh
 set -eu

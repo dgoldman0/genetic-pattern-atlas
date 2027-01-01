@@ -1,22 +1,22 @@
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77.0.3"]
 build-backend = "setuptools.build_meta"
 
 [project]
 name = "genetic-pattern-atlas"
-version = "0.1.0"
+version = "0.1.1rc1"
 description = "Pattern-centric haplotype graph store, query CLI, and pluggable multi-scale builders for historical DNA."
 readme = "README.md"
 requires-python = ">=3.10"
-license = {text = "MIT"}
+license = "MIT"
 dependencies = []
 
 [project.optional-dependencies]
 compute = [
     "numpy>=1.24",
-    "genetic-network-discovery==0.8.5",
-    "genetic-kinship==0.2.5",
-    "adaptive-kinship==0.4.1",
+    "genetic-network-discovery==0.10.0",
+    "genetic-kinship==0.2.7",
+    "adaptive-kinship==0.6.0",
 ]
 
 [project.scripts]

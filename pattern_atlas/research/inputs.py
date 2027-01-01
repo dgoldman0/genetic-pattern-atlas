@@ -12,12 +12,13 @@ from ..adapters.discovery import (
     CATALOG_REVIEW_PRESETS, file_sha256, load_packed_panel, physical_regions,
     read_intervals, screen_catalog_release, toolkit_versions,
 )
-from ..builders.inputs import CHROMS, COLLECTION, GRID, PINS, VERSIONS
+from ..builders.inputs import CHROMS, COLLECTION, GRID, PINS
 from ..builders.partition import check_partition, partition_catalog_release
 from .cohorts import Cohort, assemble_cohort
 from .pins import STORE_MANIFEST_PIN
 
-TOOLKIT_PIN = VERSIONS
+# The archived catalog records its own toolkit even when new builds use newer wheels.
+TOOLKIT_PIN = {"adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5"}
 REVIEW_POLICY = "catalog_with_udg_damage"
 
 

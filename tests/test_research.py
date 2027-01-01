@@ -177,11 +177,14 @@ class CatalogTests(unittest.TestCase):
             load.assert_not_called()
 
     def test_strict_toolkit_pin_opt_in_preserves_data_digests(self):
+        from pattern_atlas.builders.inputs import VERSIONS as newer
         from pattern_atlas.research import inputs
 
         pins = {"manifest.json": inputs.STORE_MANIFEST_PIN, "checksums.tsv": inputs.COLLECTION,
                 "markers.snp": inputs.GRID, **inputs.PINS["catalog"]}
-        newer = {"adaptive_kinship": "0.5.0", "genetic_network": "0.9.0", "genetic_kinship": "0.2.6"}
+        self.assertEqual(inputs.TOOLKIT_PIN, {
+            "adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5",
+        })
         dirs = Path("store"), Path("panel"), Path("release")
         with patch.object(inputs, "toolkit_versions", return_value=newer), \
                 patch.object(inputs, "file_sha256", side_effect=lambda p: pins[p.name]):
@@ -189,6 +192,22 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(inputs.verify_catalog_inputs(*dirs), newer)
             with self.assertRaisesRegex(ValueError, "Expected pinned Discovery toolkit"):
                 inputs.verify_catalog_inputs(*dirs, strict_toolkit_pin=True)
+
+    @unittest.skipUnless(find_spec("tomllib"), "Reading package metadata requires Python 3.11+")
+    def test_compute_extra_matches_builder(self):
+        import tomllib
+        from pattern_atlas import __version__
+        from pattern_atlas.builders.inputs import VERSIONS
+
+        project = tomllib.loads((AUDITS.parent / "pyproject.toml").read_text("utf-8"))["project"]
+        self.assertEqual(project["version"], __version__)
+        self.assertEqual(project["dependencies"], [])
+        requirements = project["optional-dependencies"]["compute"]
+        names = {"genetic_network": "genetic-network-discovery",
+                 "genetic_kinship": "genetic-kinship", "adaptive_kinship": "adaptive-kinship"}
+        self.assertEqual(VERSIONS.keys(), names.keys())
+        for key, name in names.items():
+            self.assertIn(f"{name}=={VERSIONS[key]}", requirements)
 
     def test_fit_and_score_chrom_matches_direct_models_and_respects_masks(self):
         import numpy as np

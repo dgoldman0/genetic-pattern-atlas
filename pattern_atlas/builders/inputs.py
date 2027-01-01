@@ -3,7 +3,7 @@ from collections import defaultdict
 
 CHROMS = tuple(range(1, 23))
 COLLECTION = "5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b"
-VERSIONS = {"adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5"}
+VERSIONS = {"adaptive_kinship": "0.6.0", "genetic_network": "0.10.0", "genetic_kinship": "0.2.7"}
 PINS = {
     "catalog": {
         "parent": "5763ba50159e509afbb05b06bdb8907b73e14f7e8d13509e118ccf2d7992292c",
