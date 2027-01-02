@@ -1,0 +1,39 @@
+# Do the Atlas branches predict hidden alleles in the Akbari captures?
+
+When people share a short stretch of DNA, the surrounding markers can distinguish several forms of the pattern. If the same forms recur in a separate collection, distinguishing them should improve predictions on both sides of the proposed split. Markers within a single extension can also predict one another. A separate test asks whether the competing sets of alleles occur together less often than their frequencies among people matching the core would suggest.
+
+## What is fixed before scoring?
+
+Use the [completed family survey](MINI_Y_FAMILIES.md) at `a6e698c` and its original 45-panel catalog. Retain all 36 of its 256 branched definitions whose entire core and both extensions appear on the Akbari map. Require identical GRCh37 chromosome, position, marker name and ordered alleles. The public maps share 139,195 autosomal transversions before masking. The 36 definitions span 27 intervals after merging physical overlaps, including overlaps between the 30 ordinary definitions and the 6 in recombination coldspots. Keep the context of each definition. Overlapping windows can describe the same split.
+
+The preflight used marker maps, historical results and public screening records. The Akbari genotypes have already contributed to kinship studies. This test holds them out of pattern selection, parameter estimation and calibration. Use the [Akbari capture import](https://github.com/dgoldman0/adna-cross-site-kinship/tree/6073ec11183d88dd4a927e05041a5cac80e3f93c/akbari_1240k) from Harvard Dataverse [7RVV9N v4.0](https://doi.org/10.7910/DVN/7RVV9N) and the [kinship screens](https://github.com/dgoldman0/adna-cross-site-kinship/tree/c104b2b2819e0a165b7ca16c389ce7bf3152ea9e/akbari_1240k/screen). The intake and screen used a later registry collection with the same genotype bundle. Keep each release binding intact.
+
+## Which observations count?
+
+Connect all internal primary leads from the joint and both capture-only screens, including connections through excluded people. Quarantine a whole component if any member appears on the 55-assay historical identity list, either end of the eight internal identity reviews, or any of the 733 historical leads. This broad precaution includes weak leads to people outside the original training set. A screening component defines a sampling unit. Actual relationships may be closer or more distant than the screen suggests.
+
+Keep components with a member in the source unrelated subset. Name each by its lexicographically first prefixed assay identifier. Sort by SHA-256 of `akbari-branch-reserve|` followed by that name. Reserve the first quarter rounded up (1,637 components) intact for possible tests of future discoveries. Use only the first eligible assay in lexical order from each remaining component (4,909 people). Save the partition digest and keep the assignment table outside Git. Use no regional or temporal filter. The broad regions and mean dates cannot support replication by burial site. Residual unrecognized kinship and site clustering can affect uncertainty.
+
+## Prediction on a separate panel
+
+Reconstruct the original site split and the single-template and competing-template two-copy fits using the [survey rules](MINI_Y_FAMILIES_DESIGN.md). Use the original discovery half for each definition, choosing A for definitions admitted both ways. Check the original held-out gain over one template to within 0.0001 natural log units before scoring the captures. Use the same reference allele orientations, ten ancestry components fitted without the target chromosome, assay class and coverage. Fit the logistic background on historical training observations alone. Project the new people onto the historical axes.
+
+For each extension marker, hide it together with its nearest adjacent marker by physical position, favoring the lower position on a tie. Choose blocks before fitting. Each target contributes once, when measured with at least one marker visible outside its block. Integrate over the possible chromosome copies given those visible observations. Compare the two-template probability with the following predictions on identical calls.
+
+* The single-template model sees the same visible markers and allows one shared haplotype plus background.
+* The ancestry and technical model uses no local observations.
+* The best individual marker outside the block uses historical target rates conditional on its two states, with half a count added to each outcome. Choose it by total log score in the opposite historical half, breaking ties by panel column. Fall back to the ancestry prediction where that marker is missing.
+
+Sum paired log score differences within each person, counting unscored calls as zero contributions. Record missing targets, unavailable predictors, scored people and calls. Also report the original one-marker mask descriptively. This easier comparison measures how much prediction depends on the closest neighbor.
+
+For each definition require positive gain on **each** extension over both the single-template and ancestry models, plus positive pooled gain over the best individual markers. Test each of these five means against zero with a one-sided cluster-robust t approximation. Group people using the survey's assay, coverage and first four ancestry component strata (target size 16). For person totals centered on the sample mean, sum within each of the G strata. Estimate the variance of the total by the sum of squared stratum totals times G/(G−1), with G−1 degrees of freedom. This approximation assumes independent strata. Use the largest of the five probabilities for this joint claim. Assign probability one for zero variance, fewer than 20 contributing strata or fewer than 20 people with a scored positive target on either extension. Apply Holm across all 36 definitions at 0.025.
+
+## Do the two extensions compete?
+
+Use only people measured at every defining marker. Count a core or extension signal when at least one matching allele is observed in that part. Test each extension for enrichment with the core within the same technical and ancestry strata. Among people with a core signal, additionally condition on the number of matching core alleles. Test for a deficit of joint extension signals against independent placement at fixed margins in each stratum. Report the observed and expected joint counts and both single-sided counts. Use the maximum of these three exact one-sided conditional probabilities, assigning one if either single-sided count is below five. Apply Holm across 36 at 0.025 separately from prediction. A person can supply observations from opposite chromosome copies. Even a deficit cannot establish physical exclusion or date a split.
+
+## Checks and stopping rule
+
+Test synthetic splits, masking, missingness, identity chains and the conditional calculations before empirical scoring. Repeat the entire fixed evaluation once after independently permuting each marker with its missing calls inside the matched strata, using a deterministic seed per chromosome. A corrected shuffled pass suspends the corresponding set of claims for review. The shuffle tests sensitivity to disrupted local association. It cannot estimate a false discovery rate from a single realization.
+
+Report both decisions for every definition, including losses and unsupported tests. Count a definition as supported on both criteria only when both pass. Report how many distinct merged intervals contain a pass and show chromosome 1 separately. The two Holm allocations budget 0.05 across the two sets of claims under the stated assumptions. Stop after these tests and serial comparisons of chromosomes 16 and 18 against the worker results. A source mismatch or failed replay stops interpretation. Leave the reserve, partial definitions, new branch discovery and integration outside this test.
