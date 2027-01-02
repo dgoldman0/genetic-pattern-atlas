@@ -87,3 +87,44 @@ class ConfigurationTests(unittest.TestCase):
         self.assertEqual(bc.permutation_p(sample, -1, np.random.default_rng(8), 99), 99)
         self.assertIsNone(bc.association(data, groups % 2, groups)[0]["z"])
         self.assertIsNone(bc.association(data, np.ones(200), groups)[0]["z"])
+
+
+class DesignTests(unittest.TestCase):
+    def test_discovery_excludes_evaluation_and_masks_nearest_marker(self):
+        from audits.branch_configurations import nominate, evaluate_targets
+        from pattern_atlas.models.branch_history import Predictor, hypotheses
+        _, hypotheses_matrix = hypotheses(2, 2, 1)
+        sites = [100, 120, 200, 240, 300]
+        case = dict(bp=sites, name="case", first=[1, 1, 1, 1, 1],
+                    model=Predictor(sites, 2, hypotheses_matrix, np.full(5, .1)))
+        n = 1800
+        labels = np.arange(n) % 3
+        y = np.arange(n) % 2
+        ak = {100: np.ones(n, int), 120: np.ones(n, int), 200: y.copy(), 240: y.copy(),
+              300: 1-y, 210: y.copy()}
+        groups = np.arange(n)//120
+        d = dict(cases=[case], ak=ak, roles=labels, ak_g=groups, chrom=1,
+                 markers={p: dict(prior=p in sites) for p in ak}, old=ak, atlas_g=groups)
+        rows = nominate(d, 0)
+        self.assertEqual(rows[0]["selected"]["sign"], 1)
+        self.assertEqual(rows[0]["choices"][0]["hidden"], 200)
+        ak[200][:] = 1-ak[200]
+        ak[210][labels == 2] = 1-ak[210][labels == 2]
+        self.assertEqual(nominate(d, 0), rows)
+        evaluation = {k: v[labels == 2] for k, v in ak.items()}
+        test = evaluate_targets(d, 0, rows, evaluation, groups[labels == 2])[0]
+        self.assertLess(test["evaluation"]["z"], 0.)
+        self.assertEqual(test["p"], 1.)
+
+    def test_native_row_order_and_missingness(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+        from audits.branch_configurations import native_rows
+        with TemporaryDirectory() as root:
+            path = Path(root)/"fixture"
+            with path.open("wb") as f:
+                f.write(bytes(48))
+                for first in (0b00101100, 0b11110010):
+                    f.write(bytes([first])+bytes(308253))
+            x = native_rows(path, [1, 0], [3, 2, 0, 1], 2)
+            self.assertEqual(x.tolist(), [[1, 0], [0, -1], [-1, 0], [-1, 1]])
