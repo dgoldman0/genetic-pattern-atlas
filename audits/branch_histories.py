@@ -15,7 +15,7 @@ import time
 import numpy as np
 import scipy
 
-from pattern_atlas.adapters.discovery import file_sha256, load_packed_panel, read_tsv, unpack_dosage
+from pattern_atlas.adapters.discovery import file_sha256, load_packed_panel, read_tsv, toolkit_versions, unpack_dosage
 from pattern_atlas.models.baselines import build_pc_strata, fit_loco_pca_suite, project_pca_ridge
 from pattern_atlas.models.branch_history import (
     Predictor, center, correlate, hypotheses, mixture_margin, permutation_plan, plan, reorder,
@@ -177,7 +177,11 @@ def bind(args):
             reserve.setdefault(roles[k]["component"], k)
     check(len(reserve) == 1637 and not set(reserve).intersection(roles[k]["component"] for k in test),
           "Reserve leak")
-    data = load_catalog(args.store, args.panel_dir, args.release_dir, strict_toolkit_pin=True)
+    # The Akbari comparison used the original catalog with a later analysis toolkit.
+    runtime = dict(python=platform.python_version(), numpy=np.__version__, scipy=scipy.__version__,
+                   **toolkit_versions())
+    check(runtime == transfer["versions"], f"Changed transfer runtime {runtime}")
+    data = load_catalog(args.store, args.panel_dir, args.release_dir)
     catalog, fit = representatives(data.cohort, args.release_dir)
     members = [data.cohort.members[i] for i in np.r_[catalog, fit]]
     ages, perturb, meta = time_vectors(members, [1950.-float(capture[k]["mean_bp"]) for k in test])
