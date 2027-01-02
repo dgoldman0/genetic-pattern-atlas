@@ -22,6 +22,7 @@ Start with the [pattern-centered research plan](PATTERN_QUESTIONS.md) and the [c
 | Topic | Reports and designs |
 |---|---|
 | Lifespans, millennial branch longevity, and constituent replacement horizons | [BIOGRAPHIES.md](BIOGRAPHIES.md), [AUTOSOMAL_BRANCHES.md](AUTOSOMAL_BRANCHES.md) ([design](AUTOSOMAL_BRANCHES_DESIGN.md)), and [IDENTITY_HORIZON.md](IDENTITY_HORIZON.md) ([design](IDENTITY_HORIZON_DESIGN.md)) |
+| Dated branch configurations, forward and backward prediction, and extensions tested in reserved families | [BRANCH_HISTORIES.md](BRANCH_HISTORIES.md) ([design](BRANCH_HISTORIES_DESIGN.md), [copies](branch_history_copies.tsv), [extensions](branch_history_extensions.tsv)) |
 | Cross-period association transfer, population replacement stress tests, and overlapping groups | [CONCORDANCE.md](CONCORDANCE.md), [CONCORDANCE_STRESS.md](CONCORDANCE_STRESS.md), and [OVERLAP.md](OVERLAP.md) |
 | Backward modern-anchored searches, forward-vs.-backward retrodiction, and sampling limits | [MODERN_BACKWARD.md](MODERN_BACKWARD.md), [RETRODICTION.md](RETRODICTION.md) ([design](RETRODICTION_DESIGN.md)), and [sampling boundaries](PATTERN_QUESTIONS.md#what-a-backward-search-can-miss) |
 | Prospective modularity, partner reuse, and nested predictive sub-modules | [MODULARITY_FATE.md](MODULARITY_FATE.md) ([design](MODULARITY_FATE_DESIGN.md)) and [INTERNAL_PATTERNS.md](INTERNAL_PATTERNS.md) |

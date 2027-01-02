@@ -3,6 +3,7 @@ import unittest
 import numpy as np
 
 from audits.branch_histories import assign_strata, decide, marker_test, nominate, physical_observations, role
+from audits.verify_branch_histories import verify
 from pattern_atlas.models.branch_history import (
     Predictor, correlate, hypotheses, match, mixture_margin, plan, windows,
 )
@@ -11,6 +12,9 @@ from pattern_atlas.models.short_ld import ERROR_RATE
 
 
 class HistoryTests(unittest.TestCase):
+    def test_compact_evidence(self):
+        verify()
+
     def setUp(self):
         self.rng = np.random.default_rng(17)
         self.names, self.states = hypotheses(2, 2, 2)
