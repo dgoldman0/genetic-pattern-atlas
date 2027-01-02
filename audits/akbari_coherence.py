@@ -342,7 +342,7 @@ def run(args: argparse.Namespace) -> None:
         cols_c, bps_c = data.tv[c]
         keep = np.array([int(col) in shared_cols for col in cols_c], dtype=bool)
         shared_tv[c] = (cols_c[keep], bps_c[keep])
-    pca_model = fit_loco_pca(data.packed, shared_tv, ref_rows, exclude_chrom=0, n_components=10)
+    pca_model = fit_loco_pca(data.packed, shared_tv, ref_rows, exclude_chroms=(), n_components=10)
     fit_pcs, fit_cov = project_pca_ridge(data.packed, fit_rows, pca_model)
     ak_pcs, ak_cov = project_pca_ridge(ak_packed, ak_rows, pca_model)
     check(np.isfinite(fit_pcs).all() and np.isfinite(ak_pcs).all(), "Non-finite PCA projections")
