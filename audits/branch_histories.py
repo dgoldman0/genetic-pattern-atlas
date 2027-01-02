@@ -16,6 +16,7 @@ import numpy as np
 import scipy
 
 from pattern_atlas.adapters.discovery import file_sha256, load_packed_panel, read_tsv, toolkit_versions, unpack_dosage
+from pattern_atlas.models import diploid_patterns
 from pattern_atlas.models.baselines import build_pc_strata, fit_loco_pca_suite, project_pca_ridge
 from pattern_atlas.models.branch_history import (
     Predictor, center, correlate, hypotheses, mixture_margin, permutation_plan, plan, reorder,
@@ -440,11 +441,117 @@ def reserve_test(results):
     return tests
 
 
+def physical_observations(cols, targets, direct, dates, modern, markers):
+    """Count forced ancient copies separately from phase-compatible genotypes."""
+    align = all(k in modern for k in cols)
+    living = None
+    if align:
+        living = int(np.all(np.array([modern[k] for k in cols]) == np.asarray(targets)[:, None], axis=0).sum())
+    if not all(k in direct for k in cols):
+        return dict(living=living, missing=97, possible=0, forced=0, dates=[])
+    first = np.array([markers[k]["minor"] == t for k, t in zip(cols, targets, strict=True)])
+    dose = np.array([direct[k] for k in cols])
+    bounds = diploid_patterns.bounds(diploid_patterns.orient(dose, first[:, None]))
+    certain = bounds == diploid_patterns.CERTAIN
+    times = dates[certain & np.isfinite(dates)]
+    return dict(living=living, missing=int((bounds < 0).sum()), possible=int((bounds == 1).sum()),
+                forced=int(certain.sum()), dates=[float(times.min()), float(times.max())] if len(times) else [])
+
+
+def context_region(args, region, manifest, inventory):
+    chrom = region["chrom"]
+    local = prepare(chrom)
+    check(list(local["markers"].values()) == region["markers"], "Different union of markers")
+    path = args.diploid_dir/f"{chrom}.npz"
+    verify(path, inventory["files"][path.name])
+    people = manifest["people"]
+    representatives_mask = np.array([bool(p["representative"]) for p in people])
+    dates = np.array([float(p["date"]) if p["date"] is not None else np.nan for p in people])
+    check(len(people) == 101 and representatives_mask.sum() == 97, "Diploid representatives")
+    with np.load(path) as dp:
+        matrix = np.column_stack((dp["direct"], dp["read"]))[:, representatives_mask]
+        direct = {int(j): matrix[i] for i, j in enumerate(dp["cols"]) if j in local["markers"]}
+
+    def observe(cols, targets):
+        return physical_observations(cols, targets, direct, dates[representatives_mask],
+                                     local["modern"], local["markers"])
+
+    result = {}
+    for r, frozen in zip(DATA["cases"][chrom], region["records"], strict=True):
+        check(r["id"] == frozen["id"], "Definition mismatch")
+        names, model = model_for(r, local["markers"])
+        obs = oriented(r, local["obs"])
+        mask = model.eligible(obs)
+        args_plan = (DATA["roles"], local["groups"], mask.any(axis=0), names)
+        scan = plan(DATA["ages"], *args_plan)
+        scores, per_call = model.scores(obs, mask, details=True)
+        _, _, replay = scan.evaluate(scores, ledger=True)
+        check(canonical(replay) == canonical(frozen["windows"]), "Window replay changed")
+        agreements = []
+        for j, w in enumerate(replay):
+            if not w.get("agreement"):
+                continue
+            e = scan.edge_names.index(w["forward"])
+            margins = w["validation_change"]
+            agreements.append(dict(index=j, vs_mixture=mixture_margin(scan, (j, e), per_call, mask),
+                                   vs_early=margins[1]/2, vs_late=-margins[0]/2, dates=[]))
+        if agreements:
+            for draw in DATA["perturb"]:
+                jitter = plan(draw, *args_plan)
+                z, _ = jitter.statistics(scores)
+                for a in agreements:
+                    j = a["index"]
+                    ix = np.flatnonzero(jitter.valid == j)
+                    e = scan.edge_names.index(replay[j]["forward"])
+                    a["dates"].append((z[ix[0], :, e]*np.array([1, -1, 1])).tolist() if ix.size else [])
+        copies = {}
+        extended = {}
+        win = frozen["extensions"]["winner"]
+        for name, states in zip(names, model.states, strict=True):
+            targets = (states == np.array(r["states"])).astype(int).tolist()
+            copies[name] = observe(r["cols"], targets)
+            if name in ("A", "B"):
+                ref = frozen["physical"]["ancient"][name.lower()]
+                check(copies[name]["forced"] == ref["exclusive"], "Ancient orientation mismatch")
+                # Reproduce the nonexclusive core-plus-extension chronology too.
+                pos = np.flatnonzero(states)
+                loose = observe([r["cols"][i] for i in pos], [targets[i] for i in pos])
+                check(loose["forced"] == ref["count"] and loose["dates"] == ref["dates"], "Date mismatch")
+                if win:
+                    extended[name] = observe(r["cols"]+[win["col"]], targets+[1])
+            if frozen["physical"]["exact_modern"]:
+                check(copies[name]["living"] == frozen["physical"]["exact_modern"][name], "Modern orientation")
+        result[r["id"]] = dict(copies=copies, extended=extended, agreements=agreements)
+    return result
+
+
+def recount(args, meta):
+    """Descriptive physical context and held-out margins, without reopening the reserve."""
+    manifest_id = "ce98b23347eddff61595aebd1727c27612c1b2ea314ebb7d739cb04657f52dd2"
+    verify(args.diploid_manifest, manifest_id)
+    manifest = json.loads(args.diploid_manifest.read_bytes())
+    verify(args.diploid_dir/"inventory.json", manifest["inventory"])
+    inventory = json.loads((args.diploid_dir/"inventory.json").read_bytes())
+    digest = file_sha256(args.recount)
+    check(digest == "cc74be3d610dedb043cdf6558b29955379b3bd65c681426f6d2a5b3fe7a0efb9", "Discovery digest")
+    frozen = json.loads(args.recount.read_bytes())
+    check(frozen["cohort"] == meta, "Changed time partition")
+    contexts = {}
+    for region in frozen["regions"]:
+        contexts.update(context_region(args, region, manifest, inventory))
+    args.out.mkdir(parents=True, exist_ok=False)
+    out = dict(diploid=manifest_id, discovery=digest, records=contexts)
+    (args.out/"context.json").write_bytes(canonical(out)+b"\n")
+    print("Replayed the window comparisons and checked physical observations for", len(contexts), "definitions")
+
+
 def run(args):
     start = time.monotonic()
     check(os.environ.get("OPENBLAS_NUM_THREADS") == "1" and 2 <= args.workers <= 5, "Parallel settings")
     meta = bind(args)
     print("Bound inputs", meta, round(time.monotonic()-start, 1), flush=True)
+    if args.recount:
+        return recount(args, meta)
     args.out.mkdir(parents=True, exist_ok=False)
     with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
         results = list(pool.map(chromosome, ANCHORS))
@@ -473,4 +580,7 @@ if __name__ == "__main__":
                 "annotation", "phase-dir", "survey", "out"):
         parser.add_argument("--"+arg, type=Path, required=True)
     parser.add_argument("--workers", type=int, default=5)
+    parser.add_argument("--recount", type=Path, help="Frozen discovery JSON for an independent context check")
+    parser.add_argument("--diploid-dir", type=Path)
+    parser.add_argument("--diploid-manifest", type=Path)
     run(parser.parse_args())

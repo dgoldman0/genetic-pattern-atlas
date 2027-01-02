@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 
-from audits.branch_histories import assign_strata, decide, marker_test, nominate, role
+from audits.branch_histories import assign_strata, decide, marker_test, nominate, physical_observations, role
 from pattern_atlas.models.branch_history import (
     Predictor, correlate, hypotheses, match, mixture_margin, plan, windows,
 )
@@ -120,3 +120,11 @@ class HistoryTests(unittest.TestCase):
         decide([r])
         self.assertEqual(r["failed"], ["breakup", "resolution"])
         self.assertFalse(r["passed"])
+
+    def test_exact_and_compatible_copy_dates(self):
+        markers = {10: {"minor": 1}, 20: {"minor": 0}}
+        direct = {10: [2, 1, 2, -1], 20: [0, 1, 2, 0]}
+        modern = {10: [1, 0], 20: [1, 1]}
+        r = physical_observations([10, 20], [1, 1], direct, np.array([-1500, -2000, -500, -100]),
+                                  modern, markers)
+        self.assertEqual(r, dict(living=1, missing=1, possible=1, forced=1, dates=[-1500., -1500.]))
