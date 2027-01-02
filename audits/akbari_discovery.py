@@ -63,7 +63,7 @@ from pattern_atlas.research.core_inputs import representatives
 from pattern_atlas.research.inputs import catalog_pins, load_catalog
 
 HERE = Path(__file__).resolve().parent
-DESIGN_PIN = "09f5d3754dba572cfdb5ad04f74d85241e92b295f61f40a54004e32e5b5e6fcc"
+DESIGN_PIN = "100aa6ea4c3f7fc9ab75849dfce9c81025d9b351b31b4fa41c5ae87cbdf9cbb9"
 SURVEY_PIN = "e473e0b0e98e00b484f8cdf54d0f1e5d236eb8f966a437ca47344068f0a9980a"
 INTAKE_PIN = "f180b64764f96ba637d90f2ecbd3f563f2133bd144721aea4e12047e0f51ee02"
 PARTITION_PIN = "b2bfe54e85d154800983709d486e66333bd9dac5632a48207df31d220f0e0bd7"
@@ -549,7 +549,7 @@ def _track5_phase3_audit(
         super_2798 = np.concatenate([super_1399, super_1399])
         sp_masks = {sp: (super_2798 == sp) for sp in ("EUR", "SAS", "EAS", "AMR", "AFR")}
 
-        def _score_hap(cols_list: list[int], states_list: list[int]) -> dict[str, Any] | None:
+        def _score_hap(cols_list: list[int], states_list: list[int], *, check_repulsion: bool = False) -> dict[str, Any] | None:
             if not all(col in col_to_row for col in cols_list):
                 return None
             r_ix = [col_to_row[col] for col in cols_list]
@@ -560,16 +560,32 @@ def _track5_phase3_audit(
             intact = match_each.all(axis=0)
             n_copies = int(intact.sum())
             sp_counts = {sp: int((intact & m).sum()) for sp, m in sp_masks.items()}
+            min_pair_cis = -1
+            n_sub_ge20 = 0
+            if check_repulsion and n_copies <= 5 and len(cols_list) >= 3:
+                m_len = len(cols_list)
+                min_pair_cis = min(
+                    int((match_each[i] & match_each[j]).sum())
+                    for i in range(m_len) for j in range(i + 1, m_len)
+                )
+                for drop_i in range(m_len):
+                    keep_m = [k for k in range(m_len) if k != drop_i]
+                    if int(match_each[keep_m].all(axis=0).sum()) >= 20:
+                        n_sub_ge20 += 1
             return {
                 "copies": n_copies,
                 "min_allele_copies": int(allele_counts.min()),
                 "max_allele_copies": int(allele_counts.max()),
+                "min_pair_cis": min_pair_cis,
+                "n_sub_ge20": n_sub_ge20,
                 "super_pops": sp_counts,
             }
 
         def _classify_core(res: dict[str, Any]) -> str:
             n = res["copies"]
             if n == 0:
+                if res["n_sub_ge20"] >= 2 and 0 <= res["min_pair_cis"] <= 2:
+                    return "repulsion_branch_composite"
                 return "extinct_decoupled" if res["min_allele_copies"] >= 10 else "extinct_allele_absent"
             if n <= 5:
                 return "depleted_modern"
@@ -580,7 +596,7 @@ def _track5_phase3_audit(
             cnt = summary_cohorts[cohort_name]
             for it in items:
                 cnt["total"] += 1
-                res = _score_hap(it["cols"], it["states"])
+                res = _score_hap(it["cols"], it["states"], check_repulsion=True)
                 if res is None:
                     cnt["unaligned"] += 1
                     continue
@@ -589,7 +605,7 @@ def _track5_phase3_audit(
                     self_checks[it["id"]] = res["copies"]
                 cls = _classify_core(res)
                 cnt[cls] += 1
-                if cls in ("extinct_decoupled", "extinct_allele_absent", "depleted_modern"):
+                if cls in ("repulsion_branch_composite", "extinct_decoupled", "extinct_allele_absent", "depleted_modern"):
                     flagged_rows.append({
                         "cohort": cohort_name,
                         "kind": "core",
@@ -603,6 +619,7 @@ def _track5_phase3_audit(
                         "status": cls,
                         "modern_copies": res["copies"],
                         "min_allele_modern": res["min_allele_copies"],
+                        "min_pair_cis": res["min_pair_cis"],
                         "eur_copies": res["super_pops"]["EUR"],
                         "non_eur_copies": res["copies"] - res["super_pops"]["EUR"],
                         "ancient_info": it.get("ancient_info", ""),
@@ -655,6 +672,7 @@ def _track5_phase3_audit(
                         "status": cls,
                         "modern_copies": f"C={nc}|A={na}|B={nb}|AB={nab}",
                         "min_allele_modern": min(res_a["min_allele_copies"], res_b["min_allele_copies"]),
+                        "min_pair_cis": -1,
                         "eur_copies": f"A={res_a['super_pops']['EUR']}|B={res_b['super_pops']['EUR']}",
                         "non_eur_copies": f"A={na - res_a['super_pops']['EUR']}|B={nb - res_b['super_pops']['EUR']}",
                         "ancient_info": it.get("ancient_info", ""),
@@ -1000,7 +1018,7 @@ def run(args: argparse.Namespace) -> None:
     t5_tsv = args.out / "ancient_only_haplotypes.tsv"
     t5_header = [
         "cohort", "kind", "id", "chrom", "start_bp", "end_bp", "n_markers", "max_maf", "coldspot",
-        "status", "modern_copies", "min_allele_modern", "eur_copies", "non_eur_copies", "ancient_info",
+        "status", "modern_copies", "min_allele_modern", "min_pair_cis", "eur_copies", "non_eur_copies", "ancient_info",
     ]
     with t5_tsv.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
