@@ -52,7 +52,6 @@ from pattern_atlas.models.lineage_families import (
     tarone_holm,
 )
 from pattern_atlas.models.linked_cores import holm, shuffle_rows
-from pattern_atlas.models.markers import CENTROMERE_KB
 from pattern_atlas.models.recognition import polarize_minor_draws
 from pattern_atlas.models.sampling import deterministic_seed
 from pattern_atlas.models.short_ld import ERROR_RATE, single_draws
@@ -76,6 +75,14 @@ ALPHA_T2B_CLEAR = 0.015
 ALPHA_T1_COLD = 0.005
 ALPHA_T2B_COLD = 0.005
 ALPHA_INTERNAL = 0.025
+
+# Study 73 GRCh37 centromere gaps in kilobases, ordered chr 1..22.
+CENTROMERE_KB = [
+    (121300, 144650), (92150, 95450), (90400, 93550), (49050, 52750), (46250, 49600),
+    (58750, 62000), (57800, 61900), (43750, 46950), (39100, 71050), (39100, 42500),
+    (51500, 54900), (34800, 37900), (0, 19250), (0, 20250), (0, 22800), (35200, 46550),
+    (22150, 25400), (15200, 18600), (24450, 27850), (26300, 29550), (0, 14650), (0, 16900),
+]
 
 STATE: dict[str, Any] = {}
 
