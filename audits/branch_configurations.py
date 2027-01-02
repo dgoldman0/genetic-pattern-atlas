@@ -12,9 +12,9 @@ import time
 
 import numpy as np
 
-from audits import branch_histories as history
-from audits.branch_histories import check, verify, canonical
-from audits.configuration_phase import HISTORY, MAP, intervals
+from pattern_atlas.research import akbari as history
+from pattern_atlas.research.akbari import check, verify, canonical
+from pattern_atlas.research.pins import AKBARI_MAP_PIN as MAP, BRANCH_HISTORY_PIN as HISTORY
 from pattern_atlas.adapters.discovery import read_tsv, unpack_dosage, file_sha256
 from pattern_atlas.models import branch_configurations as bc
 from pattern_atlas.models.linked_cores import holm, shuffle_rows
@@ -69,9 +69,8 @@ def bind(args):
     verify(args.added_phase/"manifest.json", PHASE)
     verify(args.diploid_manifest, DIPLOID)
     history_doc = json.loads((HERE/"branch_histories.json").read_bytes())
-    cohort = history.bind(args)
+    data, cohort = history.load_branch_panels(args, HERE)
     check(cohort == history_doc["cohort"], "Family partition changed")
-    data = history.DATA
     dip = json.loads(args.diploid_manifest.read_bytes())
     verify(args.diploid_dir/"inventory.json", dip["inventory"])
     inv = json.loads((args.diploid_dir/"inventory.json").read_bytes())
@@ -90,18 +89,18 @@ def bind(args):
     src = [int(row["source_row"])-1 for row in roster]
     check(len(set(src)) == len(src) == 4909 and min(src) >= 0 and
           all(ids[k] == row["genetic_id"] for k, row in zip(src, roster)), "Native assay order")
-    maps = get_map(args.native_map, data["shared"], {c: (l, r) for c, l, r in intervals()})
+    unions = {c: [p for r in cases for p in r["bp"]] for c, cases in data["cases"].items()}
+    maps = get_map(args.native_map, data["shared"], {c: (min(v), max(v)) for c, v in unions.items()})
     for region in history_doc["regions"]:
         c = region["chrom"]
         markers = maps[c]
         calls = native_rows(args.native_geno, src, [m["native"] for m in markers.values()], len(ids))
-        REGIONS[c] = prepare(args, region, markers, calls, dip["people"], inv["files"], phase["files"])
+        REGIONS[c] = prepare(args, data, region, markers, calls, dip["people"], inv["files"], phase["files"])
     return dict(design=DESIGN, history=HISTORY, diploid=DIPLOID, native_phase=PHASE, native=pins,
                 transfer=history.PINS, cohort=cohort, versions=history_doc["versions"])
 
 
-def prepare(args, region, markers, calls, people, inventory, phase_files):
-    data = history.DATA
+def prepare(args, data, region, markers, calls, people, inventory, phase_files):
     c = region["chrom"]
     key = f"{c}.npz"
     shared = {m["col"]: p for p, m in markers.items() if m["col"] is not None}

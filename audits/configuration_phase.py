@@ -8,9 +8,7 @@ import numpy as np
 
 from pattern_atlas.adapters import phase3
 from pattern_atlas.models.sampling import deterministic_seed
-
-HISTORY = "6e0744a9298a623f613c2700eb287049fd5ee29df096f949aad488af656b134a"
-MAP = "1189e253b82058822fddabc4966c1448dea70373a96c40106e720bedd93b55bf"
+from pattern_atlas.research.pins import AKBARI_MAP_PIN as MAP, BRANCH_HISTORY_PIN as HISTORY
 
 
 def intervals():
