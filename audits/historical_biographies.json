@@ -1,0 +1,380 @@
+{
+  "archive": {
+    "catalog_tsv": {
+      "bytes": 35426,
+      "rows": 102,
+      "sha256": "591fe5fd90c740eb497aa2e2b306af0f51e5fbc542e9f9598f1023f1c4339d13"
+    },
+    "detail_json_gz": {
+      "bytes": 92413,
+      "sha256": "cae244ebb7ec990ac28fbda173218e8377255bc4911c4e6a57c32a6dd2d3fe50"
+    },
+    "spatiotemporal_tsv": {
+      "bytes": 31721,
+      "rows": 102,
+      "sha256": "ea76a920048cc2dc10dd7729c417c005299a10023ac30f3e706e85d12b361f37"
+    },
+    "stage_e_densification_tsv_gz": {
+      "bytes": 4567,
+      "rows": 239,
+      "sha256": "7ab8ef0a6182dbdc067752fc96086a97c082e09c49711a15b370375762f8d9b2"
+    },
+    "survival_tsv": {
+      "bytes": 40899,
+      "rows": 313,
+      "sha256": "d26567a59648474e4073feb2d88278751343f2a581a8cac3bc976eaaae27dd7a"
+    }
+  },
+  "audit": "historical_biographies",
+  "cohorts": {
+    "n_companions": 1,
+    "n_primary_101": 101,
+    "n_stage_d_other_41": 41,
+    "n_stage_e_novel_30": 30,
+    "n_tier_a_30": 30
+  },
+  "design_sha256": "c6613dfd855178d58b29fb5a21fa5cc6a47898c704ac2372e655766d463b41ae",
+  "epo_vs_ape_gate": {
+    "concordance": 1.0,
+    "n_agree": 846,
+    "n_discordant_masked": 0,
+    "n_merged_total": 962,
+    "n_overlap": 846,
+    "n_tier1": 855,
+    "n_tier2_added": 107,
+    "n_tier2_raw": 953
+  },
+  "input_pins": {
+    "akbari_people": "f6a1a6824b78c6d5404759ac43cac09df230d538eda43476e215d8e7247e2331",
+    "archaic_panel": "b8eb3382d1cb740c4a7145cd524646a0fb727c3ac408466b22bf36f89f1ebed0",
+    "catalog": {
+      "collection": "5b5f6c49e43a5d416ecfbb9a874afc4afc3c019d36966f75db30f7582571552b",
+      "markers_snp": "8ded7425997160914c2f9b6e31350a6c1d9a6b9467daaca06fb66043f9a406d0",
+      "merge_manifest": "8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33",
+      "panel_npz": "f5c8f489ee9fa5c58b0970fbf0a49df093371b66f1750d52e92f1b3e5c70d98a",
+      "panel_tsv": "2ef43b5927511c870bd68a6b56a82037a7723942233d4c96e307359027ee9302",
+      "store_manifest": "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
+    },
+    "chrx_h5": "eae21921df71190b7f3be2c9669353092fc12ea4429f530cca9c25163ea2255a",
+    "dens_markers": "fb114e5c9a241130ef567b60aa890a204b56229154fc6972d8960690700e459a",
+    "epo_tar_bz2": "5ec0d8bb169ea820f737492ee07e9a3d07063c0e4bc1449e65cc5588043e5a0f",
+    "intake": "f180b64764f96ba637d90f2ecbd3f563f2133bd144721aea4e12047e0f51ee02",
+    "markers_snp": "8ded7425997160914c2f9b6e31350a6c1d9a6b9467daaca06fb66043f9a406d0",
+    "myf_ledger": "a7e31e7707f12b4b11b9153b8db02acb01e3d314cf613bbb4039148d9b2fba7e",
+    "native_map": "1189e253b82058822fddabc4966c1448dea70373a96c40106e720bedd93b55bf",
+    "partition": "b2bfe54e85d154800983709d486e66333bd9dac5632a48207df31d220f0e0bd7",
+    "phase3_manifest": "97fd2c72723b86fe412eac25756b8f02d9afcb2d01c4559568b561bdbae81c7d",
+    "refseq_gz": "25d7be987073d8ecadb042da87837bfc469e432ec044353a5f28c8e9fa893238",
+    "stage_e_ledger": "b36443ac21846e85539319635d7f1c202782b385303dd68105a1c13c5db9263b"
+  },
+  "reserve_spent": 0,
+  "runtime": {
+    "elapsed_seconds": 40.09,
+    "h5py": "3.16.0",
+    "numpy": "2.4.6",
+    "python": "3.11.18",
+    "scipy": "1.17.1",
+    "toolkit_versions": {
+      "adaptive_kinship": "0.6.0",
+      "genetic_kinship": "0.2.7",
+      "genetic_network": "0.10.0"
+    },
+    "workers": 8
+  },
+  "serial_determinism": {
+    "chr21": {
+      "byte_identical": true,
+      "sha256": "57f085f6a75103093e5cd027a33897124c0d3299e5d0d7aaf6ed85e402b1fef7"
+    },
+    "chr22": {
+      "byte_identical": true,
+      "sha256": "283edf6a4fbc5515cc53aeae5add854b28e92ce49c6a526a912e540f4927dade"
+    }
+  },
+  "spatiotemporal_controls": {
+    "n_akbari_geo_holm_pass": 3,
+    "n_akbari_geo_tests": 97,
+    "n_akbari_temp_holm_pass": 0,
+    "n_akbari_temp_tests": 91,
+    "n_geo_holm_pass": 27,
+    "n_geo_tests": 100,
+    "n_temp_holm_pass": 0,
+    "n_temp_tests": 101,
+    "temp_null_max_pass": 0,
+    "temp_null_passes_5replays": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "stage_e_densification": {
+    "n_flank_passed": 86,
+    "n_loci": 30,
+    "n_loci_with_added": 23,
+    "n_ti_passed": 201,
+    "n_total_passed": 239,
+    "n_tv_passed": 38,
+    "null_max_passed": 0,
+    "null_passed_5replays": [
+      0,
+      0,
+      0,
+      0,
+      0
+    ]
+  },
+  "summary_companion_1": {
+    "age_polarity": {
+      "both_deep_or_symmetric": 1
+    },
+    "archaic_branch_loci": [],
+    "archaic_status": {
+      "modern_human_derived": 1
+    },
+    "n_akbari_geo_holm_pass": 0,
+    "n_akbari_temp_holm_pass": 0,
+    "n_atlas_geo_holm_pass": 0,
+    "n_atlas_temp_holm_pass": 0,
+    "n_coldspots": 0,
+    "n_local_branch_islands": 0,
+    "n_loci": 1,
+    "n_loci_akbari_exact_survival": 1,
+    "n_loci_akbari_recomb_survival": 1,
+    "n_loci_diploid_hom_survival": 1,
+    "n_loci_with_refseq_genes": 1,
+    "n_loci_with_sweep_overlap": 0,
+    "regimes": {
+      "mini_x": 1
+    },
+    "split_topologies": {
+      "bifurcating_sisters": 1
+    },
+    "younger_expansion_loci": []
+  },
+  "summary_primary_101": {
+    "age_polarity": {
+      "A_younger_expansion": 14,
+      "B_younger_expansion": 8,
+      "both_deep_or_symmetric": 65,
+      "conflicting_clocks": 14
+    },
+    "archaic_branch_loci": [
+      "loc_19_c03_165479756",
+      "loc_20_c04_12454826",
+      "loc_41_c10_26190109",
+      "loc_43_c10_72826944",
+      "loc_45_c11_83449770",
+      "loc_50_c12_95804191",
+      "loc_54_c14_43518727",
+      "loc_64_c18_71673215",
+      "loc_67_c20_40615883",
+      "nov_10_c03_5892059",
+      "nov_18_c06_133901157",
+      "nov_29_c20_9074304"
+    ],
+    "archaic_status": {
+      "archaic_A": 6,
+      "archaic_B": 6,
+      "modern_human_derived": 85,
+      "single_archaic_site_note": 4
+    },
+    "n_akbari_geo_holm_pass": 3,
+    "n_akbari_temp_holm_pass": 0,
+    "n_atlas_geo_holm_pass": 27,
+    "n_atlas_temp_holm_pass": 0,
+    "n_coldspots": 19,
+    "n_local_branch_islands": 3,
+    "n_loci": 101,
+    "n_loci_akbari_exact_survival": 82,
+    "n_loci_akbari_recomb_survival": 52,
+    "n_loci_diploid_hom_survival": 24,
+    "n_loci_with_refseq_genes": 74,
+    "n_loci_with_sweep_overlap": 3,
+    "regimes": {
+      "broad_window": 30,
+      "mini_x": 71
+    },
+    "split_topologies": {
+      "bifurcating_sisters": 85,
+      "nested_A_from_B": 6,
+      "nested_B_from_A": 3,
+      "undifferentiated_or_unpolarized": 7
+    },
+    "younger_expansion_loci": [
+      "loc_02_c01_15812665",
+      "loc_03_c01_31062584",
+      "loc_07_c01_92293162",
+      "loc_11_c01_214582984",
+      "loc_21_c04_85998929",
+      "loc_23_c05_64432336",
+      "loc_24_c05_74446804",
+      "loc_27_c05_154825672",
+      "loc_28_c07_11893555",
+      "loc_35_c09_6202701",
+      "loc_36_c09_14716849",
+      "loc_52_c13_38900408",
+      "loc_64_c18_71673215",
+      "loc_68_c20_43058697",
+      "loc_71_c22_46614274",
+      "nov_03_c01_166597870",
+      "nov_09_c02_205192185",
+      "nov_10_c03_5892059",
+      "nov_11_c03_21961267",
+      "nov_18_c06_133901157",
+      "nov_24_c14_54903617",
+      "nov_29_c20_9074304"
+    ]
+  },
+  "summary_stage_d_other_41": {
+    "age_polarity": {
+      "A_younger_expansion": 3,
+      "B_younger_expansion": 4,
+      "both_deep_or_symmetric": 29,
+      "conflicting_clocks": 5
+    },
+    "archaic_branch_loci": [
+      "loc_19_c03_165479756",
+      "loc_20_c04_12454826",
+      "loc_43_c10_72826944",
+      "loc_50_c12_95804191",
+      "loc_64_c18_71673215",
+      "loc_67_c20_40615883"
+    ],
+    "archaic_status": {
+      "archaic_A": 2,
+      "archaic_B": 4,
+      "modern_human_derived": 34,
+      "single_archaic_site_note": 1
+    },
+    "n_akbari_geo_holm_pass": 2,
+    "n_akbari_temp_holm_pass": 0,
+    "n_atlas_geo_holm_pass": 13,
+    "n_atlas_temp_holm_pass": 0,
+    "n_coldspots": 10,
+    "n_local_branch_islands": 0,
+    "n_loci": 41,
+    "n_loci_akbari_exact_survival": 40,
+    "n_loci_akbari_recomb_survival": 24,
+    "n_loci_diploid_hom_survival": 9,
+    "n_loci_with_refseq_genes": 32,
+    "n_loci_with_sweep_overlap": 1,
+    "regimes": {
+      "broad_window": 11,
+      "mini_x": 30
+    },
+    "split_topologies": {
+      "bifurcating_sisters": 40,
+      "nested_B_from_A": 1
+    },
+    "younger_expansion_loci": [
+      "loc_07_c01_92293162",
+      "loc_21_c04_85998929",
+      "loc_24_c05_74446804",
+      "loc_27_c05_154825672",
+      "loc_52_c13_38900408",
+      "loc_64_c18_71673215",
+      "loc_68_c20_43058697"
+    ]
+  },
+  "summary_stage_e_novel_30": {
+    "age_polarity": {
+      "A_younger_expansion": 6,
+      "B_younger_expansion": 1,
+      "both_deep_or_symmetric": 16,
+      "conflicting_clocks": 7
+    },
+    "archaic_branch_loci": [
+      "nov_10_c03_5892059",
+      "nov_18_c06_133901157",
+      "nov_29_c20_9074304"
+    ],
+    "archaic_status": {
+      "archaic_A": 2,
+      "archaic_B": 1,
+      "modern_human_derived": 26,
+      "single_archaic_site_note": 1
+    },
+    "n_akbari_geo_holm_pass": 0,
+    "n_akbari_temp_holm_pass": 0,
+    "n_atlas_geo_holm_pass": 3,
+    "n_atlas_temp_holm_pass": 0,
+    "n_coldspots": 5,
+    "n_local_branch_islands": 1,
+    "n_loci": 30,
+    "n_loci_akbari_exact_survival": 12,
+    "n_loci_akbari_recomb_survival": 9,
+    "n_loci_diploid_hom_survival": 3,
+    "n_loci_with_refseq_genes": 20,
+    "n_loci_with_sweep_overlap": 1,
+    "regimes": {
+      "broad_window": 9,
+      "mini_x": 21
+    },
+    "split_topologies": {
+      "bifurcating_sisters": 16,
+      "nested_A_from_B": 5,
+      "nested_B_from_A": 2,
+      "undifferentiated_or_unpolarized": 7
+    },
+    "younger_expansion_loci": [
+      "nov_03_c01_166597870",
+      "nov_09_c02_205192185",
+      "nov_10_c03_5892059",
+      "nov_11_c03_21961267",
+      "nov_18_c06_133901157",
+      "nov_24_c14_54903617",
+      "nov_29_c20_9074304"
+    ]
+  },
+  "summary_tier_a_30": {
+    "age_polarity": {
+      "A_younger_expansion": 5,
+      "B_younger_expansion": 3,
+      "both_deep_or_symmetric": 20,
+      "conflicting_clocks": 2
+    },
+    "archaic_branch_loci": [
+      "loc_41_c10_26190109",
+      "loc_45_c11_83449770",
+      "loc_54_c14_43518727"
+    ],
+    "archaic_status": {
+      "archaic_A": 2,
+      "archaic_B": 1,
+      "modern_human_derived": 25,
+      "single_archaic_site_note": 2
+    },
+    "n_akbari_geo_holm_pass": 1,
+    "n_akbari_temp_holm_pass": 0,
+    "n_atlas_geo_holm_pass": 11,
+    "n_atlas_temp_holm_pass": 0,
+    "n_coldspots": 4,
+    "n_local_branch_islands": 2,
+    "n_loci": 30,
+    "n_loci_akbari_exact_survival": 30,
+    "n_loci_akbari_recomb_survival": 19,
+    "n_loci_diploid_hom_survival": 12,
+    "n_loci_with_refseq_genes": 22,
+    "n_loci_with_sweep_overlap": 1,
+    "regimes": {
+      "broad_window": 10,
+      "mini_x": 20
+    },
+    "split_topologies": {
+      "bifurcating_sisters": 29,
+      "nested_A_from_B": 1
+    },
+    "younger_expansion_loci": [
+      "loc_02_c01_15812665",
+      "loc_03_c01_31062584",
+      "loc_11_c01_214582984",
+      "loc_23_c05_64432336",
+      "loc_28_c07_11893555",
+      "loc_35_c09_6202701",
+      "loc_36_c09_14716849",
+      "loc_71_c22_46614274"
+    ]
+  }
+}

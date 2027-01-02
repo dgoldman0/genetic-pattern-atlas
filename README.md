@@ -24,7 +24,7 @@ For compact autosomal lineage patterns, [DEFINITIONS.md](DEFINITIONS.md) separat
   - **Predictively supported:** clears held-out multi-site ancient prediction above ancestry baselines and error controls.
   - **Physically linked:** placed onto a single chromosome copy in phased modern genomes, ancient diploids, or family transmissions.
   - **Genealogically structured:** shows nested containment or competing descendant branches across independent carriers and periods.
-  - **Evolutionary-order rooted:** polarized against outgroup ancestral alleles to distinguish sister bifurcation from nested derivation and classify recurring intermediates ([biographies audit](audits/EVOLUTIONARY_BIOGRAPHIES.md)).
+  - **Evolutionary-order rooted:** polarized against outgroup ancestral alleles to distinguish sister bifurcation from nested derivation, trace prehistoric geography and exact ancient-to-modern survival, and classify recurring intermediates ([Tier A biographies](audits/EVOLUTIONARY_BIOGRAPHIES.md), [complete 101-family biographies](audits/HISTORICAL_BIOGRAPHIES.md)).
 
 Across chromosomes, a combination can recur in a community even as children inherit different subsets of their parents’ alleles. Explore the [interactive pattern biographies](audits/pattern_lives.html), the [topology viewer](audits/topology.html), and the [cumulative history graph](HISTORY.md) to trace how those combinations change through time. The [research index](audits/INDEX.md) links the studies of [local prediction](audits/AUTOSOMES.md), [persistence across families and populations](audits/PERSISTENCE_SCALE.md), and [natural selection](audits/SWEEPS.md).
 

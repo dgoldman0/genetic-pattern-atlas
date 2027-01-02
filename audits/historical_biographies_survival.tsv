@@ -1,0 +1,314 @@
+cohort	locus_id	regime	source	haplotype_class	n_ancient_matches	n_unique_hap_matches	n_regions	earliest_ce	earliest_id	earliest_site_or_country	earliest_region	earliest_n_obs	n_markers	living_copies	het_chance_bound
+stage_d_other_41	loc_01_c01_14944191	mini_x	akbari_partial_udg	A_intact	131	120	5	-6027.0	akbari4:I10431.AG		SE	10	20	347	0.00097656
+stage_d_other_41	loc_01_c01_14944191	mini_x	akbari_partial_udg	B_intact	5	5	3	-5875.0	akbari4:I44237.TW		SE	20	20	38	9.5e-07
+stage_d_other_41	loc_01_c01_14944191	mini_x	akbari_partial_udg	mosaic_or_third_lineage	5	4	3	-1600.0	akbari4:I25005.AG		E	17	20	4	7.63e-06
+stage_d_other_41	loc_01_c01_14944191	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	1	1	1	-682.0	akbari4:I11836.AG		E	16	20	6	1.526e-05
+tier_a_30	loc_02_c01_15812665	mini_x	akbari_partial_udg	A_intact	39	32	4	-5353.0	akbari4:I40195.TW		E	43	43	20	0.0
+tier_a_30	loc_02_c01_15812665	mini_x	akbari_partial_udg	B_intact	12	12	5	-4500.0	akbari4:I29148.TW		SW	36	43	46	0.0
+tier_a_30	loc_03_c01_31062584	broad_window	akbari_partial_udg	A_intact	60	59	5	-5353.0	akbari4:I39914.TW		E	12	12	12	0.00024414
+tier_a_30	loc_03_c01_31062584	broad_window	akbari_partial_udg	B_intact	26	26	5	-2975.0	akbari4:I12248.AG		E	11	12	388	0.00048828
+stage_d_other_41	loc_04_c01_35129870	mini_x	akbari_partial_udg	A_intact	1	1	1	650.0	akbari4:S47467_Fluffle.18_SQ.TW		C	26	26	63	1e-08
+stage_d_other_41	loc_04_c01_35129870	mini_x	akbari_partial_udg	B_intact	20	20	5	-5353.0	akbari4:I39559.TW		E	22	26	99	2.4e-07
+stage_d_other_41	loc_05_c01_35852521	mini_x	akbari_partial_udg	A_intact	1	1	1	350.0	akbari4:I34731.TW		C	16	17	370	1.526e-05
+stage_d_other_41	loc_05_c01_35852521	mini_x	akbari_partial_udg	single_crossover_recombinant	1	1	1	750.0	akbari4:I40644.TW		C	17	17	2	7.63e-06
+tier_a_30	loc_06_c01_58824110	broad_window	akbari_partial_udg	A_intact	17	15	5	-2900.0	akbari4:I10530.AG		SW	33	43	27	0.0
+tier_a_30	loc_06_c01_58824110	broad_window	akbari_partial_udg	B_intact	39	20	5	-5875.0	akbari4:I44116.TW		SE	41	43	11	0.0
+tier_a_30	loc_06_c01_58824110	broad_window	akbari_partial_udg	mosaic_or_third_lineage	4	1	3	-2555.0	akbari4:I8063.AG		C	21	43	10	4.8e-07
+tier_a_30	loc_06_c01_58824110	broad_window	akbari_partial_udg	single_crossover_recombinant	1	1	1	-1500.0	akbari4:I26434.AG		E	34	43	4	0.0
+tier_a_30	loc_06_c01_58824110	broad_window	ancient_diploid_hom	B_intact	1	0	1	-3048.0	dp_038_DG			9	43	162	0.00195312
+stage_d_other_41	loc_07_c01_92293162	mini_x	akbari_partial_udg	A_intact	5	4	3	-1950.0	akbari4:I23095.AG		C	41	68	26	0.0
+stage_d_other_41	loc_07_c01_92293162	mini_x	akbari_partial_udg	B_intact	5	5	3	-2500.0	akbari4:I41063.TW		SE	67	68	37	0.0
+stage_d_other_41	loc_07_c01_92293162	mini_x	akbari_partial_udg	single_crossover_recombinant	1	1	1	850.0	akbari4:I27225.AG		C	43	68	4	0.0
+stage_d_other_41	loc_07_c01_92293162	mini_x	ancient_diploid_hom	A_intact	1	0	1	-2433.0	dp_057_DG			10	68	31	0.00097656
+tier_a_30	loc_08_c01_101442367	mini_x	akbari_partial_udg	A_intact	36	32	5	-4500.0	akbari4:I31574.TW		SE	31	32	37	0.0
+tier_a_30	loc_08_c01_101442367	mini_x	akbari_partial_udg	B_intact	56	38	5	-4500.0	akbari4:I31572.TW		SE	32	32	74	0.0
+stage_d_other_41	loc_09_c01_158992086	broad_window	akbari_partial_udg	A_intact	7	7	3	-2900.0	akbari4:I10538.AG		SW	13	25	12	0.00012207
+stage_d_other_41	loc_09_c01_158992086	broad_window	akbari_partial_udg	B_intact	19	17	4	-5353.0	akbari4:I40195.TW		E	23	25	26	1.2e-07
+stage_d_other_41	loc_09_c01_158992086	broad_window	akbari_partial_udg	mosaic_or_third_lineage	17	14	4	-2975.0	akbari4:I12248.AG		E	19	25	4	1.91e-06
+stage_d_other_41	loc_09_c01_158992086	broad_window	akbari_partial_udg	mutational_nested_precursor_A	2	2	2	80.0	akbari4:I28161.AG		E	15	25	2	3.052e-05
+stage_d_other_41	loc_09_c01_158992086	broad_window	akbari_partial_udg	mutational_nested_precursor_B	2	2	2	-1400.0	akbari4:I27916.AG		E	10	25	2	0.00097656
+stage_d_other_41	loc_09_c01_158992086	broad_window	akbari_partial_udg	single_crossover_recombinant	6	4	3	-612.0	akbari4:I13598.AG		SE	15	25	15	3.052e-05
+stage_d_other_41	loc_09_c01_158992086	broad_window	akbari_partial_udg	spatial_partial_or_clipped_B	1	1	1	226.0	akbari4:I12934.AG		N	13	25	6	0.00012207
+stage_d_other_41	loc_10_c01_189772005	mini_x	akbari_partial_udg	A_intact	22	16	4	-5125.0	akbari4:I43864.TW		C	36	39	161	0.0
+stage_d_other_41	loc_10_c01_189772005	mini_x	akbari_partial_udg	B_intact	24	12	5	-2350.0	akbari4:I20112.AG		E	18	39	148	3.81e-06
+stage_d_other_41	loc_10_c01_189772005	mini_x	ancient_diploid_hom	B_intact	1	0	1	-6075.0	dp_063_DG			9	39	220	0.00195312
+tier_a_30	loc_11_c01_214582984	mini_x	akbari_partial_udg	A_intact	23	22	5	-5125.0	akbari4:I42733.TW		C	18	18	144	3.81e-06
+tier_a_30	loc_11_c01_214582984	mini_x	akbari_partial_udg	B_intact	55	36	5	-2800.0	akbari4:I26217.AG		E	14	18	3	6.104e-05
+tier_a_30	loc_11_c01_214582984	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	6	6	4	-2650.0	akbari4:I18670.AG		SW	12	18	17	0.00024414
+tier_a_30	loc_13_c02_13156385	mini_x	akbari_partial_udg	A_intact	18	17	4	-2425.0	akbari4:I33938.TW		SW	28	47	50	0.0
+tier_a_30	loc_13_c02_13156385	mini_x	akbari_partial_udg	B_intact	6	6	3	-973.0	akbari4:I24366.AG		SE	20	47	5	9.5e-07
+tier_a_30	loc_13_c02_13156385	mini_x	akbari_partial_udg	mosaic_or_third_lineage	44	23	4	-5125.0	akbari4:I43855.TW		C	46	47	9	0.0
+tier_a_30	loc_13_c02_13156385	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	1	1	1	-1575.0	akbari4:I18014.AG		SW	17	47	2	7.63e-06
+stage_d_other_41	loc_14_c02_72490319	mini_x	akbari_partial_udg	A_intact	21	15	5	-5875.0	akbari4:I44234.TW		SE	66	69	22	0.0
+stage_d_other_41	loc_14_c02_72490319	mini_x	akbari_partial_udg	B_intact	6	6	4	160.0	akbari4:I27044.AG		E	53	69	5	0.0
+stage_d_other_41	loc_14_c02_72490319	mini_x	akbari_partial_udg	mosaic_or_third_lineage	7	7	3	-4500.0	akbari4:I31571.TW		SE	64	69	16	0.0
+stage_d_other_41	loc_14_c02_72490319	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	1	1	1	-196.0	akbari4:I15415.AG		E	25	69	10	3e-08
+tier_a_30	loc_15_c02_235669967	mini_x	akbari_partial_udg	A_intact	20	19	5	-5350.0	akbari4:I39313.TW		E	18	24	4	3.81e-06
+tier_a_30	loc_15_c02_235669967	mini_x	akbari_partial_udg	B_intact	25	21	4	-2300.0	akbari4:I10689.AG		SW	17	24	210	7.63e-06
+tier_a_30	loc_15_c02_235669967	mini_x	akbari_partial_udg	ancestral_trunk_precursor	1	1	1	-1950.0	akbari4:I26624.AG		SW	19	24	8	1.91e-06
+tier_a_30	loc_15_c02_235669967	mini_x	akbari_partial_udg	mosaic_or_third_lineage	3	3	2	-3850.0	akbari4:I37520.TW		SW	20	24	2	9.5e-07
+tier_a_30	loc_15_c02_235669967	mini_x	akbari_partial_udg	single_crossover_recombinant	4	4	2	-650.0	akbari4:I28424.AG		SE	19	24	12	1.91e-06
+tier_a_30	loc_15_c02_235669967	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	8	7	3	-5050.0	akbari4:I27542.AG		SW	19	24	7	1.91e-06
+tier_a_30	loc_15_c02_235669967	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	4	4	3	-650.0	akbari4:I24935.AG		SE	18	24	27	3.81e-06
+tier_a_30	loc_16_c03_15691023	mini_x	akbari_partial_udg	A_intact	10	4	4	-3850.0	akbari4:I37527.TW		SW	44	61	242	0.0
+tier_a_30	loc_16_c03_15691023	mini_x	akbari_partial_udg	B_intact	17	14	5	-6027.0	akbari4:I10431.AG		SE	31	61	36	0.0
+tier_a_30	loc_16_c03_15691023	mini_x	akbari_partial_udg	mutational_nested_precursor_B	1	1	1	346.0	akbari4:I10147.AG		E	39	61	2	0.0
+tier_a_30	loc_16_c03_15691023	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	3	3	2	-4500.0	akbari4:I29148.TW		SW	41	61	2	0.0
+tier_a_30	loc_17_c03_112995074	broad_window	akbari_partial_udg	A_intact	15	1	5	-2016.0	akbari4:I11839.AG		E	62	90	2	0.0
+tier_a_30	loc_17_c03_112995074	broad_window	akbari_partial_udg	B_intact	2	2	2	-139.0	akbari4:I35192.TW		SE	90	90	6	0.0
+tier_a_30	loc_17_c03_112995074	broad_window	akbari_partial_udg	mosaic_or_third_lineage	4	4	2	-5000.0	akbari4:I8160.AG		SE	81	90	5	0.0
+tier_a_30	loc_17_c03_112995074	broad_window	ancient_diploid_hom	mosaic_or_third_lineage	1	0	1	-3896.0	dp_013_DG			11	90	16	0.00048828
+stage_d_other_41	loc_18_c03_119537254	mini_x	akbari_partial_udg	A_intact	20	18	5	-6626.0	akbari4:I35819.TW		SW	25	56	13	3e-08
+stage_d_other_41	loc_18_c03_119537254	mini_x	akbari_partial_udg	B_intact	9	8	4	-1800.0	akbari4:I13784.AG		C	43	56	36	0.0
+stage_d_other_41	loc_18_c03_119537254	mini_x	akbari_partial_udg	mosaic_or_third_lineage	1	1	1	1350.0	akbari4:I47102.TW		SE	56	56	8	0.0
+stage_d_other_41	loc_18_c03_119537254	mini_x	akbari_partial_udg	mutational_nested_precursor_A	1	1	1	-500.0	akbari4:I34527.TW		SW	54	56	5	0.0
+stage_d_other_41	loc_18_c03_119537254	mini_x	akbari_partial_udg	single_crossover_recombinant	1	1	1	-306.0	akbari4:I15408.AG		E	33	56	3	0.0
+stage_d_other_41	loc_18_c03_119537254	mini_x	ancient_diploid_hom	A_intact	2	0	1	-4149.0	dp_006_DG			6	56	129	0.015625
+stage_d_other_41	loc_19_c03_165479756	mini_x	akbari_partial_udg	A_intact	6	6	4	-1775.0	akbari4:I11977.AG		E	49	72	34	0.0
+stage_d_other_41	loc_19_c03_165479756	mini_x	akbari_partial_udg	B_intact	18	12	4	-3952.0	akbari4:I7373.AG		C	41	72	29	0.0
+stage_d_other_41	loc_19_c03_165479756	mini_x	akbari_partial_udg	single_crossover_recombinant	2	2	1	-350.0	akbari4:I23266.AG		SW	37	72	8	0.0
+stage_d_other_41	loc_20_c04_12454826	mini_x	akbari_partial_udg	A_intact	9	9	5	-1600.0	akbari4:I16717.AG		E	40	64	4	0.0
+stage_d_other_41	loc_20_c04_12454826	mini_x	akbari_partial_udg	B_intact	6	6	3	-2420.0	akbari4:I29228.TW		SW	52	64	6	0.0
+stage_d_other_41	loc_20_c04_12454826	mini_x	akbari_partial_udg	single_crossover_recombinant	1	1	1	1250.0	akbari4:I42890.TW		SE	62	64	2	0.0
+stage_d_other_41	loc_20_c04_12454826	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	1	1	1	-600.0	akbari4:I46926.TW		SW	34	64	4	0.0
+stage_d_other_41	loc_21_c04_85998929	broad_window	akbari_partial_udg	A_intact	3	2	1	-1500.0	akbari4:I23600.AG		SW	46	81	42	0.0
+stage_d_other_41	loc_21_c04_85998929	broad_window	akbari_partial_udg	B_intact	61	38	5	-6500.0	akbari4:I29141.TW		SW	52	81	292	0.0
+stage_d_other_41	loc_21_c04_85998929	broad_window	ancient_diploid_hom	single_crossover_recombinant	1	0	1	-2520.0	dp_067_DG			9	81	6	0.00195312
+stage_d_other_41	loc_22_c04_96554889	mini_x	akbari_partial_udg	A_intact	12	11	3	-5505.0	akbari4:I27534.AG		SW	29	47	34	0.0
+stage_d_other_41	loc_22_c04_96554889	mini_x	akbari_partial_udg	B_intact	1	0	1	-375.0	akbari4:I26834.AG		C	22	47	61	2.4e-07
+tier_a_30	loc_23_c05_64432336	mini_x	akbari_partial_udg	A_intact	10	5	4	-2500.0	akbari4:I26162.AG		E	25	40	30	3e-08
+tier_a_30	loc_23_c05_64432336	mini_x	akbari_partial_udg	B_intact	15	11	4	-5125.0	akbari4:I43859.TW		C	35	40	31	0.0
+tier_a_30	loc_23_c05_64432336	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	3	3	2	-200.0	akbari4:I29204.TW		SW	22	40	38	2.4e-07
+tier_a_30	loc_23_c05_64432336	mini_x	ancient_diploid_hom	A_intact	1	0	1	-6138.0	dp_044_DG			8	40	68	0.00390625
+tier_a_30	loc_23_c05_64432336	mini_x	ancient_diploid_hom	B_intact	1	0	1	-42416.0	dp_066_DG			8	40	43	0.00390625
+stage_d_other_41	loc_24_c05_74446804	mini_x	akbari_partial_udg	A_intact	13	13	5	-2350.0	akbari4:I12246.AG		E	46	65	52	0.0
+stage_d_other_41	loc_24_c05_74446804	mini_x	akbari_partial_udg	B_intact	17	16	5	-2947.0	akbari4:I24682.AG		N	41	65	175	0.0
+stage_d_other_41	loc_24_c05_74446804	mini_x	akbari_partial_udg	ancestral_trunk_precursor	5	5	4	-600.0	akbari4:I29155.TW		SW	56	65	2	0.0
+stage_d_other_41	loc_24_c05_74446804	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	1	1	1	150.0	akbari4:I32068.TW		SW	61	65	10	0.0
+stage_d_other_41	loc_25_c05_83575631	mini_x	akbari_partial_udg	A_intact	88	56	5	-7000.0	akbari4:I31575.TW		SE	20	21	4	9.5e-07
+stage_d_other_41	loc_25_c05_83575631	mini_x	akbari_partial_udg	B_intact	17	12	5	-3572.0	akbari4:I35758.TW		N	19	21	8	1.91e-06
+stage_d_other_41	loc_25_c05_83575631	mini_x	akbari_partial_udg	mosaic_or_third_lineage	29	27	5	-5125.0	akbari4:I43849.TW		C	17	21	2	7.63e-06
+stage_d_other_41	loc_25_c05_83575631	mini_x	akbari_partial_udg	single_crossover_recombinant	13	13	4	-2025.0	akbari4:I10603.AG		C	10	21	13	0.00097656
+stage_d_other_41	loc_25_c05_83575631	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	1	1	1	900.0	akbari4:I43366.TW		C	21	21	21	4.8e-07
+tier_a_30	loc_26_c05_92201702	broad_window	akbari_partial_udg	A_intact	10	3	4	-2550.0	akbari4:I27350.AG		SW	27	53	25	1e-08
+tier_a_30	loc_26_c05_92201702	broad_window	akbari_partial_udg	B_intact	16	11	4	-3446.0	akbari4:I38852.TW		SW	45	53	20	0.0
+stage_d_other_41	loc_27_c05_154825672	mini_x	akbari_partial_udg	A_intact	15	8	5	-5000.0	akbari4:I8160.AG		SE	59	69	15	0.0
+stage_d_other_41	loc_27_c05_154825672	mini_x	akbari_partial_udg	B_intact	59	57	5	-5353.0	akbari4:I39914.TW		E	64	69	17	0.0
+stage_d_other_41	loc_27_c05_154825672	mini_x	akbari_partial_udg	single_crossover_recombinant	3	2	2	-5353.0	akbari4:I39281.TW		E	66	69	22	0.0
+tier_a_30	loc_28_c07_11893555	broad_window	akbari_partial_udg	A_intact	45	45	5	-4690.0	akbari4:I41576.TW		SE	72	77	25	0.0
+tier_a_30	loc_28_c07_11893555	broad_window	akbari_partial_udg	B_intact	1	1	1	-850.0	akbari4:I31341.TW		SW	42	77	4	0.0
+tier_a_30	loc_28_c07_11893555	broad_window	akbari_partial_udg	mosaic_or_third_lineage	1	1	1	480.0	akbari4:I8560.AG		SW	58	77	3	0.0
+tier_a_30	loc_28_c07_11893555	broad_window	akbari_partial_udg	single_crossover_recombinant	1	1	1	294.0	akbari4:I3764.AG		E	43	77	4	0.0
+stage_d_other_41	loc_29_c07_19754517	broad_window	akbari_partial_udg	A_intact	3	2	3	-950.0	akbari4:I24942.AG		SE	16	35	32	1.526e-05
+stage_d_other_41	loc_29_c07_19754517	broad_window	akbari_partial_udg	B_intact	26	20	5	-5125.0	akbari4:I42733.TW		C	35	35	14	0.0
+stage_d_other_41	loc_29_c07_19754517	broad_window	akbari_partial_udg	mosaic_or_third_lineage	8	8	3	-950.0	akbari4:I24960.AG		SE	24	35	12	6e-08
+stage_d_other_41	loc_30_c08_66980584	mini_x	akbari_partial_udg	A_intact	28	22	5	-2724.0	akbari4:I14660.AG		SW	26	40	90	1e-08
+stage_d_other_41	loc_30_c08_66980584	mini_x	akbari_partial_udg	B_intact	7	4	3	-900.0	akbari4:I25915.AG		E	30	40	14	0.0
+stage_d_other_41	loc_31_c08_71318230	broad_window	akbari_partial_udg	A_intact	20	14	5	-2078.0	akbari4:I33070.TW		E	46	55	133	0.0
+stage_d_other_41	loc_31_c08_71318230	broad_window	akbari_partial_udg	B_intact	29	29	4	-5000.0	akbari4:I8180.AG		SE	32	55	37	0.0
+tier_a_30	loc_32_c08_120360488	mini_x	akbari_partial_udg	A_intact	37	32	5	-5000.0	akbari4:I8169.AG		SE	72	97	21	0.0
+tier_a_30	loc_32_c08_120360488	mini_x	akbari_partial_udg	B_intact	2	1	2	200.0	akbari4:I35926.TW		SW	91	97	10	0.0
+tier_a_30	loc_32_c08_120360488	mini_x	ancient_diploid_hom	A_intact	3	0	1	-2171.0	dp_025_DG			12	97	75	0.00024414
+tier_a_30	loc_33_c08_124781462	mini_x	akbari_partial_udg	A_intact	28	28	4	-700.0	akbari4:I46492.TW		SW	17	17	28	7.63e-06
+tier_a_30	loc_33_c08_124781462	mini_x	akbari_partial_udg	B_intact	20	20	5	-2350.0	akbari4:I12246.AG		E	12	17	11	0.00024414
+tier_a_30	loc_33_c08_124781462	mini_x	akbari_partial_udg	mosaic_or_third_lineage	32	25	5	-5125.0	akbari4:I43850.TW		C	12	17	25	0.00024414
+tier_a_30	loc_33_c08_124781462	mini_x	akbari_partial_udg	single_crossover_recombinant	2	2	2	150.0	akbari4:I32777.TW		E	17	17	17	7.63e-06
+stage_d_other_41	loc_34_c08_140749017	broad_window	akbari_partial_udg	A_intact	23	22	5	-5000.0	akbari4:I8170.AG		SE	14	15	35	6.104e-05
+stage_d_other_41	loc_34_c08_140749017	broad_window	akbari_partial_udg	B_intact	38	38	5	-5875.0	akbari4:I44116.TW		SE	15	15	130	3.052e-05
+stage_d_other_41	loc_34_c08_140749017	broad_window	akbari_partial_udg	mosaic_or_third_lineage	145	136	5	-5353.0	akbari4:I39496.TW		E	15	15	2	3.052e-05
+stage_d_other_41	loc_34_c08_140749017	broad_window	akbari_partial_udg	mutational_nested_precursor_A	11	11	3	-1800.0	akbari4:I15025.AG		C	14	15	2	6.104e-05
+stage_d_other_41	loc_34_c08_140749017	broad_window	akbari_partial_udg	single_crossover_recombinant	1	1	1	1000.0	akbari4:I41600.TW		SE	15	15	2	3.052e-05
+stage_d_other_41	loc_34_c08_140749017	broad_window	akbari_partial_udg	spatial_partial_or_clipped_A	8	8	4	-2941.0	akbari4:I15024.AG		C	13	15	10	0.00012207
+tier_a_30	loc_35_c09_6202701	broad_window	akbari_partial_udg	A_intact	2	2	2	609.0	akbari4:I34912.TW		SE	68	69	5	0.0
+tier_a_30	loc_35_c09_6202701	broad_window	akbari_partial_udg	B_intact	39	21	5	-4679.0	akbari4:I10491.AG		E	37	69	32	0.0
+tier_a_30	loc_35_c09_6202701	broad_window	akbari_partial_udg	mosaic_or_third_lineage	2	1	2	-2250.0	akbari4:I22973.AG		C	42	69	4	0.0
+tier_a_30	loc_35_c09_6202701	broad_window	akbari_partial_udg	single_crossover_recombinant	1	1	1	-5000.0	akbari4:I8160.AG		SE	56	69	6	0.0
+tier_a_30	loc_35_c09_6202701	broad_window	ancient_diploid_hom	B_intact	1	0	1	-2397.0	dp_019_DG			7	69	55	0.0078125
+tier_a_30	loc_36_c09_14716849	broad_window	akbari_partial_udg	A_intact	38	31	5	-3870.0	akbari4:I8017.AG		C	11	21	35	0.00048828
+tier_a_30	loc_36_c09_14716849	broad_window	akbari_partial_udg	B_intact	3	3	1	-139.0	akbari4:I35192.TW		SE	20	21	9	9.5e-07
+tier_a_30	loc_36_c09_14716849	broad_window	akbari_partial_udg	mosaic_or_third_lineage	66	55	5	-5000.0	akbari4:I8169.AG		SE	16	21	8	1.526e-05
+tier_a_30	loc_36_c09_14716849	broad_window	akbari_partial_udg	mutational_nested_precursor_B	11	9	4	-2450.0	akbari4:I31470.TW		SE	13	21	3	0.00012207
+tier_a_30	loc_36_c09_14716849	broad_window	akbari_partial_udg	spatial_partial_or_clipped_A	1	1	1	1050.0	akbari4:I39126.TW		C	19	21	2	1.91e-06
+stage_d_other_41	loc_37_c09_97498046	mini_x	akbari_partial_udg	A_intact	15	14	5	-1925.0	akbari4:I7906.AG		C	57	75	75	0.0
+stage_d_other_41	loc_37_c09_97498046	mini_x	akbari_partial_udg	mosaic_or_third_lineage	1	1	1	-1750.0	akbari4:I22916.AG		SW	56	75	12	0.0
+stage_d_other_41	loc_37_c09_97498046	mini_x	ancient_diploid_hom	A_intact	1	0	1	1225.0	dp_053_DG			9	75	48	0.00195312
+stage_d_other_41	loc_38_c09_103044452	broad_window	akbari_partial_udg	A_intact	9	8	4	-3225.0	akbari4:I33389.TW		SW	80	85	27	0.0
+stage_d_other_41	loc_38_c09_103044452	broad_window	akbari_partial_udg	B_intact	1	1	1	-700.0	akbari4:I31583.TW		SW	84	85	27	0.0
+stage_d_other_41	loc_38_c09_103044452	broad_window	ancient_diploid_hom	A_intact	1	0	1	-3223.0	dp_024_DG			13	85	93	0.00012207
+stage_d_other_41	loc_38_c09_103044452	broad_window	ancient_diploid_hom	single_crossover_recombinant	1	0	1	-6151.0	dp_000_DG			11	85	11	0.00048828
+tier_a_30	loc_39_c09_121129377	mini_x	akbari_partial_udg	A_intact	196	146	5	-5350.0	akbari4:I39313.TW		E	15	22	204	3.052e-05
+tier_a_30	loc_39_c09_121129377	mini_x	akbari_partial_udg	B_intact	7	5	4	-5875.0	akbari4:I44121.TW		SE	22	22	39	2.4e-07
+tier_a_30	loc_39_c09_121129377	mini_x	akbari_partial_udg	mosaic_or_third_lineage	450	299	5	-6139.0	akbari4:I10432.AG		SE	18	22	399	3.81e-06
+tier_a_30	loc_39_c09_121129377	mini_x	akbari_partial_udg	single_crossover_recombinant	1	1	1	650.0	akbari4:S47465_Fluffle.18_SQ.TW		C	22	22	16	2.4e-07
+tier_a_30	loc_39_c09_121129377	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	638	401	5	-6500.0	akbari4:I29141.TW		SW	18	22	477	3.81e-06
+tier_a_30	loc_39_c09_121129377	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	16	13	5	-2250.0	akbari4:I22970.AG		C	15	22	3	3.052e-05
+tier_a_30	loc_40_c09_122133105	mini_x	akbari_partial_udg	A_intact	8	4	4	-1700.0	akbari4:I13481.AG		E	22	39	17	2.4e-07
+tier_a_30	loc_40_c09_122133105	mini_x	akbari_partial_udg	B_intact	57	39	4	-4000.0	akbari4:I40545.TW		SE	28	39	43	0.0
+tier_a_30	loc_40_c09_122133105	mini_x	akbari_partial_udg	single_crossover_recombinant	4	3	2	303.0	akbari4:I2773.AG		C	34	39	4	0.0
+tier_a_30	loc_41_c10_26190109	mini_x	akbari_partial_udg	A_intact	28	21	5	-6626.0	akbari4:I35819.TW		SW	46	85	55	0.0
+tier_a_30	loc_41_c10_26190109	mini_x	akbari_partial_udg	B_intact	25	21	5	-5353.0	akbari4:I39559.TW		E	66	85	61	0.0
+tier_a_30	loc_41_c10_26190109	mini_x	ancient_diploid_hom	B_intact	2	0	1	-2515.0	dp_008_DG			14	85	66	6.104e-05
+stage_d_other_41	loc_42_c10_32685396	mini_x	akbari_partial_udg	A_intact	4	4	3	-650.0	akbari4:I24063.AG		SE	59	97	7	0.0
+stage_d_other_41	loc_42_c10_32685396	mini_x	akbari_partial_udg	B_intact	1	1	1	1150.0	akbari4:I47011.TW		SE	93	97	6	0.0
+stage_d_other_41	loc_42_c10_32685396	mini_x	ancient_diploid_hom	B_intact	1	0	1	-6008.0	dp_033_DG			14	97	18	6.104e-05
+stage_d_other_41	loc_43_c10_72826944	mini_x	akbari_partial_udg	A_intact	20	15	4	-4000.0	akbari4:I29765.TW		C	43	45	21	0.0
+stage_d_other_41	loc_43_c10_72826944	mini_x	akbari_partial_udg	B_intact	15	13	4	-5736.0	akbari4:I18041.AG.TW		SW	41	45	35	0.0
+tier_a_30	loc_44_c10_98016507	mini_x	akbari_partial_udg	A_intact	2	0	2	-200.0	akbari4:I26468.AG		E	51	60	213	0.0
+tier_a_30	loc_44_c10_98016507	mini_x	akbari_partial_udg	B_intact	27	21	5	-2512.0	akbari4:I29144.TW		SW	47	60	80	0.0
+tier_a_30	loc_44_c10_98016507	mini_x	ancient_diploid_hom	A_intact	1	0	1	1299.0	dp_004_DG			8	60	442	0.00390625
+tier_a_30	loc_44_c10_98016507	mini_x	ancient_diploid_hom	B_intact	3	0	1	-42416.0	dp_066_DG			8	60	188	0.00390625
+tier_a_30	loc_45_c11_83449770	broad_window	akbari_partial_udg	A_intact	3	3	2	850.0	akbari4:I38655.TW		C	62	65	11	0.0
+tier_a_30	loc_45_c11_83449770	broad_window	akbari_partial_udg	B_intact	4	2	3	-2200.0	akbari4:I40219.TW		SW	64	65	30	0.0
+tier_a_30	loc_45_c11_83449770	broad_window	akbari_partial_udg	mosaic_or_third_lineage	1	1	1	600.0	akbari4:I21888.AG		N	17	65	2	7.63e-06
+tier_a_30	loc_45_c11_83449770	broad_window	ancient_diploid_hom	A_intact	2	0	1	-4149.0	dp_006_DG			14	65	35	6.104e-05
+tier_a_30	loc_45_c11_83449770	broad_window	ancient_diploid_hom	B_intact	1	0	1	-2098.0	dp_017_DG			13	65	350	0.00012207
+tier_a_30	loc_46_c11_84750686	broad_window	akbari_partial_udg	A_intact	8	4	3	-5125.0	akbari4:I43849.TW		C	85	92	21	0.0
+tier_a_30	loc_46_c11_84750686	broad_window	akbari_partial_udg	B_intact	7	7	4	-2757.0	akbari4:I12249.AG		E	72	92	12	0.0
+tier_a_30	loc_46_c11_84750686	broad_window	akbari_partial_udg	mosaic_or_third_lineage	2	2	2	-2200.0	akbari4:I40219.TW		SW	88	92	5	0.0
+tier_a_30	loc_46_c11_84750686	broad_window	ancient_diploid_hom	A_intact	2	0	1	-6020.0	dp_037_DG			14	92	171	6.104e-05
+stage_d_other_41	loc_47_c11_88379332	mini_x	akbari_partial_udg	B_intact	1	1	1	-1350.0	akbari4:I43941.TW		SE	43	47	14	0.0
+stage_d_other_41	loc_47_c11_88379332	mini_x	akbari_partial_udg	ancestral_trunk_precursor	1	0	1	609.0	akbari4:I4316.AG		SE	27	47	26	1e-08
+stage_d_other_41	loc_47_c11_88379332	mini_x	akbari_partial_udg	mutational_nested_precursor_A	7	7	3	-3447.0	akbari4:I8065.AG		C	34	47	37	0.0
+stage_d_other_41	loc_47_c11_88379332	mini_x	akbari_partial_udg	single_crossover_recombinant	1	1	1	-432.0	akbari4:I21868.AG		N	19	47	6	1.91e-06
+tier_a_30	loc_48_c12_44801653	broad_window	akbari_partial_udg	B_intact	2	1	2	-2800.0	akbari4:I26217.AG		E	41	53	54	0.0
+tier_a_30	loc_48_c12_44801653	broad_window	ancient_diploid_hom	A_intact	1	0	1	-1835.0	dp_001_DG			10	53	24	0.00097656
+tier_a_30	loc_48_c12_44801653	broad_window	ancient_diploid_hom	B_intact	1	0	1	-42416.0	dp_066_DG			10	53	94	0.00097656
+stage_d_other_41	loc_49_c12_88874179	mini_x	akbari_partial_udg	A_intact	38	37	4	-3447.0	akbari4:I8065.AG		C	30	42	123	0.0
+stage_d_other_41	loc_49_c12_88874179	mini_x	akbari_partial_udg	B_intact	16	10	3	-2150.0	akbari4:I23625.AG		SE	27	42	14	1e-08
+stage_d_other_41	loc_50_c12_95804191	mini_x	akbari_partial_udg	A_intact	16	11	4	-5125.0	akbari4:I43851.TW		C	46	47	15	0.0
+stage_d_other_41	loc_50_c12_95804191	mini_x	akbari_partial_udg	B_intact	16	14	5	-2000.0	akbari4:I35547.TW		SW	47	47	20	0.0
+stage_d_other_41	loc_51_c13_22628988	mini_x	akbari_partial_udg	A_intact	4	3	2	-450.0	akbari4:I31657.TW		SW	16	22	16	1.526e-05
+stage_d_other_41	loc_51_c13_22628988	mini_x	akbari_partial_udg	B_intact	126	99	5	-4500.0	akbari4:I31574.TW		SE	22	22	96	2.4e-07
+stage_d_other_41	loc_51_c13_22628988	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	16	9	5	-2200.0	akbari4:I26306.AG		E	15	22	164	3.052e-05
+stage_d_other_41	loc_52_c13_38900408	broad_window	akbari_partial_udg	B_intact	31	22	5	-5350.0	akbari4:I47218.TW		SE	27	40	38	1e-08
+stage_d_other_41	loc_52_c13_38900408	broad_window	akbari_partial_udg	spatial_partial_or_clipped_B	4	3	2	-2850.0	akbari4:I23982.AG		SW	24	40	3	6e-08
+stage_d_other_41	loc_53_c13_104218933	mini_x	akbari_partial_udg	A_intact	20	14	5	-2233.0	akbari4:I23410.AG		SE	12	24	14	0.00024414
+stage_d_other_41	loc_53_c13_104218933	mini_x	akbari_partial_udg	B_intact	53	30	5	-5125.0	akbari4:I43850.TW		C	16	24	55	1.526e-05
+stage_d_other_41	loc_53_c13_104218933	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	5	5	3	-4600.0	akbari4:I43581.TW		SE	21	24	11	4.8e-07
+stage_d_other_41	loc_53_c13_104218933	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	9	7	5	-1150.0	akbari4:I11693.AG		C	17	24	3	7.63e-06
+stage_d_other_41	loc_53_c13_104218933	mini_x	ancient_diploid_hom	A_intact	1	0	1	-6138.0	dp_044_DG			5	24	56	0.03125
+tier_a_30	loc_54_c14_43518727	mini_x	akbari_partial_udg	A_intact	6	4	4	-3034.0	akbari4:I40811.TW		SW	33	37	63	0.0
+tier_a_30	loc_54_c14_43518727	mini_x	akbari_partial_udg	B_intact	8	8	4	-4600.0	akbari4:I43581.TW		SE	31	37	65	0.0
+tier_a_30	loc_55_c14_53324891	mini_x	akbari_partial_udg	A_intact	2	2	2	-569.0	akbari4:I26848.AG		SW	35	73	3	0.0
+tier_a_30	loc_55_c14_53324891	mini_x	akbari_partial_udg	B_intact	27	19	5	-4498.0	akbari4:I11703.AG		C	46	73	11	0.0
+tier_a_30	loc_55_c14_53324891	mini_x	akbari_partial_udg	mosaic_or_third_lineage	3	3	2	-600.0	akbari4:I31843.TW		SW	72	73	13	0.0
+tier_a_30	loc_55_c14_53324891	mini_x	akbari_partial_udg	single_crossover_recombinant	6	4	3	-4500.0	akbari4:I31571.TW		SE	70	73	3	0.0
+tier_a_30	loc_55_c14_53324891	mini_x	ancient_diploid_hom	A_intact	1	0	1	1299.0	dp_004_DG			13	73	10	0.00012207
+tier_a_30	loc_55_c14_53324891	mini_x	ancient_diploid_hom	single_crossover_recombinant	1	1	1	-2044.0	dp_027_DG			8	73	3	0.00390625
+stage_d_other_41	loc_56_c15_37049909	broad_window	akbari_partial_udg	A_intact	10	9	4	-3500.0	akbari4:I29930.TW		C	42	45	12	0.0
+stage_d_other_41	loc_56_c15_37049909	broad_window	akbari_partial_udg	B_intact	2	2	1	850.0	akbari4:I39061.TW		C	43	45	15	0.0
+stage_d_other_41	loc_56_c15_37049909	broad_window	akbari_partial_udg	mosaic_or_third_lineage	2	2	1	-400.0	akbari4:I26308.AG		E	33	45	4	0.0
+stage_d_other_41	loc_57_c15_55392931	broad_window	akbari_partial_udg	A_intact	6	6	2	-5875.0	akbari4:I44116.TW		SE	54	56	36	0.0
+stage_d_other_41	loc_57_c15_55392931	broad_window	akbari_partial_udg	B_intact	3	2	2	-3350.0	akbari4:I29770.TW		C	48	56	23	0.0
+stage_d_other_41	loc_58_c15_58210907	mini_x	akbari_partial_udg	A_intact	13	11	5	-3850.0	akbari4:I37520.TW		SW	39	49	38	0.0
+stage_d_other_41	loc_58_c15_58210907	mini_x	akbari_partial_udg	B_intact	3	3	2	-600.0	akbari4:I31843.TW		SW	49	49	14	0.0
+stage_d_other_41	loc_58_c15_58210907	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	21	20	4	-5125.0	akbari4:I42733.TW		C	49	49	7	0.0
+stage_d_other_41	loc_59_c16_14190620	mini_x	akbari_partial_udg	A_intact	5	3	4	-950.0	akbari4:I24943.AG		SE	23	47	12	1.2e-07
+stage_d_other_41	loc_59_c16_14190620	mini_x	akbari_partial_udg	B_intact	9	9	3	79.0	akbari4:I22145.AG		SW	32	47	2	0.0
+stage_d_other_41	loc_60_c16_50038302	mini_x	akbari_partial_udg	B_intact	43	30	5	-3850.0	akbari4:I37527.TW		SW	11	18	264	0.00048828
+stage_d_other_41	loc_60_c16_50038302	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	1	1	1	-700.0	akbari4:I31997.TW		SW	12	18	8	0.00024414
+tier_a_30	loc_61_c16_51744255	mini_x	akbari_partial_udg	A_intact	31	28	5	-3850.0	akbari4:I38556.TW		SW	26	39	130	1e-08
+tier_a_30	loc_61_c16_51744255	mini_x	akbari_partial_udg	B_intact	65	47	5	-5875.0	akbari4:I44234.TW		SE	39	39	54	0.0
+tier_a_30	loc_61_c16_51744255	mini_x	akbari_partial_udg	mosaic_or_third_lineage	826	540	5	-6500.0	akbari4:I29141.TW		SW	24	39	20	6e-08
+tier_a_30	loc_61_c16_51744255	mini_x	akbari_partial_udg	mutational_nested_precursor_B	1	1	1	734.0	akbari4:I28997.AG		SW	28	39	4	0.0
+tier_a_30	loc_61_c16_51744255	mini_x	akbari_partial_udg	single_crossover_recombinant	61	50	5	-3850.0	akbari4:I37527.TW		SW	29	39	16	0.0
+tier_a_30	loc_62_c17_3889365	mini_x	akbari_partial_udg	A_intact	31	29	4	-4000.0	akbari4:I40519.TW		SE	48	49	52	0.0
+tier_a_30	loc_62_c17_3889365	mini_x	akbari_partial_udg	B_intact	14	10	4	-4500.0	akbari4:I31571.TW		SE	49	49	61	0.0
+stage_d_other_41	loc_63_c17_34091078	broad_window	akbari_partial_udg	A_intact	31	24	5	-2502.0	akbari4:I8030.AG		C	26	30	122	1e-08
+stage_d_other_41	loc_63_c17_34091078	broad_window	akbari_partial_udg	B_intact	38	33	5	-5050.0	akbari4:I27542.AG		SW	25	30	149	3e-08
+stage_d_other_41	loc_63_c17_34091078	broad_window	akbari_partial_udg	mutational_nested_precursor_B	1	1	1	-900.0	akbari4:I23632.AG		SW	22	30	6	2.4e-07
+stage_d_other_41	loc_63_c17_34091078	broad_window	akbari_partial_udg	spatial_partial_or_clipped_B	32	31	4	-2800.0	akbari4:I26217.AG		E	27	30	9	1e-08
+stage_d_other_41	loc_64_c18_71673215	mini_x	akbari_partial_udg	A_intact	1	1	1	850.0	akbari4:I30475.TW		C	41	49	106	0.0
+stage_d_other_41	loc_64_c18_71673215	mini_x	akbari_partial_udg	B_intact	18	16	5	-5353.0	akbari4:I39283.TW		E	49	49	58	0.0
+tier_a_30	loc_65_c20_21703615	mini_x	akbari_partial_udg	A_intact	5	4	3	-500.0	akbari4:I34527.TW		SW	21	22	72	4.8e-07
+tier_a_30	loc_65_c20_21703615	mini_x	akbari_partial_udg	B_intact	22	20	4	-4500.0	akbari4:I31571.TW		SE	21	22	23	4.8e-07
+tier_a_30	loc_65_c20_21703615	mini_x	akbari_partial_udg	ancestral_trunk_precursor	1	1	1	1200.0	akbari4:I28673.AG		SW	19	22	7	1.91e-06
+tier_a_30	loc_65_c20_21703615	mini_x	akbari_partial_udg	mosaic_or_third_lineage	2	2	2	-800.0	akbari4:I30671.TW		SW	18	22	4	3.81e-06
+tier_a_30	loc_65_c20_21703615	mini_x	akbari_partial_udg	mutational_nested_precursor_B	3	3	2	400.0	akbari4:I46848.TW		SW	22	22	6	2.4e-07
+tier_a_30	loc_65_c20_21703615	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	1	0	1	1094.0	akbari4:I43204.TW		C	11	22	9	0.00048828
+tier_a_30	loc_65_c20_21703615	mini_x	ancient_diploid_hom	A_intact	1	0	1	1225.0	dp_053_DG			5	22	282	0.03125
+stage_d_other_41	loc_66_c20_34217309	mini_x	akbari_partial_udg	A_intact	4	4	4	-2103.0	akbari4:I10241.AG		C	51	85	10	0.0
+stage_d_other_41	loc_66_c20_34217309	mini_x	akbari_partial_udg	B_intact	27	19	4	-5875.0	akbari4:I44237.TW		SE	83	85	16	0.0
+stage_d_other_41	loc_66_c20_34217309	mini_x	ancient_diploid_hom	B_intact	4	0	1	-42416.0	dp_066_DG			11	85	182	0.00048828
+stage_d_other_41	loc_67_c20_40615883	broad_window	akbari_partial_udg	A_intact	9	9	4	-5050.0	akbari4:I27542.AG		SW	51	58	4	0.0
+stage_d_other_41	loc_67_c20_40615883	broad_window	akbari_partial_udg	B_intact	1	1	1	1570.0	akbari4:I44955.TW		C	57	58	11	0.0
+stage_d_other_41	loc_68_c20_43058697	mini_x	akbari_partial_udg	A_intact	31	31	5	-5875.0	akbari4:I44241.TW		SE	21	22	87	4.8e-07
+stage_d_other_41	loc_68_c20_43058697	mini_x	akbari_partial_udg	B_intact	30	15	4	-5000.0	akbari4:I8160.AG		SE	19	22	133	1.91e-06
+stage_d_other_41	loc_68_c20_43058697	mini_x	akbari_partial_udg	ancestral_trunk_precursor	46	39	5	-5353.0	akbari4:I40184.TW		E	21	22	35	4.8e-07
+stage_d_other_41	loc_68_c20_43058697	mini_x	akbari_partial_udg	mosaic_or_third_lineage	13	13	3	-2900.0	akbari4:I10530.AG		SW	16	22	13	1.526e-05
+stage_d_other_41	loc_68_c20_43058697	mini_x	akbari_partial_udg	mutational_nested_precursor_A	1	1	1	350.0	akbari4:I15709.AG		SW	18	22	7	3.81e-06
+stage_d_other_41	loc_68_c20_43058697	mini_x	akbari_partial_udg	single_crossover_recombinant	1	1	1	-1325.0	akbari4:I43997.TW		SE	16	22	2	1.526e-05
+stage_d_other_41	loc_68_c20_43058697	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	3	3	3	-425.0	akbari4:I21077.AG		E	15	22	12	3.052e-05
+tier_a_30	loc_69_c21_41891665	mini_x	akbari_partial_udg	A_intact	43	39	5	-3536.0	akbari4:I8058.AG		C	28	33	174	0.0
+tier_a_30	loc_69_c21_41891665	mini_x	akbari_partial_udg	B_intact	1	1	1	400.0	akbari4:S46574_Fluffle.20_SQ.TW		SW	29	33	137	0.0
+tier_a_30	loc_69_c21_41891665	mini_x	akbari_partial_udg	mosaic_or_third_lineage	45	45	5	-3050.0	akbari4:I14656.AG		SW	20	33	6	9.5e-07
+stage_d_other_41	loc_70_c22_28317401	mini_x	akbari_partial_udg	A_intact	7	7	3	-2025.0	akbari4:I13002.AG		C	59	70	24	0.0
+stage_d_other_41	loc_70_c22_28317401	mini_x	akbari_partial_udg	mosaic_or_third_lineage	3	3	3	-3000.0	akbari4:I28528.AG		SW	55	70	5	0.0
+stage_d_other_41	loc_70_c22_28317401	mini_x	akbari_partial_udg	mutational_nested_precursor_B	1	1	1	1000.0	akbari4:I38355.TW		C	69	70	3	0.0
+tier_a_30	loc_71_c22_46614274	mini_x	akbari_partial_udg	A_intact	3	1	2	-5350.0	akbari4:I47218.TW		SE	47	54	5	0.0
+tier_a_30	loc_71_c22_46614274	mini_x	akbari_partial_udg	B_intact	16	15	3	-4600.0	akbari4:I29889.TW		C	51	54	22	0.0
+stage_e_novel_30	nov_02_c01_64373227	mini_x	akbari_partial_udg	A_intact	45	38	5	-4000.0	akbari4:I40507.TW		SE	23	23	116	1.2e-07
+stage_e_novel_30	nov_02_c01_64373227	mini_x	akbari_partial_udg	B_intact	168	146	5	-5353.0	akbari4:I39496.TW		E	23	23	62	1.2e-07
+stage_e_novel_30	nov_02_c01_64373227	mini_x	akbari_partial_udg	ancestral_trunk_precursor	4	3	2	79.0	akbari4:I17858.AG		SW	12	23	6	0.00024414
+stage_e_novel_30	nov_02_c01_64373227	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	2	2	1	900.0	akbari4:I39865.TW		C	22	23	3	2.4e-07
+stage_e_novel_30	nov_03_c01_166597870	mini_x	akbari_partial_udg	A_intact	87	87	5	-6500.0	akbari4:I29141.TW		SW	26	32	115	1e-08
+stage_e_novel_30	nov_03_c01_166597870	mini_x	akbari_partial_udg	B_intact	21	20	4	-2898.0	akbari4:I15102.AG		SW	20	32	49	9.5e-07
+stage_e_novel_30	nov_04_c01_183184848	mini_x	akbari_partial_udg	A_intact	20	17	4	-5125.0	akbari4:I43857.TW		C	12	12	87	0.00024414
+stage_e_novel_30	nov_04_c01_183184848	mini_x	akbari_partial_udg	B_intact	100	96	5	-2600.0	akbari4:I47236.TW		SE	12	12	6	0.00024414
+stage_e_novel_30	nov_04_c01_183184848	mini_x	akbari_partial_udg	ancestral_trunk_precursor	84	84	5	-5353.0	akbari4:I39281.TW		E	12	12	12	0.00024414
+stage_e_novel_30	nov_04_c01_183184848	mini_x	akbari_partial_udg	mosaic_or_third_lineage	3	3	2	162.0	akbari4:I35702.TW		N	11	12	5	0.00048828
+stage_e_novel_30	nov_04_c01_183184848	mini_x	akbari_partial_udg	mutational_nested_precursor_B	9	9	4	-1450.0	akbari4:I33050.TW		N	12	12	10	0.00024414
+stage_e_novel_30	nov_04_c01_183184848	mini_x	akbari_partial_udg	single_crossover_recombinant	2	2	2	-3210.0	akbari4:I46374.TW		SW	11	12	2	0.00048828
+stage_e_novel_30	nov_04_c01_183184848	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	9	8	3	-5125.0	akbari4:I43853.TW		C	12	12	35	0.00024414
+stage_e_novel_30	nov_04_c01_183184848	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	115	115	5	-5875.0	akbari4:I44116.TW		SE	12	12	3	0.00024414
+stage_e_novel_30	nov_06_c02_73216429	mini_x	akbari_partial_udg	A_intact	13	12	5	-350.0	akbari4:I23263.AG		SW	32	35	160	0.0
+stage_e_novel_30	nov_06_c02_73216429	mini_x	akbari_partial_udg	B_intact	60	60	5	-4000.0	akbari4:I28402.AG		SE	30	35	56	0.0
+stage_e_novel_30	nov_06_c02_73216429	mini_x	akbari_partial_udg	single_crossover_recombinant	43	43	5	-5353.0	akbari4:I39283.TW		E	35	35	22	0.0
+stage_e_novel_30	nov_06_c02_73216429	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	30	30	5	-2166.0	akbari4:I42882.TW		SE	35	35	3	0.0
+stage_e_novel_30	nov_08_c02_118369880	mini_x	akbari_partial_udg	A_intact	7	6	3	-1100.0	akbari4:I29849.TW		C	14	15	48	6.104e-05
+stage_e_novel_30	nov_08_c02_118369880	mini_x	akbari_partial_udg	B_intact	392	335	5	-5353.0	akbari4:I39559.TW		E	12	15	131	0.00024414
+stage_e_novel_30	nov_11_c03_21961267	broad_window	akbari_partial_udg	A_intact	81	81	5	-5875.0	akbari4:I44234.TW		SE	14	14	70	6.104e-05
+stage_e_novel_30	nov_11_c03_21961267	broad_window	akbari_partial_udg	B_intact	8	8	5	-3225.0	akbari4:I33101.TW		SW	14	14	36	6.104e-05
+stage_e_novel_30	nov_11_c03_21961267	broad_window	akbari_partial_udg	ancestral_trunk_precursor	2	2	1	276.0	akbari4:I31738.TW		SE	13	14	2	0.00012207
+stage_e_novel_30	nov_11_c03_21961267	broad_window	akbari_partial_udg	mosaic_or_third_lineage	3	3	3	-50.0	akbari4:I28968.AG		SW	10	14	3	0.00097656
+stage_e_novel_30	nov_11_c03_21961267	broad_window	akbari_partial_udg	mutational_nested_precursor_B	1	1	1	100.0	akbari4:I28286.AG		SW	12	14	2	0.00024414
+stage_e_novel_30	nov_11_c03_21961267	broad_window	akbari_partial_udg	single_crossover_recombinant	21	17	4	-2025.0	akbari4:I34580.TW		SW	14	14	10	6.104e-05
+stage_e_novel_30	nov_11_c03_21961267	broad_window	akbari_partial_udg	spatial_partial_or_clipped_B	8	8	3	-1250.0	akbari4:I21043.AG		SE	11	14	2	0.00048828
+stage_e_novel_30	nov_15_c04_156805766	mini_x	ancient_diploid_hom	B_intact	2	0	1	-6075.0	dp_063_DG			5	8	515	0.03125
+stage_e_novel_30	nov_17_c06_125845089	mini_x	akbari_partial_udg	A_intact	296	228	5	-5875.0	akbari4:I44234.TW		SE	14	14	179	6.104e-05
+stage_e_novel_30	nov_17_c06_125845089	mini_x	akbari_partial_udg	B_intact	10	10	5	-2500.0	akbari4:I28163.AG		E	13	14	12	0.00012207
+stage_e_novel_30	nov_17_c06_125845089	mini_x	akbari_partial_udg	mosaic_or_third_lineage	122	122	5	-5736.0	akbari4:I18041.AG.TW		SW	11	14	116	0.00048828
+stage_e_novel_30	nov_17_c06_125845089	mini_x	akbari_partial_udg	single_crossover_recombinant	1	1	1	350.0	akbari4:I34751.TW		C	10	14	2	0.00097656
+stage_e_novel_30	nov_17_c06_125845089	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	1	1	1	-250.0	akbari4:I45448.TW		SW	11	14	4	0.00048828
+stage_e_novel_30	nov_18_c06_133901157	mini_x	akbari_partial_udg	A_intact	82	82	5	-5125.0	akbari4:I43901.TW		C	13	13	228	0.00012207
+stage_e_novel_30	nov_18_c06_133901157	mini_x	akbari_partial_udg	B_intact	6	6	3	-2724.0	akbari4:I2777_enhanced.AG		C	13	13	19	0.00012207
+stage_e_novel_30	nov_18_c06_133901157	mini_x	akbari_partial_udg	mutational_nested_precursor_A	63	61	5	-4000.0	akbari4:I40501.TW		SE	13	13	46	0.00012207
+stage_e_novel_30	nov_18_c06_133901157	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	72	72	5	-5150.0	akbari4:I24290.AG		C	10	13	44	0.00097656
+stage_e_novel_30	nov_18_c06_133901157	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	1	1	1	-1874.0	akbari4:I7903.AG		C	13	13	11	0.00012207
+stage_e_novel_30	nov_20_c09_19554109	mini_x	akbari_partial_udg	A_intact	157	92	5	-5875.0	akbari4:I44121.TW		SE	19	19	53	1.91e-06
+stage_e_novel_30	nov_20_c09_19554109	mini_x	akbari_partial_udg	B_intact	23	19	4	-3000.0	akbari4:I22946.AG		SW	15	19	42	3.052e-05
+stage_e_novel_30	nov_20_c09_19554109	mini_x	akbari_partial_udg	mosaic_or_third_lineage	1	1	1	850.0	akbari4:I26911.AG		C	11	19	2	0.00048828
+stage_e_novel_30	nov_20_c09_19554109	mini_x	akbari_partial_udg	mutational_nested_precursor_B	1	1	1	-800.0	akbari4:I22905.AG		SE	11	19	7	0.00048828
+stage_e_novel_30	nov_20_c09_19554109	mini_x	akbari_partial_udg	single_crossover_recombinant	8	8	3	-3350.0	akbari4:I29875.TW		C	19	19	12	1.91e-06
+stage_e_novel_30	nov_20_c09_19554109	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	4	3	3	-1982.0	akbari4:I12578.AG		SW	13	19	19	0.00012207
+stage_e_novel_30	nov_21_c09_82869027	broad_window	akbari_partial_udg	A_intact	131	86	5	-5353.0	akbari4:I39559.TW		E	32	37	206	0.0
+stage_e_novel_30	nov_21_c09_82869027	broad_window	akbari_partial_udg	B_intact	11	6	5	-600.0	akbari4:I30574.TW		SW	37	37	173	0.0
+stage_e_novel_30	nov_21_c09_82869027	broad_window	akbari_partial_udg	single_crossover_recombinant	3	2	2	-1375.0	akbari4:I29661.TW		SW	28	37	2	0.0
+stage_e_novel_30	nov_21_c09_82869027	broad_window	ancient_diploid_hom	A_intact	1	0	1	-6151.0	dp_000_DG			9	37	239	0.00195312
+stage_e_novel_30	nov_21_c09_82869027	broad_window	ancient_diploid_hom	B_intact	1	0	1	-5853.0	dp_042_DG			9	37	180	0.00195312
+stage_e_novel_30	nov_23_c10_92456882	mini_x	akbari_partial_udg	B_intact	66	63	5	-4395.0	akbari4:I41071.TW		SE	21	21	75	4.8e-07
+stage_e_novel_30	nov_25_c14_66795952	mini_x	ancient_diploid_hom	A_intact	2	2	1	-4214.0	dp_047_DG			5	5	337	0.03125
+stage_e_novel_30	nov_25_c14_66795952	mini_x	ancient_diploid_hom	spatial_partial_or_clipped_A	1	1	1	1225.0	dp_053_DG			5	5	690	0.03125
+stage_e_novel_30	nov_28_c18_46223842	mini_x	akbari_partial_udg	A_intact	78	75	5	-5875.0	akbari4:I44121.TW		SE	16	16	80	1.526e-05
+stage_e_novel_30	nov_28_c18_46223842	mini_x	akbari_partial_udg	B_intact	58	55	5	-4200.0	akbari4:I29768.TW		C	16	16	122	1.526e-05
+stage_e_novel_30	nov_28_c18_46223842	mini_x	akbari_partial_udg	mosaic_or_third_lineage	9	9	4	-6626.0	akbari4:I35819.TW		SW	10	16	22	0.00097656
+stage_e_novel_30	nov_28_c18_46223842	mini_x	akbari_partial_udg	single_crossover_recombinant	9	9	3	79.0	akbari4:I23292.AG		SW	12	16	6	0.00024414
+companion_1	comp_1_66002b23	mini_x	akbari_partial_udg	A_intact	2	2	1	1100.0	akbari4:I47015.TW		SE	20	22	82	9.5e-07
+companion_1	comp_1_66002b23	mini_x	akbari_partial_udg	B_intact	18	12	3	-5736.0	akbari4:I18041.AG.TW		SW	12	22	4	0.00024414
+companion_1	comp_1_66002b23	mini_x	akbari_partial_udg	mosaic_or_third_lineage	24	17	5	-1800.0	akbari4:I15026.AG		C	12	22	4	0.00024414
+companion_1	comp_1_66002b23	mini_x	akbari_partial_udg	mutational_nested_precursor_B	19	14	3	-4000.0	akbari4:I29765.TW		C	17	22	2	7.63e-06
+companion_1	comp_1_66002b23	mini_x	akbari_partial_udg	single_crossover_recombinant	1	0	1	-350.0	akbari4:I26990.AG		E	13	22	18	0.00012207
+companion_1	comp_1_66002b23	mini_x	akbari_partial_udg	spatial_partial_or_clipped_A	2	2	2	-2757.0	akbari4:I12249.AG		E	11	22	2	0.00048828
+companion_1	comp_1_66002b23	mini_x	akbari_partial_udg	spatial_partial_or_clipped_B	7	6	4	-600.0	akbari4:I29239.TW		SW	16	22	10	1.526e-05
+companion_1	comp_1_66002b23	mini_x	ancient_diploid_hom	A_intact	2	0	1	1225.0	dp_053_DG			15	22	86	3.052e-05
+companion_1	comp_1_66002b23	mini_x	ancient_diploid_hom	mosaic_or_third_lineage	2	0	1	-6160.0	dp_010_DG			15	22	30	3.052e-05
