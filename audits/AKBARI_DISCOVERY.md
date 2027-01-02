@@ -13,7 +13,7 @@ This audit executes [AKBARI_DISCOVERY_DESIGN.md](AKBARI_DISCOVERY_DESIGN.md) (`S
 * **Zero reserve spent (`reserve_spent = 0`):** Discovery uses strictly the `4,909` Akbari `role=test` representatives ([partition.tsv](../work/archives/akbari-branches/partition.tsv) `b2bfe54e...`). All `1,637` Akbari reserve groups (`2,023` people) remain untouched.
 * **Independent multi-assay baseline and site-dated evaluation:** Both `LOCO PC1..PC10` and the ancestry/assay/coverage ridge-logistic baseline `M0` are fitted strictly on the untouched `2,069`-person Atlas `reference` cohort, preventing capture-to-shotgun extrapolation. Out-of-sample Tarone-Holm evaluation runs strictly on the `8,586` non-reference 45-panel Atlas connected family components spanning `2,642` distinct archaeological sites (`0` shared individuals, `0` shared sites, `0` shared capture pipelines with Akbari).
 * **Zero shuffled admissions across all five test families (`0` suspended):** Independently permuting every marker (carrying missingness with calls) within `(assay, coverage, LOCO PC1..PC4)` strata separately in Akbari and Atlas yielded **`0` admissions** across all four reverse-discovery families (`0 / 38,903` `tier1_clear`, `0 / 6,202` `tier1_coldspot`, `0` `tier2b_clear`, `0` `tier2b_coldspot`) and **`0` admissions** in the Akbari-internal `Roles 0+1 → Role 2` candidate check.
-* **Worker-count determinism:** The `12`-worker 22-autosome run (`515.56 s`, `9.7 GiB` peak RSS, `OPENBLAS_NUM_THREADS=1`) reproduced serial in-process scoring byte-for-byte on `chr21` (`7679fd26...`) and `chr22` (`f3ce39ea...`).
+* **Worker-count determinism:** The `12`-worker 22-autosome run (`511.57 s`, `OPENBLAS_NUM_THREADS=1`) reproduced serial in-process scoring byte-for-byte on `chr21` (`9232091d...`) and `chr22` (`5a4cf805...`).
 
 ---
 
@@ -30,20 +30,20 @@ Discovering on `4,909` high-coverage Akbari profiles and evaluating on the full 
 
 ### Top newly discovered site-dated branched loci (`33` novel definitions across `30` loci)
 
-Every novel branched locus replicates across dozens to hundreds of independent site-dated Atlas communities with low cross-branch incompatibility (`incompat_ratio <= 1.5`; full `33`-definition catalog in [akbari_novel_branches.tsv](akbari_novel_branches.tsv)):
+Every novel branched locus replicates across dozens to hundreds of independent site-dated Atlas communities with low cross-branch incompatibility (`incompat_ratio <= 1.5`). To prevent core-only individuals with zero observed branch-specific markers from supplying a branch date, carrier date spans below require at least one observed core marker, **at least one observed target branch-specific marker** (zero mismatches), and zero matching rival-branch markers; stricter complete-branch spans (all core and target branch markers observed) are reported alongside them in [akbari_novel_branches.tsv](akbari_novel_branches.tsv):
 
-| Locus (GRCh37) | ID (`coldspot`) | `mc / ma / mb` | Atlas hits `A / B` (`sites A / B`) | Weaker / Pooled gain `> M1` (nats) | `incompat_ratio` | Atlas carrier date spans (`A` / `B`) |
+| Locus (GRCh37) | ID (`coldspot`) | `mc / ma / mb` | Atlas hits `A / B` (`sites A / B`) | Weaker / Pooled gain `> M1` (nats) | `incompat_ratio` | Branch-attributed Atlas date spans (`A` / `B`) |
 |---|---|---|---:|---:|---:|---|
-| `chr9:82,869,027–83,455,264` | `br_43996814710f2a86f134` (`0`) | `6 / 3 / 6` | `308 / 248` (`235 / 210`) | `+0.0 / +1,736.2` | `0.55` | `13,461 BCE–1850 CE` / `12,505 BCE–1850 CE` |
-| `chr2:43,460,514–44,044,680` | `br_88ba4f6823795da84e70` (`0`) | `10 / 3 / 2` | `773 / 415` (`535 / 319`) | `+246.0 / +1,237.6` | `0.33` | `9583 BCE–1811 CE` / `9583 BCE–1750 CE` |
-| `chr20:9,155,339–9,576,620` | `br_618336100e297d6e6a69` (`0`) | `11 / 3 / 4` | `220 / 260` (`170 / 212`) | **`+466.0 / +1,008.6`** | **`0.11`** | `28,250 BCE–1850 CE` / `43,925 BCE–1850 CE` |
-| `chr14:66,795,952–67,878,125` | `br_99757777b81871620643` (`1`) | `7 / 5 / 1` | `910 / 119` (`573 / 108`) | `+106.6 / +658.8` | `0.81` | `43,925 BCE–1833 CE` / `43,925 BCE–1869 CE` |
-| `chr6:133,901,157–134,056,722` | `br_af7f0ef8eec28e8429ad` (`0`) | `2 / 2 / 3` | `462 / 244` (`323 / 202`) | `+190.9 / +649.5` | `0.83` | `6475 BCE–1819 CE` / `12,071 BCE–1807 CE` |
-| `chr3:5,892,059–6,140,244` | `br_304b0aff45e5e8e108ae` (`0`) | `4 / 2 / 1` | `261 / 88` (`213 / 80`) | `+3.3 / +612.6` | `0.29` | `31,259 BCE–1783 CE` / `43,925 BCE–1845 CE` |
-| `chr2:205,192,185–205,685,674` | `br_a2fe2031045b5f4260a3` (`0`) | `7 / 2 / 1` | `348 / 241` (`283 / 200`) | `+71.7 / +609.4` | `0.63` | `14,000 BCE–1850 CE` / `43,925 BCE–1877 CE` |
-| `chr2:118,369,880–118,400,566` | `br_306a9333ffa6bfa4858c` (`0`) | `2 / 4 / 1` | `243 / 289` (`187 / 224`) | `+29.5 / +591.3` | `0.63` | `6153 BCE–1812 CE` / `13,461 BCE–1725 CE` |
-| `chr9:19,554,109–19,603,778` | `br_d79cf0e5c18f79cb7fae` (`0`) | `2 / 2 / 3` | `344 / 435` (`256 / 330`) | `+165.5 / +420.3` | `0.70` | `23,640 BCE–1700 CE` / `12,505 BCE–1751 CE` |
-| `chr22:38,878,758–39,214,774` | `br_244bcc6908444b861c02` (`0`) | `2 / 3 / 1` | `59 / 225` (`55 / 184`) | `+43.4 / +393.5` | `0.30` | `5149 BCE–1725 CE` / `31,642 BCE–1825 CE` |
+| `chr9:82,869,027–83,455,264` | `br_43996814710f2a86f134` (`0`) | `6 / 3 / 6` | `308 / 248` (`235 / 210`) | `+0.0 / +1,736.2` | `0.55` | `13,461 BCE–1845 CE` (`363`) / `12,071 BCE–1825 CE` (`152`) |
+| `chr2:43,460,514–44,044,680` | `br_88ba4f6823795da84e70` (`0`) | `10 / 3 / 2` | `773 / 415` (`535 / 319`) | `+246.0 / +1,237.6` | `0.33` | `8408 BCE–1811 CE` (`98`) / `8756 BCE–1669 CE` (`82`) |
+| `chr20:9,155,339–9,576,620` | `br_618336100e297d6e6a69` (`0`) | `11 / 3 / 4` | `220 / 260` (`170 / 212`) | **`+466.0 / +1,008.6`** | **`0.11`** | `5200 BCE–1725 CE` (`94`) / `7641 BCE–1733 CE` (`95`) |
+| `chr14:66,795,952–67,878,125` | `br_99757777b81871620643` (`1`) | `7 / 5 / 1` | `910 / 119` (`573 / 108`) | `+106.6 / +658.8` | `0.81` | `8240 BCE–1833 CE` (`123`) / `23,640 BCE–1550 CE` (`13`) |
+| `chr6:133,901,157–134,056,722` | `br_af7f0ef8eec28e8429ad` (`0`) | `2 / 2 / 3` | `462 / 244` (`323 / 202`) | `+190.9 / +649.5` | `0.83` | `6255 BCE–1725 CE` (`223`) / `12,071 BCE–1442 CE` (`51`) |
+| `chr3:5,892,059–6,140,244` | `br_304b0aff45e5e8e108ae` (`0`) | `4 / 2 / 1` | `261 / 88` (`213 / 80`) | `+3.3 / +612.6` | `0.29` | `31,259 BCE–1783 CE` (`180`) / `6151 BCE–1845 CE` (`84`) |
+| `chr2:205,192,185–205,685,674` | `br_a2fe2031045b5f4260a3` (`0`) | `7 / 2 / 1` | `348 / 241` (`283 / 200`) | `+71.7 / +609.4` | `0.63` | `9038 BCE–1850 CE` (`142`) / `43,925 BCE–1825 CE` (`168`) |
+| `chr2:118,369,880–118,400,566` | `br_306a9333ffa6bfa4858c` (`0`) | `2 / 4 / 1` | `243 / 289` (`187 / 224`) | `+29.5 / +591.3` | `0.63` | `6153 BCE–1812 CE` (`45`) / `8128 BCE–1725 CE` (`197`) |
+| `chr9:19,554,109–19,603,778` | `br_d79cf0e5c18f79cb7fae` (`0`) | `2 / 2 / 3` | `344 / 435` (`256 / 330`) | `+165.5 / +420.3` | `0.70` | `23,640 BCE–1592 CE` (`101`) / `12,505 BCE–1751 CE` (`123`) |
+| `chr22:38,878,758–39,214,774` | `br_244bcc6908444b861c02` (`0`) | `2 / 3 / 1` | `59 / 225` (`55 / 184`) | `+43.4 / +393.5` | `0.30` | `3650 BCE–1250 CE` (`14`) / `31,642 BCE–1825 CE` (`166`) |
 
 ---
 
@@ -51,8 +51,8 @@ Every novel branched locus replicates across dozens to hundreds of independent s
 
 Running Route 3 branched nomination strictly inside Akbari `Roles 0+1` (`3,282` reps) and evaluating strictly out-of-sample on Akbari `Role 2` (`1,627` reps) nominated `339` branched candidates (`0` shuffled), of which `18` cleared Role `2` competition (`Holm <= 0.025`, `0` shuffled passes). Just **`2` passing branched loci** lie outside all `MINI_Y_FAMILIES` and Part 1 Atlas-replicated branched intervals and are archived as leakage-free reserve-ready candidates without spending the `1,637` reserve:
 
-* `br_5c7b40b73f7df3298314` (`chr9:7,541,338–7,545,181`, `2/1/1`, `Role 2` competition `Holm = 9.64 × 10⁻⁴`, `91` A-only, `78` B-only, `8` joint vs. `21.6` expected; `465` / `285` Atlas carriers spanning `6790 BCE–1825 CE`).
-* `br_836ae6a5aafcd104d154` (`chr16:7,356,555–7,451,726`, `2/4/1`, `Role 2` competition `Holm = 2.53 × 10⁻³`, `105` A-only, `80` B-only, `20` joint vs. `34.4` expected, `vs_single = +94.8 nats`; `107` / `105` Atlas carriers spanning `8128 BCE–1850 CE`).
+* `br_5c7b40b73f7df3298314` (`chr9:7,541,338–7,545,181`, `2/1/1`, `Role 2` competition `Holm = 9.64 × 10⁻⁴`, `91` A-only, `78` B-only, `8` joint vs. `21.6` expected; `83` A / `122` B branch-attributed Atlas carriers spanning `5850 BCE–1725 CE` and `6613 BCE–1540 CE`, including `64` / `92` complete-branch carriers).
+* `br_836ae6a5aafcd104d154` (`chr16:7,356,555–7,451,726`, `2/4/1`, `Role 2` competition `Holm = 2.53 × 10⁻³`, `105` A-only, `80` B-only, `20` joint vs. `34.4` expected, `vs_single = +94.8 nats`; `60` A / `64` B branch-attributed Atlas carriers spanning `7968 BCE–1562 CE` and `8128 BCE–1825 CE`, including `6` / `18` complete-branch carriers).
 
 ---
 

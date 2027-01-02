@@ -31,7 +31,7 @@ Within `±100 kb` of the `71` merged loci on the `1,150,639`-marker native Akbar
 Three structural findings stand out across the `71` loci:
 
 1. **Independent historical Atlas concordance aligns across both transversions and `partial`-UDG transitions:** Across all `239` passing shared transversions scored in the separate `8,586`-component 45-panel Atlas, **`239 / 239`** (`100%`) align in sign (`237 / 239` at `|z_atlas| >= 3.0`). Across all `1,678` passing shared `partial`-UDG transitions—even though the 45-panel Atlas pools mixed UDG and non-UDG captures—**`1,674 / 1,678`** (`99.8%`) align in sign and **`1,659 / 1,678`** (`98.9%`) reach `|z_atlas| >= 3.0` in the same direction, weighing against post-mortem deamination driving Arm 2 calls.
-2. **Resolution of the Phase 3 strand-ambiguity bottleneck (`44 / 44` loci rescued):** Of the `71` loci, `44` previously lacked Phase 3 alignment because defining `A/T` or `C/G` transversions were palindromic or absent from the reference grid. Every single one of those **`44 / 44` unaligned loci** gains **`>= 5` non-palindromic branch-distinguishing markers** (`3,126` total non-palindromic additions across all `71` loci: `485` `A/C` or `G/T` TVs plus `2,641` `A/G` or `C/T` transitions).
+2. **Resolution of the Phase 3 strand-ambiguity bottleneck (`44 / 44` loci gain non-palindromic markers):** Of the `71` loci, `44` previously lacked Phase 3 alignment because defining `A/T` or `C/G` transversions were palindromic or absent from the reference grid. Every single one of those **`44 / 44` unaligned loci** gains **`>= 5` non-palindromic branch-distinguishing markers** (`3,126` total non-palindromic additions across all `71` loci: `485` `A/C` or `G/T` TVs plus `2,641` `A/G` or `C/T` transitions). Because the existing frozen Phase 3 reader ([phase3.py](../pattern_atlas/adapters/phase3.py)) excludes transitions, that TV-only grid covers `>= 1` added marker on `32 / 44` unaligned loci and `>= 5` on `9 / 44`; realizing all `44 / 44` loci therefore requires a transition-aware Phase 3 alignment against the full 1000 Genomes 1240K reference.
 3. **Native-only and flanking span extensions:** Over a third of passing markers (`1,245 / 3,162`: `282` TVs + `963` transitions) lie on the native Akbari Twist1.44M/v4.0 map outside the historical 1240K grid, and `936 / 3,162` (`187` TVs + `749` transitions) extend branches into the `±100 kb` flanks beyond the original defining spans.
 
 ---
@@ -42,16 +42,16 @@ Every doubly-passing branched locus from [AKBARI_BRANCHES.md](AKBARI_BRANCHES.md
 
 | Locus (GRCh37) | Prev Phase 3 | Orig shared markers | Added TV (`native`) | Added `partial`-UDG Ti (`native`) | Total added (`non-palindromic`) | Extended span (GRCh37) |
 |---|---|---:|---:|---:|---:|---|
-| `chr1:58,824,110–59,055,260` | `0` | `12` | `+6` (`3`) | `+31` (`14`) | `+37` (`37`) | `58,817,671–59,151,724` |
-| `chr1:101,442,367–101,653,125` | `0` | `5` | `+4` (`3`) | `+27` (`6`) | `+31` (`31`) | `101,408,009–101,719,864` |
-| `chr2:13,156,385–13,472,659` | `0` | `10` | `+3` (`2`) | `+36` (`15`) | `+39` (`39`) | `13,115,375–13,560,723` |
-| `chr5:92,201,702–93,548,877` (`coldspot`) | `0` | `12` | `+8` (`5`) | `+41` (`10`) | `+49` (`49`) | `92,167,824–93,646,161` |
+| `chr1:58,824,110–59,055,260` | `0` | `12` | `+6` (`3`) | `+31` (`14`) | `+37` (`37`) | `58,824,110–59,153,010` |
+| `chr1:101,442,367–101,653,125` | `0` | `5` | `+4` (`3`) | `+27` (`6`) | `+31` (`31`) | `101,350,306–101,675,844` |
+| `chr2:13,156,385–13,472,659` | `0` | `10` | `+3` (`2`) | `+36` (`15`) | `+39` (`39`) | `13,146,645–13,486,778` |
+| `chr5:92,201,702–93,548,877` (`coldspot`) | `0` | `12` | `+8` (`5`) | `+41` (`10`) | `+49` (`49`) | `92,201,702–93,643,116` |
 | `chr8:120,360,488–120,501,956` | `1` | `10` | `+20` (`8`) | `+76` (`38`) | **`+96`** (`92`) | `120,294,297–120,597,417` |
 | `chr9:6,202,701–6,719,060` | `0` | `8` | `+13` (`10`) | `+52` (`28`) | `+65` (`64`) | `6,149,006–6,719,060` |
-| `chr9:122,133,105–122,253,740` | `1` | `9` | `+4` (`1`) | `+29` (`12`) | `+33` (`32`) | `122,078,312–122,340,937` |
+| `chr9:122,133,105–122,253,740` | `1` | `9` | `+4` (`1`) | `+29` (`12`) | `+33` (`32`) | `122,035,992–122,319,889` |
 | `chr10:26,190,109–26,534,809` (`in_prev5`) | `1` | `11` | `+12` (`4`) | `+67` (`21`) | `+79` (`78`) | `26,167,135–26,631,707` |
-| `chr20:21,703,615–21,968,219` | `1` | `9` | `+3` (`2`) | `+14` (`5`) | `+17` (`17`) | `21,675,274–22,012,512` |
-| `chr22:46,614,274–46,795,141` | `0` | `10` | `+1` (`1`) | `+47` (`8`) | `+48` (`48`) | `46,547,423–46,858,642` |
+| `chr20:21,703,615–21,968,219` | `1` | `9` | `+3` (`2`) | `+14` (`5`) | `+17` (`17`) | `21,623,171–22,043,921` |
+| `chr22:46,614,274–46,795,141` | `0` | `10` | `+1` (`1`) | `+47` (`8`) | `+48` (`48`) | `46,591,752–46,817,565` |
 
 Among single-arm loci highlighted in Stage B, the Denisovan-companion branched locus on `chr1:31,062,584–31,201,980` (`br_f7a37959`, previously `5` shared markers and `0` Phase 3 alignment) gains **`+8` interior non-palindromic markers** (`+1` native-only TV + `+7` `partial`-UDG transitions), and the `chr2:72,490,319–73,089,477` coldspot (previously unaligned in Phase 3) gains **`+63` non-palindromic markers** (`+11` TVs + `+52` `partial`-UDG transitions).
 

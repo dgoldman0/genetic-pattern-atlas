@@ -150,6 +150,79 @@ def _precompute_m0_ref(
     return p_ak, p_at
 
 
+def _branch_date_summary(
+    draws_at: np.ndarray,
+    core_ix: Sequence[int],
+    ext_ix: Sequence[int],
+    rival_ix: Sequence[int],
+    core_st: Sequence[int],
+    ext_st: Sequence[int],
+    rival_st: Sequence[int],
+    dates: np.ndarray,
+    sites: np.ndarray,
+) -> dict[str, Any]:
+    """Summarize Atlas dates and sites among branch-attributed carriers (requiring >= 1 observed branch marker).
+
+    Records three transparent strictness tiers so core-only observations never supply a branch date:
+    - primary (`n`, `sites`, `min_ce`, `median_ce`, `max_ce`): >= 1 core marker observed with 0 core
+      mismatches, >= 1 target branch marker observed with 0 branch mismatches, and 0 rival branch matches.
+    - `complete_*`: every core and every target branch marker observed and matching, with 0 rival matches.
+    - `complete_excl_*`: `complete_*` AND >= 1 rival branch marker observed (all observed rival non-matching).
+    """
+    c_sub = draws_at[list(core_ix)]
+    e_sub = draws_at[list(ext_ix)]
+    r_sub = draws_at[list(rival_ix)]
+    c_st = np.asarray(core_st, dtype=np.int8)[:, None]
+    e_st = np.asarray(ext_st, dtype=np.int8)[:, None]
+    r_st = np.asarray(rival_st, dtype=np.int8)[:, None]
+
+    c_obs = c_sub >= 0
+    e_obs = e_sub >= 0
+    r_obs = r_sub >= 0
+    c_ok_any = (c_obs.sum(axis=0) >= 1) & ((c_obs & (c_sub != c_st)).sum(axis=0) == 0)
+    e_ok_any = (e_obs.sum(axis=0) >= 1) & ((e_obs & (e_sub != e_st)).sum(axis=0) == 0)
+    r_no_match = (r_obs & (r_sub == r_st)).sum(axis=0) == 0
+    r_obs_any = r_obs.sum(axis=0) >= 1
+
+    c_full = (c_obs & (c_sub == c_st)).all(axis=0)
+    e_full = (e_obs & (e_sub == e_st)).all(axis=0)
+
+    def _stats(mask: np.ndarray) -> tuple[int, int, float | None, float | None, float | None]:
+        if not mask.any():
+            return 0, 0, None, None, None
+        dt = dates[mask]
+        dt = dt[np.isfinite(dt)]
+        return (
+            int(mask.sum()),
+            int(len(set(sites[mask].tolist()))),
+            round(float(dt.min()), 1) if len(dt) else None,
+            round(float(np.median(dt)), 1) if len(dt) else None,
+            round(float(dt.max()), 1) if len(dt) else None,
+        )
+
+    m_any = c_ok_any & e_ok_any & r_no_match
+    m_comp = c_full & e_full & r_no_match
+    m_excl = m_comp & r_obs_any
+    n1, s1, lo1, med1, hi1 = _stats(m_any)
+    n2, s2, lo2, _, hi2 = _stats(m_comp)
+    n3, s3, lo3, _, hi3 = _stats(m_excl)
+    return {
+        "n": n1,
+        "sites": s1,
+        "min_ce": lo1,
+        "median_ce": med1,
+        "max_ce": hi1,
+        "complete_n": n2,
+        "complete_sites": s2,
+        "complete_min_ce": lo2,
+        "complete_max_ce": hi2,
+        "complete_excl_n": n3,
+        "complete_excl_sites": s3,
+        "complete_excl_min_ce": lo3,
+        "complete_excl_max_ce": hi3,
+    }
+
+
 def _carrier_date_summary(
     draws_at: np.ndarray,
     indices: Sequence[int],
@@ -378,8 +451,12 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
                 "max_p": ev["max_p"],
             }
             if arm == "real":
-                row_b["atlas_dates_a"] = _carrier_date_summary(d_ev, c_ix + a_ix, c_st + a_st, at_dates, at_sites)
-                row_b["atlas_dates_b"] = _carrier_date_summary(d_ev, c_ix + b_ix, c_st + b_st, at_dates, at_sites)
+                row_b["atlas_dates_a"] = _branch_date_summary(
+                    d_ev, c_ix, a_ix, b_ix, c_st, a_st, b_st, at_dates, at_sites,
+                )
+                row_b["atlas_dates_b"] = _branch_date_summary(
+                    d_ev, c_ix, b_ix, a_ix, c_st, b_st, a_st, at_dates, at_sites,
+                )
             tier2b_rows.append(row_b)
         t_t2b = time.monotonic() - t_t2b_0
 
@@ -438,9 +515,15 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
             singles_blk = [choose_single(c, cols_ord, o_01[:, in_r0], o_01[:, in_r1], bg_r1_o) for c in cuts_blk]
             sc = score_masks(o_2, bg_r2_o, models, cuts_blk, singles_blk, mc + ma, strata_r2)
             comp = competition(o_2, mc, mc + ma, strata_r2)
-            # Also count Atlas carriers for reference (strictly descriptive)
-            at_a = _carrier_date_summary(d_at, c_ix + a_ix, list(bn.core_states) + list(bn.ext_a_states), at_dates, at_sites) if arm == "real" else None
-            at_b = _carrier_date_summary(d_at, c_ix + b_ix, list(bn.core_states) + list(bn.ext_b_states), at_dates, at_sites) if arm == "real" else None
+            # Also count branch-attributed Atlas carriers for reference (strictly descriptive; requires >= 1 branch marker)
+            at_a = _branch_date_summary(
+                d_at, c_ix, a_ix, b_ix,
+                list(bn.core_states), list(bn.ext_a_states), list(bn.ext_b_states), at_dates, at_sites,
+            ) if arm == "real" else None
+            at_b = _branch_date_summary(
+                d_at, c_ix, b_ix, a_ix,
+                list(bn.core_states), list(bn.ext_b_states), list(bn.ext_a_states), at_dates, at_sites,
+            ) if arm == "real" else None
             pred_p = float(sc["p"])
             comp_p = float(comp["p"])
             internal_t2b[arm].append({
@@ -1003,7 +1086,7 @@ def run(args: argparse.Namespace) -> None:
         "source", "id", "chrom", "start_bp", "end_bp", "coldspot", "mc", "ma", "mb",
         "atlas_hits_a", "atlas_hits_b", "atlas_sites_a", "atlas_sites_b",
         "weaker_gain_m1", "pooled_gain_m1", "incompat_ratio", "tarone_adjusted",
-        "atlas_dates_a", "atlas_dates_b",
+        "atlas_dates_a", "atlas_dates_b", "atlas_complete_dates_a", "atlas_complete_dates_b",
     ]
     novel_br_rows = []
     with novel_br_tsv.open("w", encoding="utf-8", newline="") as f:
@@ -1016,12 +1099,20 @@ def run(args: argparse.Namespace) -> None:
                 da, db = r["atlas_dates_a"], r["atlas_dates_b"]
                 sa = f"{da['min_ce']}..{da['max_ce']}(n={da['n']},s={da['sites']})" if da["n"] else ""
                 sb = f"{db['min_ce']}..{db['max_ce']}(n={db['n']},s={db['sites']})" if db["n"] else ""
+                ca = (
+                    f"{da['complete_min_ce']}..{da['complete_max_ce']}(n={da['complete_n']},s={da['complete_sites']})"
+                    if da["complete_n"] else ""
+                )
+                cb = (
+                    f"{db['complete_min_ce']}..{db['complete_max_ce']}(n={db['complete_n']},s={db['complete_sites']})"
+                    if db["complete_n"] else ""
+                )
                 row = [
                     "akbari_to_atlas", r["id"], r["chrom"], r["span_bp"][0], r["span_bp"][1],
                     int(r["flag"] == "low_recombination"), len(r["core_cols"]), len(r["ext_a_cols"]), len(r["ext_b_cols"]),
                     r["branch_hits"][0], r["branch_hits"][1], r["branch_sites"][0], r["branch_sites"][1],
                     r["weaker_gain_m1"], r["pooled_gain_m1"], r["incompat_ratio"], f"{r['tarone_adjusted']:.6g}",
-                    sa, sb,
+                    sa, sb, ca, cb,
                 ]
                 w.writerow(row)
                 novel_br_rows.append(dict(zip(br_header, row)))

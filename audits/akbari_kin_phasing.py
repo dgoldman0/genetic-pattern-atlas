@@ -42,6 +42,8 @@ from pattern_atlas.models.kin_repair import (
 from pattern_atlas.models.pedigree_phasing import (
     classify_first_degree,
     resolve_nuclear_pedigrees,
+    sample_component_excluded_controls,
+    score_po_pair_branch_cosegregation,
     score_trio_branch_transmissions,
     trio_deamination_counts,
     window_mismatch_stats,
@@ -160,28 +162,6 @@ def _compute_ref_stats_chrom(chrom: int) -> dict:
 
     kin_tv_d = single_draws(unpack_dosage(s["ak_packed"], s["kin_ak_rows"], tv_cols))  # (N_kin, M_tv)
 
-    # Accumulate per-window mismatch counts for all candidate 1st-degree pairs + candidate parent pairs
-    pair_list = s["check_pairs_idx"]  # list of (ia, ib)
-    pair_win_data = []
-    uniq_w, inv_w = np.unique(tv_win_ids, return_inverse=True)
-    n_u = len(uniq_w)
-    exp_u_all = 2.0 * tv_p1 * (1.0 - tv_p1)
-
-    for ia, ib in pair_list:
-        da = kin_tv_d[ia]
-        db = kin_tv_d[ib]
-        both = (da >= 0) & (db >= 0)
-        if not both.any():
-            pair_win_data.append((0, 0.0, 0.0, np.zeros(n_u, np.int32), np.zeros(n_u, np.float64), np.zeros(n_u, np.float64)))
-            continue
-        mm = (da[both] != db[both]).astype(np.float64)
-        eu = exp_u_all[both]
-        iw = inv_w[both]
-        cnt = np.bincount(iw, minlength=n_u).astype(np.int32)
-        smm = np.bincount(iw, weights=mm, minlength=n_u)
-        seu = np.bincount(iw, weights=eu, minlength=n_u)
-        pair_win_data.append((int(both.sum()), float(mm.sum()), float(eu.sum()), cnt, smm, seu))
-
     return {
         "chrom": chrom,
         "cols": cols,
@@ -193,8 +173,9 @@ def _compute_ref_stats_chrom(chrom: int) -> dict:
         "maf": maf,
         "mut_class": mut_class,
         "maf_bin": maf_bin,
-        "n_windows_chrom": n_u,
-        "pair_win_data": pair_win_data,
+        "tv_p1": tv_p1,
+        "tv_win_ids": tv_win_ids,
+        "kin_tv_d": kin_tv_d,
     }
 
 
@@ -271,12 +252,10 @@ def _score_chrom_phase2(chrom: int) -> dict:
         ch_ix = spec["child_indices"]
         un_ix = spec["unrel_indices"]
         comp_id = spec["comp_id"]
-        cp_i = spec["coparent_idx"]
 
         p_row = tv_d[p_i]
         ch_mat = tv_d[ch_ix]
         un_mat = tv_d[un_ix]
-        cp_row = tv_d[cp_i] if cp_i is not None else None
 
         for loc in block_slices:
             py = p_row[loc]
@@ -315,61 +294,97 @@ def _score_chrom_phase2(chrom: int) -> dict:
                     acc[1] += float(bernoulli_logloss(pred[m], y_m).sum())
                     acc[2] += cnt
 
-            if cp_row is not None:
-                cp_sub = cp_row[loc]
-                if int((cp_sub >= 0).sum()) >= 5:
-                    pred_cp, _ = coparent_conditioned_parent_posterior(c_sub, cp_sub, pf_sub, copy_groups=None, error=ERROR_RATE)
-                    kr_blocks_c += 1
-                    models_c = {"best_child": pred_best, "sib_exch": pred_sib, "coparent_exch": pred_cp}
-                    for sname, m in masks.items():
-                        cnt = int(m.sum())
-                        if cnt == 0:
-                            continue
-                        y_m = py[m]
-                        for mname, pred in models_c.items():
-                            acc = kr_couple_stats[(comp_id, mname, sname)]
-                            acc[0] += float(bernoulli_brier(pred[m], y_m).sum())
-                            acc[1] += float(bernoulli_logloss(pred[m], y_m).sum())
-                            acc[2] += cnt
+    # Strictly couple-shared children for co-parent conditioning (no half-siblings outside the couple)
+    for spec in s["mc_couple_specs"]:
+        p_i = spec["parent_idx"]
+        cp_i = spec["coparent_idx"]
+        ch_ix = spec["child_indices"]
+        comp_id = spec["comp_id"]
 
-    # 3. Mendelian co-transmission phasing of all Akbari-testable Tier 2B definitions on this chrom
+        p_row = tv_d[p_i]
+        cp_row = tv_d[cp_i]
+        ch_mat = tv_d[ch_ix]
+
+        for loc in block_slices:
+            py = p_row[loc]
+            p_obs = py >= 0
+            if int(p_obs.sum()) < 5:
+                continue
+            cp_sub = cp_row[loc]
+            if int((cp_sub >= 0).sum()) < 5:
+                continue
+            c_sub = ch_mat[:, loc]
+            c_covs = (c_sub >= 0).sum(axis=1)
+            if int((c_covs >= 5).sum()) < 2:
+                continue
+            best_k = int(np.argmax(c_covs))
+            pf_sub = tv_p1[loc]
+
+            pred_best, _ = exchangeable_parent_posterior(c_sub[best_k:best_k + 1], pf_sub, error=ERROR_RATE)
+            pred_sib, _ = exchangeable_parent_posterior(c_sub, pf_sub, error=ERROR_RATE)
+            pred_cp, _ = coparent_conditioned_parent_posterior(c_sub, cp_sub, pf_sub, copy_groups=None, error=ERROR_RATE)
+
+            best_obs = c_sub[best_k] >= 0
+            other_obs = (c_sub >= 0).sum(axis=0) - best_obs.astype(int) > 0
+            masks = {
+                "whole": p_obs,
+                "gap": p_obs & (~best_obs) & other_obs,
+                "both": p_obs & best_obs & other_obs,
+            }
+            kr_blocks_c += 1
+            models_c = {"best_child": pred_best, "sib_exch": pred_sib, "coparent_exch": pred_cp}
+            for sname, m in masks.items():
+                cnt = int(m.sum())
+                if cnt == 0:
+                    continue
+                y_m = py[m]
+                for mname, pred in models_c.items():
+                    acc = kr_couple_stats[(comp_id, mname, sname)]
+                    acc[0] += float(bernoulli_brier(pred[m], y_m).sum())
+                    acc[1] += float(bernoulli_logloss(pred[m], y_m).sum())
+                    acc[2] += cnt
+
+    # 3. Familial co-segregation of all Akbari-testable Tier 2B definitions on this chrom (trios, all PO pairs, FS pairs)
     col_to_loc = {int(c): i for i, c in enumerate(cols)}
     t2b_phasing = []
     for r in s["t2b_by_chrom"][chrom]:
         cols_s = r["shared_cols"]
         st_s = np.array(r["shared_states"], dtype=np.int8)
         loc_ix = [col_to_loc[c] for c in cols_s]
-        # Polarize raw draws using the exact minor_draw of the survey (from Atlas reference)
         d_sub = min_d[:, loc_ix].T  # (M_shared, N_act)
-        # Note: verify minor_draw matches survey's minor_draw if stored, or orient directly from reference minor
         d_ori = np.where(d_sub < 0, -1, (d_sub == st_s[:, None]).astype(np.int8))
         mc_s, ma_s, mb_s = r["shared_counts"]
 
         obs_tx = score_trio_branch_transmissions(d_ori, mc_s, ma_s, s["trio_idx_list"], s["sib_idx_list"])
-        # Matched unrelated-parent control (99 shuffles replacing parents with same-region non-kin adults)
+        obs_po = score_po_pair_branch_cosegregation(d_ori, mc_s, ma_s, s["po_idx_list"], return_pairs=True)
+        # Matched-region component-excluded unrelated controls (99 shuffles; never draws child or kin-component relatives)
         rng = np.random.default_rng(deterministic_seed(f"akbari-kin-phasing|tx|{r['id']}"))
         sh_a = []
         sh_b = []
         sh_both = []
         sh_sib = []
+        sh_po_a = []
+        sh_po_b = []
+        sh_po_both = []
         for _ in range(99):
-            fake_trios = [
-                (ch, int(rng.choice(s["region_adults"][reg]["M"])), int(rng.choice(s["region_adults"][reg]["F"])))
-                for ch, reg in s["trio_child_regions"]
-                if s["region_adults"][reg]["M"] and s["region_adults"][reg]["F"]
-            ]
-            fake_sibs = [
-                (int(rng.choice(s["region_all"][reg])), int(rng.choice(s["region_all"][reg])))
-                for reg in s["sib_regions"]
-                if len(s["region_all"][reg]) >= 2
-            ]
+            fake_trios, fake_pos, fake_sibs = sample_component_excluded_controls(
+                rng,
+                s["trio_ctrl_specs"],
+                s["po_regions"],
+                s["sib_regions"],
+                s["region_sex_entries"],
+                s["region_all_entries"],
+            )
             stx = score_trio_branch_transmissions(d_ori, mc_s, ma_s, fake_trios, fake_sibs)
+            spo = score_po_pair_branch_cosegregation(d_ori, mc_s, ma_s, fake_pos)
             sh_a.append(stx["trio_tx_a"])
             sh_b.append(stx["trio_tx_b"])
             sh_both.append(stx["trio_both_tx"])
             sh_sib.append(stx["sib_opp_seg"])
+            sh_po_a.append(spo["all_po_a"])
+            sh_po_b.append(spo["all_po_b"])
+            sh_po_both.append(spo["all_po_both"])
 
-        # Collect dates of transmitted children (post-1 CE tracking!)
         t2b_phasing.append({
             "id": r["id"],
             "chrom": chrom,
@@ -383,10 +398,18 @@ def _score_chrom_phase2(chrom: int) -> dict:
             "diploid_both": r["diploid_both"],
             "shared_counts": r["shared_counts"],
             **obs_tx,
+            "all_po_a": obs_po["all_po_a"],
+            "all_po_b": obs_po["all_po_b"],
+            "all_po_both": obs_po["all_po_both"],
+            "all_po_pairs_a": obs_po["matched_pairs_a"] if obs_po["all_po_both"] else [],
+            "all_po_pairs_b": obs_po["matched_pairs_b"] if obs_po["all_po_both"] else [],
             "shuf_mean_tx_a": round(float(np.mean(sh_a)), 4),
             "shuf_mean_tx_b": round(float(np.mean(sh_b)), 4),
             "shuf_mean_both": round(float(np.mean(sh_both)), 4),
             "shuf_mean_sib_opp": round(float(np.mean(sh_sib)), 4),
+            "shuf_mean_all_po_a": round(float(np.mean(sh_po_a)), 4),
+            "shuf_mean_all_po_b": round(float(np.mean(sh_po_b)), 4),
+            "shuf_mean_all_po_both": round(float(np.mean(sh_po_both)), 4),
         })
 
     return {
@@ -538,7 +561,13 @@ def run(args: argparse.Namespace) -> None:
     with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
         p1_res = dict(zip(CHROMS, pool.map(_compute_ref_stats_chrom, CHROMS), strict=True))
 
-    # Aggregate window stats genome-wide for every candidate pair
+    # Aggregate window stats genome-wide using the exact unit-tested window_mismatch_stats()
+    kin_tv_all = np.concatenate([p1_res[c]["kin_tv_d"] for c in CHROMS], axis=1)
+    p1_tv_all = np.concatenate([p1_res[c]["tv_p1"] for c in CHROMS])
+    win_ids_all = np.concatenate([p1_res[c]["tv_win_ids"] for c in CHROMS])
+    pf_all = np.clip(p1_tv_all, 1e-4, 1.0 - 1e-4)
+    exp_u_tv_all = 2.0 * pf_all * (1.0 - pf_all)
+
     pair_classifications = []
     po_pairs: list[tuple[str, str]] = []
     fs_pairs: list[tuple[str, str]] = []
@@ -546,62 +575,38 @@ def run(args: argparse.Namespace) -> None:
     class_counts = Counter()
 
     for pi, (a, b) in enumerate(check_pairs):
-        tot_sites = 0
-        tot_mm = 0.0
-        tot_eu = 0.0
-        win_cnts = []
-        win_smm = []
-        win_seu = []
-        for c in CHROMS:
-            ns, sm, se, cnt, wmm, weu = p1_res[c]["pair_win_data"][pi]
-            tot_sites += ns
-            tot_mm += sm
-            tot_eu += se
-            win_cnts.append(cnt)
-            win_smm.append(wmm)
-            win_seu.append(weu)
-        r_glob = tot_mm / tot_eu if tot_eu > 0 else float("nan")
+        ia, ib = check_pairs_idx[pi]
+        da, db = kin_tv_all[ia], kin_tv_all[ib]
         if pi >= n_cand1:
-            # Candidate parent-parent check: flag if related (r_tv < 0.92)
+            both = (da >= 0) & (db >= 0)
+            tot_eu = float(exp_u_tv_all[both].sum()) if both.any() else 0.0
+            r_glob = float((da[both] != db[both]).sum() / tot_eu) if tot_eu > 0 else float("nan")
             if not math.isfinite(r_glob) or r_glob < 0.92:
                 inbred_parent_pairs.add(tuple(sorted((a, b))))
             continue
 
-        cnt_all = np.concatenate(win_cnts)
-        mm_all = np.concatenate(win_smm)
-        eu_all = np.concatenate(win_seu)
-        ok = (cnt_all >= 50) & (eu_all >= 5.0)
-        nw = int(ok.sum())
-        if nw >= 10:
-            rw = mm_all[ok] / eu_all[ok]
-            # Conservative exact binomial variance proxy per window using mean p_site ~ r_glob * eu / cnt
-            p_bar = np.clip(r_glob * (eu_all[ok] / cnt_all[ok]), 0.005, 0.995)
-            var_rw = (cnt_all[ok] * p_bar * (1.0 - p_bar)) / (eu_all[ok] ** 2)
-            sd_b = np.sqrt(np.maximum(var_rw, 1e-9))
-            zw = (rw - r_glob) / sd_b
-            disp = float(np.mean(zw * zw))
-            sd_exc = float(math.sqrt(max(0.0, float(np.var(rw, ddof=1)) - float(np.mean(var_rw)))))
-            f0 = float(np.mean((rw >= 0.88) & (zw >= 2.0)))
-            f2 = float(np.mean((rw <= 0.62) & (zw <= -2.0)))
-        else:
-            disp = sd_exc = f0 = f2 = float("nan")
-
-        st = {"n_sites": tot_sites, "n_windows": nw, "r_global": r_glob, "sd_excess": sd_exc,
-              "dispersion": disp, "frac_ibd0": f0, "frac_ibd2": f2}
+        st = window_mismatch_stats(da, db, p1_tv_all, win_ids_all, min_sites=50)
         label = classify_first_degree(st, min_windows=80)
         class_counts[label] += 1
         if label == "PO":
             po_pairs.append((a, b))
         elif label == "FS":
             fs_pairs.append((a, b))
+        r_glob = st["r_global"]
+        sd_exc = st.get("sd_excess", float("nan"))
+        disp = st.get("dispersion", float("nan"))
+        f0 = st.get("frac_ibd0", float("nan"))
+        f2 = st.get("frac_ibd2", float("nan"))
         pair_classifications.append({
             "a": a, "b": b, "r_shared_tsv": cand1_pairs[pi][2], "class": label,
-            "n_sites": tot_sites, "n_windows": nw, "r_global": round(r_glob, 5),
+            "n_sites": st["n_sites"], "n_windows": st["n_windows"],
+            "r_global": round(r_glob, 5) if math.isfinite(r_glob) else None,
             "sd_excess": round(sd_exc, 5) if math.isfinite(sd_exc) else None,
             "dispersion": round(disp, 4) if math.isfinite(disp) else None,
             "frac_ibd0": round(f0, 4) if math.isfinite(f0) else None,
             "frac_ibd2": round(f2, 4) if math.isfinite(f2) else None,
         })
+    del kin_tv_all, p1_tv_all, win_ids_all, pf_all, exp_u_tv_all
 
     # Resolve nuclear pedigrees strictly by PO/FS topology (excluding related parent pairs r_tv < 0.92)
     sex_by_id = {k: ak_people[k]["sex"] for k in kin_ids}
@@ -643,24 +648,30 @@ def run(args: argparse.Namespace) -> None:
     rng_u = np.random.default_rng(deterministic_seed("akbari-kin-phasing|unrel-comparators"))
     mc_parent_raw = []
     extra_unrel: set[str] = set()
-    # Map each multi-child couple parent -> co-parent
-    couple_map: dict[str, tuple[str, list[str]]] = {}
-    for q in ped["quartets"]:
-        couple_map[q["father"]] = (q["mother"], q["children"])
-        couple_map[q["mother"]] = (q["father"], q["children"])
-
     comp_to_int: dict[str, int] = {}
-    for p_id, ch_list in sorted(ped["multi_child_parents"].items()):
-        comp_str = part_map.get(p_id, (p_id, ""))[0]
+
+    def _comp_id(gid: str) -> int:
+        comp_str = part_map.get(gid, (gid, ""))[0]
         if comp_str not in comp_to_int:
             comp_to_int[comp_str] = len(comp_to_int)
+        return comp_to_int[comp_str]
+
+    for p_id, ch_list in sorted(ped["multi_child_parents"].items()):
+        comp_str = part_map.get(p_id, (p_id, ""))[0]
+        cid = _comp_id(p_id)
         reg = ak_people[p_id]["region"]
         pool_u = [g for g in non_reserve_by_reg[reg] if part_map.get(g, ("", ""))[0] != comp_str]
         k_ch = len(ch_list)
         chosen_u = [pool_u[int(i)] for i in rng_u.choice(len(pool_u), size=min(k_ch, len(pool_u)), replace=False)]
         extra_unrel.update(chosen_u)
-        cp_id = couple_map[p_id][0] if (p_id in couple_map and set(couple_map[p_id][1]).issubset(ch_list)) else None
-        mc_parent_raw.append((p_id, ch_list, chosen_u, comp_to_int[comp_str], cp_id))
+        mc_parent_raw.append((p_id, ch_list, chosen_u, cid))
+
+    # Build couple-restricted specs strictly from verified quartets (only the couple's shared children)
+    mc_couple_raw = []
+    for q in ped["quartets"]:
+        cid = _comp_id(q["father"])
+        mc_couple_raw.append((q["father"], q["mother"], q["children"], cid))
+        mc_couple_raw.append((q["mother"], q["father"], q["children"], cid))
 
     active_ids = sorted(set(kin_ids) | extra_unrel)
     active_idx = {k: i for i, k in enumerate(active_ids)}
@@ -695,9 +706,17 @@ def run(args: argparse.Namespace) -> None:
             "child_indices": [active_idx[c] for c in ch_list],
             "unrel_indices": [active_idx[u] for u in chosen_u],
             "comp_id": cid,
-            "coparent_idx": active_idx[cp_id] if cp_id is not None else None,
         }
-        for p_id, ch_list, chosen_u, cid, cp_id in mc_parent_raw
+        for p_id, ch_list, chosen_u, cid in mc_parent_raw
+    ]
+    mc_couple_specs = [
+        {
+            "parent_idx": active_idx[p_id],
+            "coparent_idx": active_idx[cp_id],
+            "child_indices": [active_idx[c] for c in ch_list],
+            "comp_id": cid,
+        }
+        for p_id, cp_id, ch_list, cid in mc_couple_raw
     ]
 
     # Load all 208 Akbari-testable Tier 2B definitions + their Phase 3 / diploid / Akbari replication status
@@ -748,18 +767,25 @@ def run(args: argparse.Namespace) -> None:
             "shared_counts": [mc_s, ma_s, mb_s],
         })
 
-    # Pools for matched-region unrelated-parent shuffle controls
-    region_adults: dict[str, dict[str, list[int]]] = defaultdict(lambda: {"M": [], "F": []})
-    region_all: dict[str, list[int]] = defaultdict(list)
+    # Pools for matched-region component-excluded unrelated controls
+    region_sex_entries: dict[str, dict[str, list[tuple[int, str]]]] = defaultdict(lambda: {"M": [], "F": []})
+    region_all_entries: dict[str, list[tuple[int, str]]] = defaultdict(list)
     for k in active_ids:
         reg = ak_people[k]["region"]
         sx = ak_people[k]["sex"]
-        region_all[reg].append(active_idx[k])
+        comp_str = part_map.get(k, (k, ""))[0]
+        idx_k = active_idx[k]
+        region_all_entries[reg].append((idx_k, comp_str))
         if sx in ("M", "F"):
-            region_adults[reg][sx].append(active_idx[k])
+            region_sex_entries[reg][sx].append((idx_k, comp_str))
 
     trio_idx_list = [(active_idx[t["child"]], active_idx[t["father"]], active_idx[t["mother"]]) for t in ped["trios"]]
-    trio_child_regions = [(active_idx[t["child"]], ak_people[t["child"]]["region"]) for t in ped["trios"]]
+    trio_ctrl_specs = [
+        (active_idx[t["child"]], ak_people[t["child"]]["region"], part_map.get(t["child"], (t["child"], ""))[0])
+        for t in ped["trios"]
+    ]
+    po_idx_list = [(active_idx[a], active_idx[b]) for a, b in po_pairs]
+    po_regions = [ak_people[a]["region"] for a, _ in po_pairs]
     sib_idx_list = [(active_idx[a], active_idx[b]) for a, b in fs_pairs]
     sib_regions = [ak_people[a]["region"] for a, _ in fs_pairs]
 
@@ -777,13 +803,16 @@ def run(args: argparse.Namespace) -> None:
         trio_cal_specs=trio_cal_specs,
         po_udg_specs=po_udg_specs,
         mc_parent_specs=mc_parent_specs,
+        mc_couple_specs=mc_couple_specs,
         t2b_by_chrom=t2b_by_chrom,
         trio_idx_list=trio_idx_list,
-        trio_child_regions=trio_child_regions,
+        trio_ctrl_specs=trio_ctrl_specs,
+        po_idx_list=po_idx_list,
+        po_regions=po_regions,
         sib_idx_list=sib_idx_list,
         sib_regions=sib_regions,
-        region_adults=dict(region_adults),
-        region_all=dict(region_all),
+        region_sex_entries={r: dict(v) for r, v in region_sex_entries.items()},
+        region_all_entries=dict(region_all_entries),
     )
 
     with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
@@ -877,14 +906,14 @@ def run(args: argparse.Namespace) -> None:
 
     kr_summary = {
         "n_multi_child_parents": len(mc_parent_raw),
-        "n_couples": sum(1 for x in mc_parent_raw if x[4] is not None) // 2,
+        "n_couples": len(ped["quartets"]),
         "parent_blocks": tot_bp,
         "couple_blocks": tot_bc,
         "multi_child_parents": _aggregate_kr(kr_p_agg, ["ref", "unrel_k", "best_child", "sib_exch"], baseline="best_child"),
         "couples": _aggregate_kr(kr_c_agg, ["best_child", "sib_exch", "coparent_exch"], baseline="sib_exch"),
     }
 
-    # 6. Aggregate Tier 2B Mendelian branch phasing
+    # 6. Aggregate Tier 2B familial branch co-segregation (trios, all verified PO pairs, FS pairs)
     tx_rows = [r for c in CHROMS for r in p2_res[c]["t2b_phasing"]]
     tx_summary = {
         "tested_defs": len(tx_rows),
@@ -898,6 +927,13 @@ def run(args: argparse.Namespace) -> None:
         "trio_any_on_akbari_doubly_passed": sum(
             1 for r in tx_rows if (r["trio_tx_a"] + r["trio_tx_b"]) > 0 and r["pred_pass"] and r["comp_pass"]
         ),
+        "all_po_any_defs": sum(1 for r in tx_rows if (r["all_po_a"] + r["all_po_b"]) > 0),
+        "all_po_both_branches_defs": sum(1 for r in tx_rows if r["all_po_both"] == 1),
+        "total_all_po_a": sum(r["all_po_a"] for r in tx_rows),
+        "total_all_po_b": sum(r["all_po_b"] for r in tx_rows),
+        "total_shuf_mean_all_po_a": round(sum(r["shuf_mean_all_po_a"] for r in tx_rows), 2),
+        "total_shuf_mean_all_po_b": round(sum(r["shuf_mean_all_po_b"] for r in tx_rows), 2),
+        "total_shuf_mean_all_po_both_defs": round(sum(r["shuf_mean_all_po_both"] for r in tx_rows), 2),
         "sib_opp_seg_defs": sum(1 for r in tx_rows if r["sib_opp_seg"] > 0),
         "total_trio_tx_a": sum(r["trio_tx_a"] for r in tx_rows),
         "total_trio_tx_b": sum(r["trio_tx_b"] for r in tx_rows),
@@ -908,6 +944,35 @@ def run(args: argparse.Namespace) -> None:
         "total_shuf_mean_sib_opp": round(sum(r["shuf_mean_sib_opp"] for r in tx_rows), 2),
     }
 
+    # Resolve human-readable pair details for definitions with both branches observed in verified PO pairs
+    all_po_both_details = []
+    for r in sorted([x for x in tx_rows if x["all_po_both"] == 1], key=lambda x: (x["chrom"], x["start_bp"], x["id"])):
+        def _fmt_pairs(plist):
+            return [
+                {
+                    "a": active_ids[u], "b": active_ids[v],
+                    "ce_a": int(ak_people[active_ids[u]]["mean_ce"]),
+                    "ce_b": int(ak_people[active_ids[v]]["mean_ce"]),
+                    "region": ak_people[active_ids[u]]["region"],
+                    "role_a": part_map.get(active_ids[u], ("", ""))[1],
+                    "role_b": part_map.get(active_ids[v], ("", ""))[1],
+                }
+                for u, v in plist
+            ]
+        all_po_both_details.append({
+            "id": r["id"],
+            "chrom": r["chrom"],
+            "start_bp": r["start_bp"],
+            "end_bp": r["end_bp"],
+            "pred_pass": r["pred_pass"],
+            "comp_pass": r["comp_pass"],
+            "phase3_aligned": r["phase3_aligned"],
+            "diploid_both": r["diploid_both"],
+            "shared_counts": r["shared_counts"],
+            "pairs_a": _fmt_pairs(r["all_po_pairs_a"]),
+            "pairs_b": _fmt_pairs(r["all_po_pairs_b"]),
+        })
+
     # Write compact tracked tables + archived full tables
     tx_tsv = args.out / "akbari_branch_transmissions.tsv"
     tx_header = [
@@ -915,8 +980,9 @@ def run(args: argparse.Namespace) -> None:
         "pred_pass", "comp_pass", "phase3_aligned", "diploid_both",
         "shared_c", "shared_a", "shared_b",
         "trio_tx_a", "trio_tx_b", "trio_both_tx", "trio_opp_copy_ab",
-        "po_co_a", "po_co_b", "sib_opp_seg",
-        "shuf_mean_tx_a", "shuf_mean_tx_b", "shuf_mean_both", "shuf_mean_sib_opp",
+        "po_co_a", "po_co_b", "all_po_a", "all_po_b", "all_po_both", "sib_opp_seg",
+        "shuf_mean_tx_a", "shuf_mean_tx_b", "shuf_mean_both",
+        "shuf_mean_all_po_a", "shuf_mean_all_po_b", "shuf_mean_all_po_both", "shuf_mean_sib_opp",
     ]
     with tx_tsv.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
@@ -927,8 +993,9 @@ def run(args: argparse.Namespace) -> None:
                 int(r["pred_pass"]), int(r["comp_pass"]), int(r["phase3_aligned"]), int(r["diploid_both"]),
                 *r["shared_counts"],
                 r["trio_tx_a"], r["trio_tx_b"], r["trio_both_tx"], r["trio_opp_copy_ab"],
-                r["po_co_a"], r["po_co_b"], r["sib_opp_seg"],
-                r["shuf_mean_tx_a"], r["shuf_mean_tx_b"], r["shuf_mean_both"], r["shuf_mean_sib_opp"],
+                r["po_co_a"], r["po_co_b"], r["all_po_a"], r["all_po_b"], r["all_po_both"], r["sib_opp_seg"],
+                r["shuf_mean_tx_a"], r["shuf_mean_tx_b"], r["shuf_mean_both"],
+                r["shuf_mean_all_po_a"], r["shuf_mean_all_po_b"], r["shuf_mean_all_po_both"], r["shuf_mean_sib_opp"],
             ])
 
     # Pedigree summary TSV (all verified non-reserve trios + quartets)
@@ -1014,8 +1081,10 @@ def run(args: argparse.Namespace) -> None:
         "kin_repair_replication": kr_summary,
         "branch_phasing": {
             "summary": tx_summary,
+            "all_po_both_branch_details": all_po_both_details,
             "top_both_branch_phased": [
-                r for r in sorted(
+                {k: v for k, v in r.items() if not k.startswith("all_po_pairs_")}
+                for r in sorted(
                     [x for x in tx_rows if x["trio_both_tx"] == 1],
                     key=lambda x: (-(int(x["pred_pass"]) + int(x["comp_pass"])), -(x["trio_tx_a"] + x["trio_tx_b"]), x["id"]),
                 )[:30]

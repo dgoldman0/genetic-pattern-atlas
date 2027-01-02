@@ -309,3 +309,109 @@ def score_trio_branch_transmissions(
         "po_co_b": po_b,
         "sib_opp_seg": sib_opp,
     }
+
+
+def score_po_pair_branch_cosegregation(
+    draws: np.ndarray,
+    mc: int,
+    ma: int,
+    po_pairs_idx: list[tuple[int, int]],
+    *,
+    return_pairs: bool = False,
+) -> dict[str, Any]:
+    """Count exact intact branch co-sharing across all verified parent-offspring pairs.
+
+    A pair `(u, v)` is counted for Branch A (`all_po_a`) when BOTH individuals have complete
+    observed calls matching `core == 1`, `ext_a == 1`, and `ext_b == 0` (and symmetrically
+    for Branch B). As with trios on pseudohaploid calls, co-sharing reflects familial
+    co-segregation rather than forced physical cis phase.
+    """
+    b_start = mc + ma
+
+    def exact_branch(col_idx: int) -> tuple[bool, bool]:
+        col = draws[:, col_idx]
+        if (col < 0).any():
+            return False, False
+        if not bool((col[:mc] == 1).all()):
+            return False, False
+        a_all = bool((col[mc:b_start] == 1).all())
+        a_zero = bool((col[mc:b_start] == 0).all())
+        b_all = bool((col[b_start:] == 1).all())
+        b_zero = bool((col[b_start:] == 0).all())
+        return (a_all and b_zero), (b_all and a_zero)
+
+    # Cache per individual referenced in po_pairs_idx
+    cache: dict[int, tuple[bool, bool]] = {}
+    po_a = po_b = 0
+    pairs_a: list[tuple[int, int]] = []
+    pairs_b: list[tuple[int, int]] = []
+    for u, v in po_pairs_idx:
+        if u not in cache:
+            cache[u] = exact_branch(u)
+        if v not in cache:
+            cache[v] = exact_branch(v)
+        au, bu = cache[u]
+        av, bv = cache[v]
+        if au and av:
+            po_a += 1
+            if return_pairs:
+                pairs_a.append((u, v))
+        if bu and bv:
+            po_b += 1
+            if return_pairs:
+                pairs_b.append((u, v))
+
+    out: dict[str, Any] = {
+        "all_po_a": po_a,
+        "all_po_b": po_b,
+        "all_po_both": int(po_a > 0 and po_b > 0),
+    }
+    if return_pairs:
+        out["matched_pairs_a"] = pairs_a
+        out["matched_pairs_b"] = pairs_b
+    return out
+
+
+def sample_component_excluded_controls(
+    rng: np.random.Generator,
+    trio_specs: list[tuple[int, str, str]],
+    po_regions: list[str],
+    sib_regions: list[str],
+    region_sex_entries: dict[str, dict[str, list[tuple[int, str]]]],
+    region_all_entries: dict[str, list[tuple[int, str]]],
+) -> tuple[list[tuple[int, int, int]], list[tuple[int, int]], list[tuple[int, int]]]:
+    """Sample matched-region unrelated parents and pairs strictly outside each kin component.
+
+    - For each trio `(child_idx, region, child_comp)`, draws a male adult `fa` with
+      `comp(fa) != child_comp` and a female adult `mo` with `comp(mo) not in {child_comp, comp(fa)}`.
+    - For each PO or sibling pair in `region`, draws two individuals `(i1, i2)` from
+      distinct kin components (`comp(i1) != comp(i2)`).
+    """
+    fake_trios: list[tuple[int, int, int]] = []
+    for ch, reg, ch_comp in trio_specs:
+        m_pool = [e for e in region_sex_entries.get(reg, {}).get("M", ()) if e[1] != ch_comp]
+        f_pool = [e for e in region_sex_entries.get(reg, {}).get("F", ()) if e[1] != ch_comp]
+        if not m_pool or not f_pool:
+            continue
+        fa_idx, fa_comp = m_pool[int(rng.integers(len(m_pool)))]
+        f_elig = [e for e in f_pool if e[1] != fa_comp]
+        if not f_elig:
+            continue
+        mo_idx, _ = f_elig[int(rng.integers(len(f_elig)))]
+        fake_trios.append((ch, fa_idx, mo_idx))
+
+    def _draw_unrel_pairs(regs: list[str]) -> list[tuple[int, int]]:
+        out: list[tuple[int, int]] = []
+        for reg in regs:
+            pool = region_all_entries.get(reg, ())
+            if len(pool) < 2:
+                continue
+            i1, c1 = pool[int(rng.integers(len(pool)))]
+            other = [e for e in pool if e[1] != c1]
+            if not other:
+                continue
+            i2, _ = other[int(rng.integers(len(other)))]
+            out.append((i1, i2))
+        return out
+
+    return fake_trios, _draw_unrel_pairs(po_regions), _draw_unrel_pairs(sib_regions)

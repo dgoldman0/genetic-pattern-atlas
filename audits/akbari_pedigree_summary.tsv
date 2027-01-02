@@ -1,35 +1,22 @@
 child	father	mother	region	child_ce	child_cov	child_udg	mt_mother	mt_child	mt_prefix_match	in_quartet
 akbari4:I10239.AG	akbari4:I10320.AG	akbari4:I7898.AG	C	-2100	4.52567139	partial	J2b1a	J2b1a	1	0
-akbari4:I25083.AG	akbari4:I30606.TW	akbari4:I25096.AG	SW	-450	3.94814968	partial	V1b	V1b	1	1
 akbari4:I25107.AG	akbari4:S48078_Pickle.28_SQ.TW	akbari4:I38855.TW	SW	-450	2.19920236	partial	K2a5b	K2a5b	1	0
 akbari4:I30610.TW	akbari4:I30606.TW	akbari4:I25096.AG	SW	-500	6.23342421	partial	V1b	V1b	1	1
 akbari4:I31046.TW	akbari4:I31051.TW	akbari4:I31053.TW	SW	-700	6.03406542	partial	U4a1	U4a1	1	1
 akbari4:I31056.TW	akbari4:I31051.TW	akbari4:I31053.TW	SW	-700	4.50715124	partial	U4a1	U4a1	1	1
 akbari4:I31057.TW	akbari4:I31060.TW	akbari4:I31059.TW	SW	-700	4.8566918	partial	I4a	I4a	1	0
 akbari4:I31060.TW	akbari4:I31585.TW	akbari4:I31577.TW	SW	-700	4.00025638	partial	X2b+226	X2b+226	1	0
-akbari4:I36636.TW	akbari4:I36095.TW	akbari4:I37146.TW	SW	-2000	4.4081	USER,minus,partial	H1j			1
-akbari4:I37268.TW	akbari4:I37278.TW	akbari4:I37382.TW	SW	-600	2.325	partial	H1	H1	1	1
+akbari4:I36636.TW	akbari4:I36095.TW	akbari4:I37146.TW	SW	-2000	4.4081	USER,minus,partial	H1j			0
 akbari4:I37269.TW	akbari4:I37278.TW	akbari4:I37382.TW	SW	-600	0.986	partial	H1	H1	1	1
 akbari4:I37277.TW	akbari4:I37278.TW	akbari4:I37382.TW	SW	-600	2.077	partial	H1	H1	1	1
 akbari4:I37290.TW	akbari4:I37278.TW	akbari4:I37382.TW	SW	-600	2.24	partial	H1	H1	1	1
-akbari4:I37640.TW	akbari4:I36095.TW	akbari4:I37146.TW	SW	-2000	1.161	partial	H1j	H1j	1	1
 akbari4:I38574.TW	akbari4:I38575.TW	akbari4:I38576.TW	C	1100	2.299	partial	W6a	W6a	1	0
 akbari4:I39015.TW	akbari4:I45577.TW	akbari4:I39000.TW	SW	-650	4.818	partial	H1	H1	1	0
-akbari4:I39019.TW	akbari4:I45583.TW	akbari4:I39035.TW	SW	-650	4.912	partial	H1e1	H1e1	1	0
-akbari4:I39020.TW	akbari4:I38994.TW	akbari4:I39013.TW	SW	-650	4.014	partial	H3+16189	H3+16189	1	1
-akbari4:I39042.TW	akbari4:I39071.TW	akbari4:I39063.TW	C	850	4.637	partial	T2b4	T2b4	1	0
-akbari4:I39045.TW	akbari4:I39017.TW	akbari4:I38930.TW	SW	-650	4.07	partial	K1f	K1f	1	1
-akbari4:I40729.TW	akbari4:I40848.TW	akbari4:I40733.TW	SW	-350	4.532	partial	J1c3e	J1c3e	1	1
-akbari4:I40731.TW	akbari4:I40850.TW	akbari4:I40733.TW	SW	-350	2.071	partial	J1c3e	J1c3e	1	0
-akbari4:I40738.TW	akbari4:I40848.TW	akbari4:I40733.TW	SW	-350	5.424	partial	J1c3e	J1c3e	1	1
-akbari4:I40849.TW	akbari4:I40848.TW	akbari4:I40733.TW	SW	-350	7.2361	partial	J1c3e	J1c3e	1	1
+akbari4:I39020.TW	akbari4:I38994.TW	akbari4:I39013.TW	SW	-650	4.014	partial	H3+16189	H3+16189	1	0
+akbari4:I40738.TW	akbari4:I40848.TW	akbari4:I40733.TW	SW	-350	5.424	partial	J1c3e	J1c3e	1	0
 akbari4:I40952.TW	akbari4:I39086.TW	akbari4:I34912.TW	SE	609	11.8871	partial	U4b1a4	U4b1a4	1	0
 akbari4:I41652.TW	akbari4:I43082.TW	akbari4:I41801.TW	SW	-600	4.023	partial	H4a1c	H4a1c	1	0
-akbari4:I41672.TW	akbari4:I45178_preQC.TW	akbari4:I42937.TW	SW	-600	5.5794	partial	H1	H1	1	0
-akbari4:I41721.TW	akbari4:I41722.TW	akbari4:I42971.TW	SW	-600	1.043	partial		J1c3		1
-akbari4:I41725.TW	akbari4:I41722.TW	akbari4:I42971.TW	SW	-600	9.8832	partial		J1c3		1
-akbari4:I42928.TW	akbari4:I43092_preQC.TW	akbari4:I41811.TW	SW	-600	4.0991	partial	K2b1b	K2b1b	1	0
-akbari4:I43648_preQC.TW	akbari4:S48434_Pickle.30_SQ.TW	akbari4:S48433_Pickle.30_SQ.TW	C	600	7.2496	USER,partial				1
+akbari4:I41725.TW	akbari4:I41722.TW	akbari4:I42971.TW	SW	-600	9.8832	partial		J1c3		0
 akbari4:I43924.TW	akbari4:I43923.TW	akbari4:I43921.TW	SE	-1350	1.3047	partial		U7b		0
 akbari4:I43947.TW	akbari4:I43946.TW	akbari4:I44047.TW	SE	-1350	5.959	partial	H	H	1	1
 akbari4:I43950.TW	akbari4:I43946.TW	akbari4:I44047.TW	SE	-1350	4.6955	partial	H	H	1	1
@@ -37,14 +24,9 @@ akbari4:I44277_preQC.TW	akbari4:I30606.TW	akbari4:I25096.AG	SW	-450	6.3436	USER,
 akbari4:I44379.TW	akbari4:I44391.TW	akbari4:I43200.TW	C	1675	5.3762	partial	U8a1a1a			1
 akbari4:I44451.TW	akbari4:I44928.TW	akbari4:I44462.TW	C	1575	1.3421	USER,partial	H6a1b3	H6a1b3	1	0
 akbari4:I44457.TW	akbari4:I44912.TW	akbari4:I44335_preQC.TW	C	1575	1.1542	USER,partial	J1b1a1e	J1b1a1e	1	1
-akbari4:I44734.TW	akbari4:I44728.TW	akbari4:I44738.TW	SW	600	5.4546	partial	HV4a1+16291	HV4a1+16291	1	0
 akbari4:I44913.TW	akbari4:I44912.TW	akbari4:I44335_preQC.TW	C	1575	1.807	partial	J1b1a1e	J1b1a1e	1	1
 akbari4:I44917.TW	akbari4:I44391.TW	akbari4:I43200.TW	C	1575	1.7904	partial	U8a1a1a	U8a1a1a	1	1
-akbari4:I45583.TW	akbari4:I39017.TW	akbari4:I38930.TW	SW	-650	12.2662	partial	K1f	K1f	1	1
 akbari4:I45597.TW	akbari4:I45611.TW	akbari4:I45888.TW	SW	-650	6.6482	partial	H5a1	H5a1	1	0
-akbari4:I45877.TW	akbari4:I38994.TW	akbari4:I39013.TW	SW	-650	9.179	partial	H3+16189	H3+16189	1	1
-akbari4:I45919.TW	akbari4:I46334.TW	akbari4:I45532.TW	SW	-650	10.6	partial	H	H	1	1
-akbari4:I45977.TW	akbari4:I46334.TW	akbari4:I45532.TW	SW	-650	9.5844	partial	H	H	1	1
 akbari4:I46215.TW	akbari4:I31675.TW	akbari4:I31072.TW	SW	-650	10.7026	partial	H1	H1	1	0
 akbari4:I46235.TW	akbari4:I45999.TW	akbari4:I45531.TW	SW	-650	5.5288	partial	HV0+195	HV0+195	1	0
 akbari4:I47323.TW	akbari4:S47702_Fluffle.20_SQ.TW	akbari4:I47336.TW	C	650	7.6173	partial	J2a1a1e	J2a1a1e	1	0
@@ -52,4 +34,4 @@ akbari4:S47623_Fluffle.19_SQ.TW	akbari4:S47621_Fluffle.19_SQ.TW	akbari4:S47615_F
 akbari4:S47636_Fluffle.19_SQ.TW	akbari4:S47638_Fluffle.19_SQ.TW	akbari4:S47632_Fluffle.19_SQ.TW	C	650	10.9954	partial	H1b1+16362	H1b1+16362	1	0
 akbari4:S47982_Pickle.28_SQ.TW	akbari4:S47626_Fluffle.19_SQ.TW	akbari4:S47625_Fluffle.19_SQ.TW	C	650	8.2792	partial	U4b1a1a1	U4b1a1a1	1	1
 akbari4:S47983_Pickle.28_SQ.TW	akbari4:S47626_Fluffle.19_SQ.TW	akbari4:S47625_Fluffle.19_SQ.TW	C	650	11.1497	partial	U4b1a1a1	U4b1a1a1	1	1
-akbari4:S48435_Pickle.30_SQ.TW	akbari4:S48434_Pickle.30_SQ.TW	akbari4:S48433_Pickle.30_SQ.TW	C	575	1.3043	partial		V		1
+akbari4:S48435_Pickle.30_SQ.TW	akbari4:S48434_Pickle.30_SQ.TW	akbari4:S48433_Pickle.30_SQ.TW	C	575	1.3043	partial		V		0

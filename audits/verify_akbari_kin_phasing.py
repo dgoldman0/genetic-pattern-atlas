@@ -39,6 +39,9 @@ def verify(archive: Path | None = None) -> None:
     both_cnt = sum(r["trio_both_tx"] == "1" for r in tx_rows)
     if both_cnt != doc["branch_phasing"]["summary"]["trio_both_branches_tx"]:
         raise SystemExit("Branch transmission both-branch count mismatch")
+    all_po_both_cnt = sum(r["all_po_both"] == "1" for r in tx_rows)
+    if all_po_both_cnt != doc["branch_phasing"]["summary"]["all_po_both_branches_defs"]:
+        raise SystemExit("All-PO both-branch count mismatch")
 
     ped_path = HERE / "akbari_pedigree_summary.tsv"
     ppin = doc["archive"]["pedigree_summary_tsv"]

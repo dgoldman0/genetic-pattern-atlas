@@ -8,6 +8,8 @@ import numpy as np
 from pattern_atlas.models.pedigree_phasing import (
     classify_first_degree,
     resolve_nuclear_pedigrees,
+    sample_component_excluded_controls,
+    score_po_pair_branch_cosegregation,
     score_trio_branch_transmissions,
     trio_deamination_counts,
     window_mismatch_stats,
@@ -141,6 +143,44 @@ class PedigreePhasingTests(unittest.TestCase):
         ], dtype=np.int8)
         res = score_trio_branch_transmissions(draws, mc=2, ma=1, trios_idx=[(0, 1, 2)], sib_pairs_idx=[])
         self.assertEqual(res["trio_tx_a"], 1)
+
+    def test_all_po_pairs_cosegregation_and_component_excluded_controls(self):
+        # 2 core + 1 A + 1 B = 4 markers; pairs (0,1) share A, (2,3) share B, (0,2) do not share same branch
+        draws = np.array([
+            [1, 1, 1, 1, 1],
+            [1, 1, 1, 1, 1],
+            [1, 1, 0, 0, -1],
+            [0, 0, 1, 1, 0],
+        ], dtype=np.int8)
+        po_res = score_po_pair_branch_cosegregation(draws, mc=2, ma=1, po_pairs_idx=[(0, 1), (2, 3), (0, 4)], return_pairs=True)
+        self.assertEqual(po_res["all_po_a"], 1)
+        self.assertEqual(po_res["all_po_b"], 1)
+        self.assertEqual(po_res["all_po_both"], 1)
+        self.assertEqual(po_res["matched_pairs_a"], [(0, 1)])
+        self.assertEqual(po_res["matched_pairs_b"], [(2, 3)])
+
+        # Component-excluded controls must never draw child, same-component relatives, or same-component parents/pairs
+        comp_of = {0: "c0", 1: "c0", 2: "c0", 3: "c1", 4: "c1", 5: "c2", 6: "c2"}
+        reg_sex = {"SW": {"M": [(0, "c0"), (1, "c0"), (3, "c1"), (5, "c2")], "F": [(2, "c0"), (4, "c1"), (6, "c2")]}}
+        reg_all = {"SW": [(i, comp_of[i]) for i in range(7)]}
+        rng = np.random.default_rng(909)
+        for _ in range(50):
+            ft, fp, fs = sample_component_excluded_controls(
+                rng,
+                trio_specs=[(0, "SW", "c0")],
+                po_regions=["SW", "SW"],
+                sib_regions=["SW"],
+                region_sex_entries=reg_sex,
+                region_all_entries=reg_all,
+            )
+            self.assertEqual(len(ft), 1)
+            ch, fa, mo = ft[0]
+            self.assertEqual(ch, 0)
+            self.assertNotEqual(comp_of[fa], comp_of[ch])
+            self.assertNotEqual(comp_of[mo], comp_of[ch])
+            self.assertNotEqual(comp_of[fa], comp_of[mo])
+            for a, b in fp + fs:
+                self.assertNotEqual(comp_of[a], comp_of[b])
 
 
 if __name__ == "__main__":
