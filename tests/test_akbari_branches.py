@@ -1,10 +1,13 @@
 """Synthetic and arithmetic checks for the disjoint Akbari transfer test."""
 from itertools import combinations
+import json
 import unittest
 
 import numpy as np
+from scipy.stats import t
 
 from audits.akbari_branches import decide, orient, partition
+from audits.verify_akbari_branches import RESULT, verify
 from pattern_atlas.models.branch_transfer import (
     blocks, choose_single, competition, paired_gain, predict, score_masks,
 )
@@ -13,6 +16,20 @@ from pattern_atlas.models.linked_cores import shuffle_rows
 
 
 class TransferTests(unittest.TestCase):
+    def test_recorded_results(self):
+        verify()
+        for row in json.loads(RESULT.read_bytes())["rows"]:
+            for arm in ("observed", "shuffled"):
+                for mask in ("single", "block"):
+                    entry = row[arm][mask]
+                    scores = [entry["vs_single"]] + [
+                        entry[j][key] for j in "ab" for key in ("vs_one", "vs_background")
+                    ]
+                    for score in scores:
+                        statistic = score["nats"] / score["se"]
+                        p = t.sf(statistic, row["strata"] - 1)
+                        np.testing.assert_allclose(p, score["p"], rtol=1e-10, atol=1e-304)
+
     def test_quarantine_and_reservation_by_component(self):
         people = {i: i != "d" for i in "abcdefghij"}
         links = [("b", "c"), ("a", "b"), ("e", "d"), ("f", "g")]

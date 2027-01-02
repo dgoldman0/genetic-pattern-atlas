@@ -9,6 +9,7 @@ Each audit below records its design, controls, numerical outputs, and decisions.
 | Catalog inputs, marker-grid repair, and 22-autosome descriptive survey | [POPULATION_INPUTS.md](POPULATION_INPUTS.md), [POPULATION.md](POPULATION.md), and [refit.json](refit.json) |
 | Multi-scale withheld-allele prediction and two-copy recognition | [AUTOSOMES.md](AUTOSOMES.md) and [RECOGNITION.md](RECOGNITION.md) |
 | Genome-wide compact predictive cores (`mini-Y`), branched lineage families, and ancient diploid copy placement | [MINI_Y_FAMILIES.md](MINI_Y_FAMILIES.md) ([design](MINI_Y_FAMILIES_DESIGN.md), [summary](mini_y_families.json)), [MINI_Y_SURVEY.md](MINI_Y_SURVEY.md), and [MINI_Y_DIPLOID.md](MINI_Y_DIPLOID.md) |
+| Prediction and competition among existing branches in the Akbari captures | [AKBARI_BRANCHES.md](AKBARI_BRANCHES.md) ([design](AKBARI_BRANCHES_DESIGN.md), [decisions](akbari_branches.tsv)) |
 | Copy-constrained close-kin sparsity repair, trio controls, and Karasuk-3 diploid phasing | [KIN_REPAIR.md](KIN_REPAIR.md) ([design](KIN_REPAIR_DESIGN.md)) and [DIPLOID_KIN_PHASING.md](DIPLOID_KIN_PHASING.md) |
 | Archaic hominin and ancestral outgroup classification, companion discovery, and trajectories | [ARCHAIC.md](ARCHAIC.md) ([design](ARCHAIC_DESIGN.md)), [ARCHAIC_TRAJECTORIES.md](ARCHAIC_TRAJECTORIES.md), and [archaic_supplement.json](archaic_supplement.json) |
 | Gene overlap, biological pathways, and recurrence of archaic-associated patterns in later burials | [ARCHAIC_RETENTION.md](ARCHAIC_RETENTION.md) ([design](ARCHAIC_RETENTION_DESIGN.md)) |
