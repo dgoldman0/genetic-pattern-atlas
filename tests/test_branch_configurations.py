@@ -147,3 +147,13 @@ class PairTests(unittest.TestCase):
         dose = np.array([[2, 2, 2, 2], [0, 2, 1, -1]])
         self.assertEqual(pairs(records, dose, np.array([-2000, -2000, -500, -500])),
                          [dict(strings=["10", "11"], n=1, dates=[-500., -500.])])
+
+
+class ConfigurationEvidence(unittest.TestCase):
+    def test_compact_configuration_record(self):
+        from audits.verify_branch_configurations import verify
+        result = verify()
+        regions = result["regions"]
+        self.assertEqual(sum(g["counts"]["extended"]["repeat_strict"] for g in regions), 52)
+        self.assertTrue(all(not t["passed"] for g in regions for t in g["controls"]))
+        self.assertTrue(all(sum(g["controls"][j]["removal_passes"] for g in regions) > 0 for j in range(20)))
