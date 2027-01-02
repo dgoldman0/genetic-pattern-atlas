@@ -32,7 +32,13 @@ from pattern_atlas.supplements import SupplementCatalog, write_supplement
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_STORE_MANIFEST = "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
-REGIME_PRIORITY = {"mini_y_near_limit": 0, "mini_x": 1, "broad_window": 2}
+REGIME_PRIORITY = {
+    "mini_y_near_limit": 0,
+    "clonal_nested": 1,
+    "mini_x": 2,
+    "mini_x_nested": 3,
+    "broad_window": 4,
+}
 STORE_LINK_COLUMNS = [
     "store_manifest", "target_kind", "target_id", "target_builder", "chrom",
     "start_bp", "end_bp", "vertex_span_bp", "primary_scale_id", "overlap_bp",
@@ -109,6 +115,12 @@ def cohesion_tier(
         return "mini_x"
     if regime == "broad_window":
         return "broad_window_island" if local_branch_island else "broad_window"
+    if regime == "clonal_nested":
+        if paralog_hwe_flag:
+            return "clonal_nested_hwe_flagged"
+        return "clonal_nested_zero_f4" if br_int_f4 == 0.0 else "clonal_nested"
+    if regime == "mini_x_nested":
+        return "mini_x_nested_sparse" if n_br_int < 5 else "mini_x_nested"
     return regime
 
 
@@ -124,12 +136,16 @@ def build_cohesion_rows(audit_dir: Path) -> tuple[list[dict[str, Any]], dict[str
     mx_chrx_path = audit_dir / "mini_x_chrx_branches.tsv"
     mx_win_path = audit_dir / "mini_x_matched_windows.tsv"
     tr_path = audit_dir / "mini_y_trough_loci.tsv"
+    bf_path = audit_dir / "wide_catalog_cohesion_backfill.tsv"
+    nst_path = audit_dir / "mini_y_trough_nested.tsv"
 
     hb_rows = _read_tsv(hb_path)
     mx_auto = {r["locus_id"]: r for r in _read_tsv(mx_auto_path)}
+    bf_wide = {r["locus_id"]: r for r in _read_tsv(bf_path)} if bf_path.is_file() else {}
     chrx_rows = _read_tsv(mx_chrx_path)
     matched_rows = _read_tsv(mx_win_path)
     tr_rows = _read_tsv(tr_path)
+    nst_rows = _read_tsv(nst_path) if nst_path.is_file() else []
 
     # Frozen empirical reference anchors (N = 688 matched living copies)
     ref_auto_bg_win_f4 = sorted(v for v in (_flt(r["bg_f4_688"]) for r in matched_rows) if v is not None)
@@ -141,6 +157,18 @@ def build_cohesion_rows(audit_dir: Path) -> tuple[list[dict[str, Any]], dict[str
         m = len(vals)
         return round(vals[m // 2] if m % 2 else 0.5 * (vals[m // 2 - 1] + vals[m // 2]), 5)
 
+    input_shas = {
+        "historical_biographies_catalog.tsv": _sha256(hb_path),
+        "mini_x_autosomal_loci.tsv": _sha256(mx_auto_path),
+        "mini_x_chrx_branches.tsv": _sha256(mx_chrx_path),
+        "mini_x_matched_windows.tsv": _sha256(mx_win_path),
+        "mini_y_trough_loci.tsv": _sha256(tr_path),
+    }
+    if bf_path.is_file():
+        input_shas["wide_catalog_cohesion_backfill.tsv"] = _sha256(bf_path)
+    if nst_path.is_file():
+        input_shas["mini_y_trough_nested.tsv"] = _sha256(nst_path)
+
     anchors = {
         "n_auto_bg_windows": len(ref_auto_bg_win_f4),
         "auto_bg_win_f4_median": _median(ref_auto_bg_win_f4),
@@ -148,18 +176,12 @@ def build_cohesion_rows(audit_dir: Path) -> tuple[list[dict[str, Any]], dict[str
         "chrx_win_f4_median": _median(ref_chrx_win_f4),
         "chrx_br_int_f4_median": _median(ref_chrx_br_int_f4),
         "chrx_recomb_int_median": _median(ref_chrx_recomb_int),
-        "input_sha256": {
-            "historical_biographies_catalog.tsv": _sha256(hb_path),
-            "mini_x_autosomal_loci.tsv": _sha256(mx_auto_path),
-            "mini_x_chrx_branches.tsv": _sha256(mx_chrx_path),
-            "mini_x_matched_windows.tsv": _sha256(mx_win_path),
-            "mini_y_trough_loci.tsv": _sha256(tr_path),
-        },
+        "input_sha256": input_shas,
     }
 
     rows: list[dict[str, Any]] = []
 
-    # 1. Wide catalog (101 primary + 1 continuity companion)
+    # 1. Wide catalog (101 primary + 1 continuity companion; joined with Phase-3 backfill)
     for r in hb_rows:
         lid = r["locus_id"]
         is_comp = r["cohort"] == "companion_1"
@@ -170,7 +192,14 @@ def build_cohesion_rows(audit_dir: Path) -> tuple[list[dict[str, Any]], dict[str
         rec_int = _flt(r["recomb_frac_int"])
         rec_full = _flt(r["recomb_frac_full"])
         ab_f = _flt(r["ab_frac"])
-        br_full_f4 = _flt(mx_auto[lid]["br_full_f4_688"]) if lid in mx_auto else None
+        bf_rec = bf_wide.get(lid)
+        if bf_rec is not None and _flt(bf_rec.get("br_full_f4_688")) is not None:
+            br_full_f4 = _flt(bf_rec["br_full_f4_688"])
+        elif lid in mx_auto:
+            br_full_f4 = _flt(mx_auto[lid]["br_full_f4_688"])
+        else:
+            br_full_f4 = None
+        hwe_val: Any = int(bf_rec["paralog_hwe_flag"]) if (bf_rec is not None and bf_rec.get("paralog_hwe_flag", "") != "") else ""
         flk_df4 = round(br_full_f4 - br_int_f4, 5) if (br_full_f4 is not None and br_int_f4 is not None) else None
         flk_drec = round(rec_full - rec_int, 5) if (rec_full is not None and rec_int is not None) else None
         n_int = _int_or_none(r["n_br_int"]) or 0
@@ -207,11 +236,11 @@ def build_cohesion_rows(audit_dir: Path) -> tuple[list[dict[str, Any]], dict[str
             "cohesion_tier": cohesion_tier(
                 regime=reg, n_br_int=n_int, br_int_f4=br_int_f4,
                 recomb_frac_int=rec_int, ab_frac=ab_f,
-                local_branch_island=lbi, paralog_hwe_flag=False,
+                local_branch_island=lbi, paralog_hwe_flag=bool(hwe_val == 1),
             ),
             "coldspot": int(cs),
             "local_branch_island": int(lbi),
-            "paralog_hwe_flag": "",
+            "paralog_hwe_flag": hwe_val,
             "split_topology": r["split_topology"],
             "archaic_status": r["archaic_status"],
             "genes": r["genes"],
@@ -272,6 +301,58 @@ def build_cohesion_rows(audit_dir: Path) -> tuple[list[dict[str, Any]], dict[str
             "paralog_hwe_flag": int(hwe_f),
             "split_topology": r["split_topology"],
             "archaic_status": r["archaic_status"],
+            "genes": r["genes"],
+        })
+
+    # 2b. Secondary nested_k2 trough chains (362 replicated autosomal linear nested families)
+    for r in nst_rows:
+        did = r["def_id"]
+        win_f4 = _flt(r["win_f4_688"])
+        def_f4 = _flt(r["def_f4_688"])
+        def_dp = _flt(r["def_dprime_688"])
+        n_poly = _int_or_none(r["def_n_poly_688"]) or 0
+        w_rate = _flt(r["trough_rate_native"])
+        hwe_f = r["paralog_hwe_flag"] == "1"
+        is_clonal = r["clonal_nested"] == "1"
+        reg = "clonal_nested" if is_clonal else "mini_x_nested"
+        cs = bool(w_rate is not None and w_rate < 0.20)
+        rows.append({
+            "scale_id": f"nested:{did}",
+            "source_cohort": "trough_nested_362",
+            "locus_id": did,
+            "primary_def_id": did,
+            "chrom": str(int(r["chrom"])),
+            "start_bp": int(r["start_bp"]),
+            "end_bp": int(r["end_bp"]),
+            "span_bp": int(r["span_bp"]),
+            "catalog_overlap": r["catalog_overlap"],
+            "overlap_loci": r["overlap_loci"],
+            "win_cm_per_mb": w_rate,
+            "win_f4_688": win_f4,
+            "n_br_int": n_poly,
+            "br_int_f4_688": def_f4,
+            "br_int_dprime_688": def_dp,
+            "recomb_frac_int": None,
+            "ab_frac": None,
+            "br_full_f4_688": None,
+            "recomb_frac_full": None,
+            "flank_delta_f4": None,
+            "flank_delta_recomb": None,
+            "win_f4_pct_auto_bg": empirical_percentile(win_f4, ref_auto_bg_win_f4),
+            "win_f4_pct_chrx": empirical_percentile(win_f4, ref_chrx_win_f4),
+            "br_int_f4_pct_chrx": empirical_percentile(def_f4, ref_chrx_br_int_f4),
+            "recomb_int_pct_chrx": None,
+            "regime": reg,
+            "cohesion_tier": cohesion_tier(
+                regime=reg, n_br_int=n_poly, br_int_f4=def_f4,
+                recomb_frac_int=None, ab_frac=None,
+                local_branch_island=False, paralog_hwe_flag=hwe_f,
+            ),
+            "coldspot": int(cs),
+            "local_branch_island": 0,
+            "paralog_hwe_flag": int(hwe_f),
+            "split_topology": "nested_k2_linear",
+            "archaic_status": "",
             "genes": r["genes"],
         })
 
@@ -653,7 +734,10 @@ def build_supplement_payload(
         if r["chrom"] == "X":
             continue
         pid = r["scale_id"].replace(":", "_")
-        novel = bool(r["source_cohort"] == "trough_search_1151" and r["catalog_overlap"] == "novel_trough")
+        novel = bool(
+            r["source_cohort"] in ("trough_search_1151", "trough_nested_362")
+            and r["catalog_overlap"] == "novel_trough"
+        )
         companion_patterns.append({
             "pattern_id": pid,
             "chrom": int(r["chrom"]),
@@ -669,8 +753,9 @@ def build_supplement_payload(
         "name": "recombination_cohesion_scale",
         "description": (
             "Unified measured Recombination Cohesion Scale across wide autosomal catalog families (101 + 1), "
-            "compact recombination-trough families (1,151), anchored to real hemizygous chrX branched families (52) "
-            "and matched autosomal background windows (71) at N = 688 matched living copies (reserve_spent = 0)."
+            "compact recombination-trough branched (1,151) and secondary nested (362) families, anchored to "
+            "real hemizygous chrX branched families (52) and matched autosomal background windows (71) at "
+            "N = 688 matched living copies (reserve_spent = 0)."
         ),
         "store_manifest": store_manifest_sha256,
         "source_report": "audits/recombination_cohesion_scale.tsv",

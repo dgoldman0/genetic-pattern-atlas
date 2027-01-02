@@ -69,16 +69,20 @@ class CohesionScaleTests(unittest.TestCase):
         spec.loader.exec_module(mod)
 
         census = mod.verify_outputs(AUDITS, tsv_path, supp_path, mod.DEFAULT_STORE_MANIFEST)
-        self.assertEqual(census["n_companion_patterns"], 1253)
-        self.assertEqual(census["companion_by_category"]["mini_y_near_limit"], 200)
-        self.assertEqual(census["companion_by_category"]["mini_x"], 1022)
-        self.assertEqual(census["companion_by_category"]["broad_window"], 31)
-        self.assertEqual(census["companion_novel_vs_catalog"], 1101)
-        self.assertEqual(census["n_annotations"], 2480)
+        self.assertEqual(census["n_companion_patterns"], 1615)
+        self.assertEqual(census["companion_by_category"], {
+            "broad_window": 31,
+            "clonal_nested": 98,
+            "mini_x": 1022,
+            "mini_x_nested": 264,
+            "mini_y_near_limit": 200,
+        })
+        self.assertEqual(census["companion_novel_vs_catalog"], 1454)
+        self.assertEqual(census["n_annotations"], 2633)
         self.assertEqual(census["annotations_by_target_kind"], {
             "mini_y_core": 1288,
-            "rare_cluster": 208,
-            "vertex": 984,
+            "rare_cluster": 250,
+            "vertex": 1095,
         })
 
         supp = SupplementCatalog(mod.DEFAULT_STORE_MANIFEST, supp_path)
@@ -88,10 +92,15 @@ class CohesionScaleTests(unittest.TestCase):
         self.assertEqual(len(kitlg), 1)
         self.assertLess(kitlg[0]["metrics"]["br_int_f4_pct_chrx"], 0.05)
 
+        wide_rows = [r for r in supp.companion_patterns if r["metrics"]["source_cohort"].startswith("wide_catalog")]
+        self.assertEqual(len(wide_rows), 102)
+        self.assertEqual(sum(1 for r in wide_rows if r["metrics"]["paralog_hwe_flag"] is None), 0)
+        self.assertEqual(sum(1 for r in wide_rows if r["metrics"]["br_full_f4_688"] is not None), 101)
+
         rcl_anns = supp.find_annotations(target_kind="rare_cluster")
         vtx_anns = supp.find_annotations(target_kind="vertex")
-        self.assertEqual(len(rcl_anns), 208)
-        self.assertEqual(len(vtx_anns), 984)
+        self.assertEqual(len(rcl_anns), 250)
+        self.assertEqual(len(vtx_anns), 1095)
         self.assertTrue(any(a["summary"]["target_builder"] == "rare_pair" for a in vtx_anns))
         self.assertTrue(any(a["summary"]["target_builder"] == "local_combination" for a in vtx_anns))
 
