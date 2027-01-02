@@ -49,17 +49,17 @@ class LooAccumulator:
         )
 
     def add_inplace(self, other: "LooAccumulator") -> None:
-        self.calls += other.calls
-        self.obs_loss += other.obs_loss
-        self.exp_loss += other.exp_loss
-        self.var_loss += other.var_loss
-        self.marg_loss += other.marg_loss
-        self.hi_calls += other.hi_calls
-        self.hi_errs += other.hi_errs
-        self.car_calls += other.car_calls
-        self.car_obs_loss += other.car_obs_loss
-        self.car_exp_loss += other.car_exp_loss
-        self.car_var_loss += other.car_var_loss
+        self.calls[:] += other.calls
+        self.obs_loss[:] += other.obs_loss
+        self.exp_loss[:] += other.exp_loss
+        self.var_loss[:] += other.var_loss
+        self.marg_loss[:] += other.marg_loss
+        self.hi_calls[:] += other.hi_calls
+        self.hi_errs[:] += other.hi_errs
+        self.car_calls[:] += other.car_calls
+        self.car_obs_loss[:] += other.car_obs_loss
+        self.car_exp_loss[:] += other.car_exp_loss
+        self.car_var_loss[:] += other.car_var_loss
 
 
 def project_model(model: TwoCopyModel, indices: np.ndarray) -> TwoCopyModel:

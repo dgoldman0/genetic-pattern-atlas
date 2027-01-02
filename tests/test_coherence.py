@@ -156,6 +156,12 @@ class CoherenceModelTests(unittest.TestCase):
         self.assertLess(q[0], 1e-4)
         self.assertAlmostEqual(q[3], 1.0)
 
+        a = LooAccumulator.zeros(4)
+        b = LooAccumulator.zeros(4)
+        b.calls[:] = 3
+        a.add_inplace(b)
+        self.assertEqual(int(a.calls.sum()), 12)
+
 
 if __name__ == "__main__":
     unittest.main()
