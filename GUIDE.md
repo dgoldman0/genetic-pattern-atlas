@@ -183,6 +183,32 @@ Within `diploid.core`, direct, read-based and ambiguous counts use one represent
 
 In Python, `CoreCatalog(Catalog.open(store), report).graph()` builds a separate [history graph](HISTORY.md) from the two paths. Import `CoreCatalog` from `pattern_atlas.cores` and `Catalog` from `pattern_atlas.history`. For each state with exact observations, read the earliest and latest sample mean dates from its timeline. Intermediate years remain unassigned and the graph contains no proposed ancestors.
 
+### Name a branched family
+
+Use the chromosome number, a hyphen and the first eight hexadecimal digits after `br_` to name a family definition. Keep the full identifier with all 20 digits in stored records and use it to join tables. Overlapping definitions can share a core and give different letters to the same branch.
+
+| Example | Meaning |
+|---|---|
+| `1-66002b23` | Family definition `br_66002b236f45fdd15809` on chromosome 1 |
+| `1-66002b23.A` and `1-66002b23.B` | The two branches of this definition |
+| `1-66002b23.A[7,8]` | Only the seventh and eighth branch A markers are retained, counting from one in the definition's marker order |
+| `1-66002b23.A1` | Example of the notation reserved for an established subclade of A |
+
+Use brackets for an exact subset only when every omitted branch marker carries the opposite allele. Missing observations leave those positions unresolved. The marker numbers describe positions in the definition, without assigning an order of evolution. When an [earlier copy table](audits/BRANCH_HISTORIES.md#what-the-dates-show) uses `A1` for the first A marker alone, write that configuration as `.A[1]` to keep it distinct from a subclade.
+
+Generate names from the complete [branched family annotations](audits/MINI_Y_FAMILIES.md#7-reproduction-and-archived-evidence) before selecting a region or evidence tier. If two names coincide on the same chromosome, the helper extends each affected prefix one digit at a time until it is unique. Use the same catalogue snapshot to look up a name again.
+
+```python
+import json
+from pathlib import Path
+from pattern_atlas.cores import branch_family_names
+
+path = Path("work/archives/mini-y-families/mini_y_families_annotations.json")
+tiers = json.loads(path.read_bytes())["tier2b_catalog"]
+names = branch_family_names((row["chrom"], row["id"]) for rows in tiers.values() for row in rows)
+print(names["br_66002b236f45fdd15809"])  # 1-66002b23
+```
+
 ## 4. Inspect competing copies, cross-scale edges, and external supplements
 
 Inspect one vertex alongside its sibling copies and incident edges in JSON, optionally attaching matching records from a manifest-pinned external supplement (`supplement_schema: 1`):

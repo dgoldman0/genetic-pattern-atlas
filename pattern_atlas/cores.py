@@ -1,6 +1,8 @@
 """Resolve exact predictive mini-Y cores against the verified Atlas catalog."""
 from __future__ import annotations
 
+from collections import Counter
+from collections.abc import Iterable
 import csv
 from dataclasses import asdict
 import gzip
@@ -8,9 +10,38 @@ from hashlib import sha256
 import json
 from math import floor
 from pathlib import Path
+import re
 
 from .components import MarkerState
 from .history import Catalog, HistoryGraph, Period, Timeline
+
+
+def branch_family_names(definitions: Iterable[tuple[int, str]]) -> dict[str, str]:
+    """Map full br_ identifiers to display names for a complete family catalogue.
+
+    Supply (chromosome, identifier) pairs before filtering by region or evidence.
+    Repeated observations of a definition share its name. Only names that still
+    coincide on the same chromosome need another hexadecimal digit.
+    """
+    chromosomes = {}
+    for chrom, key in definitions:
+        if type(chrom) is not int or not 1 <= chrom <= 22:
+            raise ValueError(f"Invalid autosome {chrom!r}")
+        if not isinstance(key, str) or not re.fullmatch(r"br_[0-9a-f]{20}", key):
+            raise ValueError(f"Expected a full branched family identifier, got {key!r}")
+        if chromosomes.setdefault(key, chrom) != chrom:
+            raise ValueError(f"Conflicting chromosomes for {key}")
+
+    names = {}
+    pending = chromosomes
+    for width in range(8, 21):
+        if not pending:
+            break
+        labels = {key: f"{chrom}-{key[3:3+width]}" for key, chrom in pending.items()}
+        counts = Counter(labels.values())
+        names.update((key, label) for key, label in labels.items() if counts[label] == 1)
+        pending = {key: chrom for key, chrom in pending.items() if key not in names}
+    return names
 
 
 class CoreCatalog:
