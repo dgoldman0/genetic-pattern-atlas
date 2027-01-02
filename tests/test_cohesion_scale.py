@@ -78,11 +78,11 @@ class CohesionScaleTests(unittest.TestCase):
             "mini_y_near_limit": 200,
         })
         self.assertEqual(census["companion_novel_vs_catalog"], 1454)
-        self.assertEqual(census["n_annotations"], 2633)
+        self.assertEqual(census["n_annotations"], 3358)
         self.assertEqual(census["annotations_by_target_kind"], {
             "mini_y_core": 1288,
-            "rare_cluster": 250,
-            "vertex": 1095,
+            "rare_cluster": 311,
+            "vertex": 1759,
         })
 
         supp = SupplementCatalog(mod.DEFAULT_STORE_MANIFEST, supp_path)
@@ -99,8 +99,8 @@ class CohesionScaleTests(unittest.TestCase):
 
         rcl_anns = supp.find_annotations(target_kind="rare_cluster")
         vtx_anns = supp.find_annotations(target_kind="vertex")
-        self.assertEqual(len(rcl_anns), 250)
-        self.assertEqual(len(vtx_anns), 1095)
+        self.assertEqual(len(rcl_anns), 311)
+        self.assertEqual(len(vtx_anns), 1759)
         self.assertTrue(any(a["summary"]["target_builder"] == "rare_pair" for a in vtx_anns))
         self.assertTrue(any(a["summary"]["target_builder"] == "local_combination" for a in vtx_anns))
 

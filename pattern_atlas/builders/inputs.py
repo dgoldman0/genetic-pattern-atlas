@@ -25,13 +25,27 @@ REFIT_COLLECTION = "5d425938e5e2fcfd1a4af90c77b7a8faa437fa19b6bc5e8adb6f177e433e
 REFIT_GRAPH = "66c2e6fa6791ca7244814783ac76ebdd4cca0c81e6a85e9c5dface320fafef7e"
 REFIT_PARENT = "49cb8adf07ded3829083b4cec941d9f2fc775d8873289ade61a6634e84edd115"
 
+AKBARI_COLLECTION = "d20b8508e4cd7c275687addc163d3ffb5c54dc7c85ce0468b5ac94862fc35039"
+AKBARI_GRAPH = "c38845632b6e1512d5f2c9354e95ae052fae34410be8ad1d6563acba1987e51e"
+AKBARI_PARENT = "513ddb9fc7a42b6db0bf18c5d671adce89c48edf222a55f6c95edeab900c52d3"
+AKBARI_BUNDLE_PINS = {
+    "merge_manifest.tsv": "5f8bfa548075b5e17a92cc4aafa375a34389f81cca8d86093fbe05bff6039e3f",
+    "panel.tsv": "c01ad143aa5bffdc1be4a78c327bd2a470be3efe5852fa9603faf5de6ee6f32c",
+    "panel.npz": "667da62846842737f1887abef439c38d8c84562580185a34e31c2e25c23da84d",
+}
 
-def population_pins(mode, collection):
-    """Only the descriptive catalog was refitted. Preserve the frozen benchmark."""
+
+def population_pins(mode, collection, parent_pin: str | None = None):
+    """Only descriptive catalogs were refitted or expanded. Preserve the frozen benchmark."""
     if collection == COLLECTION:
         return PINS[mode]
     if mode == "catalog" and collection == REFIT_COLLECTION:
         return dict(PINS["catalog"], parent=REFIT_PARENT)
+    if mode == "catalog" and collection == AKBARI_COLLECTION:
+        pin = parent_pin or AKBARI_PARENT
+        if not pin:
+            raise ValueError("AKBARI_PARENT pin is required for Akbari catalog population")
+        return dict(AKBARI_BUNDLE_PINS, parent=pin)
     raise ValueError(f"Unregistered collection for {mode}: {collection}")
 
 

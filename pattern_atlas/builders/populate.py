@@ -24,7 +24,8 @@ from ..models.baselines import fit_loco_pca_suite, project_pca_ridge
 from ..models.short_ld import MIN_OBS_WINDOW, project_templates, single_draws
 from .bindings import rebind, verify_profiles
 from .inputs import (
-    CHROMS, COLLECTION, GRID, PINS, REFIT_COLLECTION, REFIT_GRAPH, VERSIONS,
+    AKBARI_COLLECTION, AKBARI_GRAPH, CHROMS, COLLECTION, GRID, PINS,
+    REFIT_COLLECTION, REFIT_GRAPH, VERSIONS,
     grouped_templates, population_pins,
 )
 from .partition import build_catalog_partition, build_partition, check_partition, representative_rows
@@ -32,8 +33,8 @@ from .recurrence import (
     Event, Matcher, endpoints, events, mask, permuted_order, search_rare, search_templates, strata,
 )
 
-def check_inputs(parent, panel, mode, collection=COLLECTION):
-    pins = population_pins(mode, collection)
+def check_inputs(parent, panel, mode, collection=COLLECTION, parent_pin=None):
+    pins = population_pins(mode, collection, parent_pin=parent_pin)
     for name, expected in {**pins, "markers.snp": GRID}.items():
         path = parent / "manifest.json" if name == "parent" else panel / name
         if file_sha256(path) != expected:
@@ -73,6 +74,7 @@ class Inputs:
     benchmark: bool
     evaluation: list | None = None
     seal: dict | None = None
+    site_dated_mask: int | None = None
 
 
 # Linux workers share the read-only packed matrix and PC loadings via fork.
@@ -174,9 +176,12 @@ def population_chromosome(chrom):
         result = {"chrom": chrom, "coverage": dict(census, low_frequency_markers=len(meta)),
                   "strata": int(labels.max()+1), "site_halves": np.bincount(halves).tolist()}
         for kind, groups, rare in (("observed", observed, markers), ("shuffle", null, shuffled)):
-            matcher = Matcher(halves, labels)
+            sd_mask = data.site_dated_mask if kind == "observed" else None
+            matcher = Matcher(halves, labels, site_dated_mask=sd_mask)
             hits = list(chain(search_templates(groups, matcher), search_rare(rare, groups, matcher)))
             result[kind] = dict(matcher.counts)
+            if kind == "observed" and sd_mask is not None:
+                result["observed_provenance"] = {k: dict(v) for k, v in sorted(matcher.provenance_counts.items())}
             if kind == "observed" and not data.benchmark:
                 index.extend(project_rare(data, meta, hits, spool))
             write_json(data.folder / f"{kind}-{chrom}.json", hits)
@@ -229,6 +234,12 @@ def summarize(rows):
         if total["shuffle"].get(cat, {}).get("selected", 0) > 0 and
         20 * total["shuffle"][cat]["selected"] >= total["observed"].get(cat, {}).get("selected", 0)
     ]
+    if any("observed_provenance" in row for row in rows):
+        prov_tot = defaultdict(Counter)
+        for row in rows:
+            for cat, counts in row.get("observed_provenance", {}).items():
+                prov_tot[cat].update(counts)
+        total["observed_provenance"] = {k: dict(sorted(v.items())) for k, v in sorted(prov_tot.items())}
     return total
 
 
@@ -273,11 +284,12 @@ def run(args):
     if not 1 <= args.workers <= 8:
         raise ValueError("Expected one to eight chromosome workers")
     collection = args.expected_collection
-    pins = check_inputs(args.parent, args.panel_dir, mode, collection)
-    fresh = collection == REFIT_COLLECTION
+    pins = check_inputs(args.parent, args.panel_dir, mode, collection, parent_pin=getattr(args, "parent_pin", None))
+    fresh = collection in (REFIT_COLLECTION, AKBARI_COLLECTION)
     store = AtlasStore.load(args.parent, load_profiles=True,
                             repair_profile_manifest=None if fresh else pins["parent"])
-    if fresh and store.metadata["source_release"] != REFIT_GRAPH:
+    expected_graph = AKBARI_GRAPH if collection == AKBARI_COLLECTION else REFIT_GRAPH
+    if fresh and store.metadata["source_release"] != expected_graph:
         raise ValueError("Wrong parent graph")
     kwargs = dict(release_dir=args.release_dir, roster_path=args.panel_dir / "panel.tsv",
                   chroms=CHROMS, expected_collection=collection)
@@ -305,10 +317,13 @@ def run(args):
     report = {"mode": mode, "pins": dict(pins, collection=collection, markers=GRID),
               "toolkit": versions, "numpy": np.__version__, "pattern_atlas": __version__,
               "python": sys.version.split()[0], "partition": census, "binding": binding}
+    comp_sites = set(plan.get("component_only_sites", ()))
+    sd_mask = mask(np.array([r[1] not in comp_sites for r in catalog], dtype=bool)) if comp_sites else None
     with TemporaryDirectory(dir=args.out_dir) as work:
         folder = Path(work)
         _shared = Inputs(packed, tv, pcs, groups, store.profiles,
-                         catalog, reference, rows, positions, regions, folder, benchmark)
+                         catalog, reference, rows, positions, regions, folder, benchmark,
+                         site_dated_mask=sd_mask)
         print("Searching 22 autosomes with matched controls.", flush=True)
         results = parallel(population_chromosome, args.workers)
         if args.workers > 1:
@@ -347,6 +362,7 @@ def main():
         parser.add_argument("--" + name, type=Path, required=True)
     parser.add_argument("--mode", choices=("catalog", "benchmark"), required=True)
     parser.add_argument("--expected-collection", default=COLLECTION, help="Explicit registry digest for the refit")
+    parser.add_argument("--parent-pin", default=None, help="Explicit parent store manifest SHA-256 for fresh collections")
     parser.add_argument("--workers", type=int, default=1)
     run(parser.parse_args())
 

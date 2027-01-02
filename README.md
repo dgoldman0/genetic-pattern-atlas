@@ -6,7 +6,7 @@ A short stretch of DNA can appear inside several longer haplotypes, so people wh
 
 ## Exploring the catalog
 
-Built read-only on `13,153` dated ancient genomes from [Genetic Networks](https://github.com/dgoldman0/genetic-networks), the [descriptive catalog](OPERATIONS.md#local-pattern-catalog) covers all `22` autosomes. Start with a short allele pattern and follow its links to the longer haplotypes that contain it. Where several copies fit the observations, the [diploid audit](audits/MINI_Y_DIPLOID.md) explains which genotypes and family transmissions can place the pattern on a single chromosome. Pair pattern queries with measured segments and family records in [Genetic Networks](https://github.com/dgoldman0/genetic-networks) when testing inheritance.
+Built read-only on `19,987` ancient genomes across `46` panels from [Genetic Networks](https://github.com/dgoldman0/genetic-networks) (`13,153` site-dated plus `6,834` strictly unrelated Akbari captures), the [descriptive catalog](OPERATIONS.md#local-pattern-catalog) covers all `22` autosomes. Start with a short allele pattern and follow its links to the longer haplotypes that contain it. Where several copies fit the observations, the [diploid audit](audits/MINI_Y_DIPLOID.md) explains which genotypes and family transmissions can place the pattern on a single chromosome. Pair pattern queries with measured segments and family records in [Genetic Networks](https://github.com/dgoldman0/genetic-networks) when testing inheritance.
 
 For compact autosomal lineage patterns, [DEFINITIONS.md](DEFINITIONS.md) separates **structural form**, **recombination regime**, and **evidence stage**, grounded in the geography-free [lineage-family survey](audits/MINI_Y_FAMILIES.md) ([design](audits/MINI_Y_FAMILIES_DESIGN.md)) and the [X-chromosome regime calibration](audits/MINI_X_CALIBRATION.md):
 
@@ -24,7 +24,7 @@ For compact autosomal lineage patterns, [DEFINITIONS.md](DEFINITIONS.md) separat
   - **Predictively supported:** clears held-out multi-site ancient prediction above ancestry baselines and error controls.
   - **Physically linked:** placed onto a single chromosome copy in phased modern genomes, ancient diploids, or family transmissions.
   - **Genealogically structured:** shows nested containment or competing descendant branches across independent carriers and periods.
-  - **Evolutionary-order rooted:** polarized against outgroup ancestral alleles to distinguish sister bifurcation from nested derivation, trace prehistoric geography and exact ancient-to-modern survival, and classify recurring intermediates ([Tier A biographies](audits/EVOLUTIONARY_BIOGRAPHIES.md), [complete 101-family biographies](audits/HISTORICAL_BIOGRAPHIES.md)).
+  - **Evolutionary-order rooted:** polarized against outgroup ancestral alleles to distinguish sister bifurcation from nested derivation, trace prehistoric geography and exact ancient-to-modern survival, and classify recurring intermediates ([Tier A biographies](audits/EVOLUTIONARY_BIOGRAPHIES.md), [complete 101-family biographies](audits/HISTORICAL_BIOGRAPHIES.md), [200 `mini-Y` trough biographies](audits/MINI_Y_TROUGH_BIOGRAPHIES.md)).
 
 Across chromosomes, a combination can recur in a community even as children inherit different subsets of their parents’ alleles. Explore the [interactive pattern biographies](audits/pattern_lives.html), the [topology viewer](audits/topology.html), and the [cumulative history graph](HISTORY.md) to trace how those combinations change through time. The [research index](audits/INDEX.md) links the studies of [local prediction](audits/AUTOSOMES.md), [persistence across families and populations](audits/PERSISTENCE_SCALE.md), and [natural selection](audits/SWEEPS.md).
 
@@ -68,11 +68,11 @@ Find combinations of three or more templates in the full catalog and check one a
 ```sh
 STORE=work/archives/atlas-catalog/store
 pattern-atlas find "$STORE" --builder local_combination --min-parts 3
-pattern-atlas inspect "$STORE" --vertex vtx_cd6788d21a551806
-pattern-atlas observations "$STORE" --vertex vtx_cd6788d21a551806 --role catalog
+pattern-atlas inspect "$STORE" --vertex vtx_bd2df59825ff2097
+pattern-atlas observations "$STORE" --vertex vtx_bd2df59825ff2097 --role catalog
 ```
 
-In the refitted catalog, all eight three-part combinations (including `vtx_cd6788d21a551806`) carry `"status": "review"` because the single shuffled control selected one triple (`1/8`, above the `5%` review threshold; see [audits/refit.json](audits/refit.json)).
+In the current 46-panel catalog ([audits/akbari_catalog.json](audits/akbari_catalog.json)), all nine three-part combinations clear the shuffled-control screen (`0` shuffled triples; `review: []`) and record `metadata.support.replication_provenance` (`vtx_bd2df59825ff2097` is `burial_site_replicated`).
 
 Search for longer shared segments by locus and builder.
 

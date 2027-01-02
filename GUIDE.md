@@ -85,11 +85,11 @@ Start with the type of pattern or a region. The following vertex identifiers bel
 STORE=work/archives/atlas-catalog/store
 pattern-atlas find "$STORE" --builder rare_pair --chrom 12
 pattern-atlas find "$STORE" --builder local_combination --min-parts 3
-pattern-atlas inspect "$STORE" --vertex vtx_cd6788d21a551806 --relation contains
-pattern-atlas observations "$STORE" --vertex vtx_cd6788d21a551806 --role catalog --all --limit 0
+pattern-atlas inspect "$STORE" --vertex vtx_bd2df59825ff2097 --relation contains
+pattern-atlas observations "$STORE" --vertex vtx_bd2df59825ff2097 --role catalog --all --limit 0
 ```
 
-The last command returns one JSON record per catalog representative. To measure how often both flanks accompany the middle of this three-part combination, count rows with `in_comparison` true. Those people match the middle and have usable observations on both sides. Divide the number with `match` true by that count. In the current catalog, all eight three-part combinations (including `vtx_cd6788d21a551806`) carry `"status": "review"` because the single shuffled control selected one triple (`1/8`, above the `5%` review threshold in [audits/refit.json](audits/refit.json)); check `metadata.support.status` before interpreting a combination. The [original population report](audits/POPULATION.md) illustrates this calculation on the earlier fit and explains how the catalog selects representatives.
+The last command returns one JSON record per catalog representative. To measure how often both flanks accompany the middle of this three-part combination, count rows with `in_comparison` true. Those people match the middle and have usable observations on both sides. Divide the number with `match` true by that count. Check both `metadata.support.status` and `metadata.support.replication_provenance` before interpreting a local pattern: in the 46-panel catalog ([audits/akbari_catalog.json](audits/akbari_catalog.json)), every local category clears the `5%` shuffled-control screen (`review: []`, so `vtx_bd2df59825ff2097` carries `"status": "descriptive"`), and `replication_provenance.basis` distinguishes patterns that already clear the split-half screen on burial-site-dated genomes alone (`burial_site_replicated`, including `vtx_bd2df59825ff2097`) from those supported jointly (`component_assisted`) or exclusively (`component_only`) by site-less Akbari family components. The [original population report](audits/POPULATION.md) illustrates this calculation on the earlier fit and explains how the catalog selects representatives.
 
 By default `observations` returns up to 25 matching people. Use `--all` for nonmatches and abstentions too, `--limit 0` to read every qualifying row or `--person-id` to see one participant's evidence regardless of support. Template scores are mixture weights. An observed allele pair has a binary score. A missing score leaves the match unknown. Reference and long-core fitting rows can be inspected separately, and only `--role catalog` reproduces local discovery.
 
@@ -107,7 +107,7 @@ also match the [bundle](https://github.com/dgoldman0/genetic-networks/blob/main/
 to `metadata.local_population["merge_manifest.tsv"]`.
 
 ```sh
-VERTEX=vtx_d90536a3fd36c179
+VERTEX=vtx_dc292d1da2893215
 pattern-atlas inspect "$STORE" --vertex "$VERTEX"
 pattern-atlas observations "$STORE" --vertex "$VERTEX" --all --limit 0 |
   python3 -c 'import collections, json, sys
@@ -121,9 +121,9 @@ in the denominator. To check one person, pass their `master_id` to
 `genetic_id` to the registry. The second identifier selects the assay.
 
 ```sh
-MASTER=I14740
+MASTER=C3326
 pattern-atlas observations "$STORE" --vertex "$VERTEX" --person-id "$MASTER"
-ASSAY=I14740.SG
+ASSAY=C3326.AG.SG
 awk -F '\t' -v id="$ASSAY" -v person="$MASTER" 'NR == 1 || ($1 == id && $2 == person)' \
   "$RELEASE/context/merged/historical_profiles.tsv"
 ```
@@ -228,7 +228,7 @@ pattern-atlas supplement path/to/store path/to/supplement.json --section annotat
 pattern-atlas supplement path/to/store path/to/supplement.json --section companion --novel --json
 ```
 
-To query the unified Recombination Cohesion Scale sidecar ([audits/recombination_cohesion_supplement.json](audits/recombination_cohesion_supplement.json), pinned to the `91f503e7...` catalog store with direct `vertex`, `rare_cluster`, and `mini_y_core` annotations plus autosomal `companion_patterns`; regenerate for another store manifest with `python3 -B audits/build_cohesion_scale.py --store path/to/store --markers path/to/markers.snp`):
+To query the unified Recombination Cohesion Scale sidecar ([audits/recombination_cohesion_supplement.json](audits/recombination_cohesion_supplement.json), pinned to the current `74c8c745...` 46-panel catalog store with direct `vertex`, `rare_cluster`, and `mini_y_core` annotations plus autosomal `companion_patterns`; regenerate for another store manifest with `python3 -B audits/build_cohesion_scale.py --store path/to/store --markers path/to/markers.snp`):
 
 ```sh
 pattern-atlas supplement "$STORE" audits/recombination_cohesion_supplement.json --census

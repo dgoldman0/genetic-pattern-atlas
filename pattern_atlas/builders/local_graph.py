@@ -13,8 +13,11 @@ from ..projections import Projections, write_projections
 
 
 def evidence(hit, review):
-    return {**{k: hit[k] for k in ("search", "halves", "joint", "callable", "expected", "z", "excess_fraction")},
-            "status": "review" if hit["search"] in review else "descriptive"}
+    out = {**{k: hit[k] for k in ("search", "halves", "joint", "callable", "expected", "z", "excess_fraction")},
+           "status": "review" if hit["search"] in review else "descriptive"}
+    if "replication_provenance" in hit:
+        out["replication_provenance"] = hit["replication_provenance"]
+    return out
 
 
 def local_vertex(store, chrom, hit, parts, review):
@@ -35,7 +38,8 @@ def local_vertex(store, chrom, hit, parts, review):
             store.add_block(EvidenceBlock(
                 block_id=block, build="GRCh37", map_id=MARKER_MAP, chrom=chrom,
                 start_cm=m["cm"], end_cm=m["cm"], n_markers=1, marker_digest=digest,
-                source_release=store.metadata["source_release"], source_panel="merged_45panel_tarrega",
+                source_release=store.metadata["source_release"],
+                source_panel=store.metadata.get("source_panel", "merged_45panel_tarrega"),
                 view_name="non_ibd_catalog", split_role="catalog",
                 provenance={"column": m["col"], "bp": m["bp"], "max_review_tier": "damage_recorded"}))
             blocks.append(block)

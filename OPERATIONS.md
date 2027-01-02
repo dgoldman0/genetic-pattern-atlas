@@ -92,37 +92,45 @@ Large row-level stores, `profiles.npz` arrays, and compressed study trial tables
 
 ### Local pattern catalog
 
-Use `work/archives/atlas-catalog/store` for the [current catalog](audits/refit.json). The directory `atlas-catalog` is a relative link to `by-manifest/<sha256>` under the archive root. The compute archive uses the same layout under `genetic-pattern-atlas/archives/`. The digest identifies a snapshot even when the working link moves. Pin the digest and source commit when recording a study.
+Use `work/archives/atlas-catalog/store` for the [current catalog](audits/akbari_catalog.json). The directory `atlas-catalog` is a relative link to `by-manifest/<sha256>` under the archive root. The compute archive uses the same layout under `genetic-pattern-atlas/archives/`. The digest identifies a snapshot even when the working link moves. Pin the digest and source commit when recording a study.
 
 #### Reproduce the current catalog
 
-The catalog covers 13,153 people. Its eight store files total 676,126,392 bytes. The SHA-256 of `store/manifest.json` is `fd031e7bc1c416fba612071a060f975095002a2dfe4db0067aabb4101e44d60f`. With `population.json` and `seal.json`, the snapshot totals 676,157,145 bytes. Verify the [three outer digests](audits/refit.json) and the seven entries in the store manifest. All eight three-part `local_combination` vertices in this fit carry `"status": "review"` because the single shuffled control selected one triple (`1/8 = 12.5%`, exceeding the `5%` review threshold; one shuffle cannot estimate a false discovery rate). The archived `population.json` inside the snapshot records the build-time `"0.1.1rc1"` source label from commit `73a09d0`; package `0.1.1rc2` distributes those refit interfaces explicitly. The [original catalog and linked studies](#original-catalog-and-linked-studies) retain their own inputs, including the family benchmark.
+The 46-panel catalog covers 19,987 ancient genomes (`13,725` `catalog`, `3,422` `reference`, `2,840` `fit`), combining the `13,153` site-dated genomes from the 45-panel release with `6,834` strictly unrelated Akbari captures. Its eight store files total 900,999,340 bytes. The SHA-256 of `store/manifest.json` is `74c8c74594177f413afd70e47ac53ba3e5755202ae3fe35fd608e9556ca2ea84`. With `population.json` and `seal.json`, the snapshot totals 901,035,571 bytes. Verify the [three outer digests](audits/akbari_catalog.json) and the seven entries in the store manifest. All four local-pattern categories (`9,897` `rare_pair`, `1,819` `template_pair`, `79` `mixed_pair`, and `9` three-part `local_combination` vertices) clear the `5%` shuffled-control screen (`review: []`, with `0` shuffled `rare_pair` and `0` shuffled triples).
 
-Use Genetic Networks `e94e82bdb5f268b61c661db5cef2d8f4b3ff31a5` and the [numerical environment](#numerical-environment) above. The merged graph has SHA-256 `66c2e6fa6791ca7244814783ac76ebdd4cca0c81e6a85e9c5dface320fafef7e`. Set `REGISTRY` to the Genetic Networks checkout. Choose fresh directories for the fitted profiles (`PARENT`) and the complete catalog (`OUT`). Both stages use the same Tàrrega-inclusive panel and the same screened families.
+When `akbari` profiles are present, the builder reads checksum-verified `context/akbari/people.tsv` and `context/akbari/shared.tsv` from the release, excludes all `unrelated_set == 0` Akbari relatives (`1,118` captures) before partitioning, and merges all `1,456` recorded `shared.tsv` close-kin pairs into atomic family units so no related pair can cross roles or enter `catalog` twice. Because the Akbari captures carry broad regional labels rather than burial-site names, site-less Akbari units receive unique `component:<id>` grouping keys distributed evenly across the two replication halves while all burial-site units stay atomic. Every local pattern records `metadata.support.replication_provenance` (`burial_site_replicated`, `component_assisted`, or `component_only`) alongside its site-dated half counts so callers can filter for site-dated replication without rebuilding.
+
+Use Genetic Networks `c09704b954793307e78cfbc6e8ccda822700a024` and the [numerical environment](#numerical-environment) above. The merged graph has SHA-256 `c38845632b6e1512d5f2c9354e95ae052fae34410be8ad1d6563acba1987e51e`. Set `REGISTRY` to the Genetic Networks checkout. Choose fresh directories for the fitted profiles (`PARENT`) and the complete catalog (`OUT`). Both stages use the 46-panel Akbari-inclusive bundle (`5f8bfa54...`) and the same screened families.
 
 ```sh
 set -eu
 export OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 MKL_NUM_THREADS=1 NUMBA_NUM_THREADS=1
-COLLECTION=5d425938e5e2fcfd1a4af90c77b7a8faa437fa19b6bc5e8adb6f177e433e0fd2
+COLLECTION=d20b8508e4cd7c275687addc163d3ffb5c54dc7c85ce0468b5ac94862fc35039
 RELEASE="$REGISTRY/releases/$COLLECTION"
 PANEL=$(python3 -B "$REGISTRY/genotype_bundle.py" "$RELEASE" \
-  --bundle-id 8baa81f0ea69c0d42334b4ea3313f770f698499d59fae51043329f8eec9d2c33)
+  --bundle-id 5f8bfa548075b5e17a92cc4aafa375a34389f81cca8d86093fbe05bff6039e3f)
 nice -n 15 python3 -B -W error -m pattern_atlas.builders.run_build \
   --release-dir "$RELEASE" --expected-collection "$COLLECTION" --panel-dir "$PANEL" \
   --mode catalog --review-policy catalog_with_udg_damage --chroms 1-22 \
-  --source-panel merged_45panel_tarrega --name atlas-catalog --out-dir "$PARENT"
+  --source-panel merged_46panel_akbari --name atlas-catalog --out-dir "$PARENT"
 nice -n 15 python3 -B -W error -m pattern_atlas.builders.populate \
   --mode catalog --release-dir "$RELEASE" --expected-collection "$COLLECTION" \
-  --panel-dir "$PANEL" --parent "$PARENT/store" --out-dir "$OUT" --workers 4
+  --panel-dir "$PANEL" --parent "$PARENT/store" --out-dir "$OUT" --workers 6
 nice -n 15 python3 -BS -m pattern_atlas.cli verify "$OUT/store" --json
 nice -n 15 python3 -B -W error -m audits.population \
   --parent "$PARENT/store" --catalog "$OUT" > "$OUT.audit.json"
-cmp audits/refit.json "$OUT.audit.json"
+cmp audits/akbari_catalog.json "$OUT.audit.json"
 ```
 
-The parent manifest has SHA-256 `49cb8adf07ded3829083b4cec941d9f2fc775d8873289ade61a6634e84edd115`. Repeat both stages in fresh directories with three workers for the second stage. Compare the two parent stores and the two complete catalogs with `diff -qr`. The parent build reports include timings outside the stores. Archive the parent and catalog separately under `by-manifest/`, each by its own manifest digest.
+The parent manifest has SHA-256 `513ddb9fc7a42b6db0bf18c5d671adce89c48edf222a55f6c95edeab900c52d3`. When `--workers > 1`, `builders.populate` re-scores chromosome 22 serially in-process against the loaded arrays and asserts byte-identical canonical JSON and binary outputs before assembling the store. Archive the parent and catalog separately under `by-manifest/`, each by its own manifest digest, while preserving earlier snapshots (`fd031e7b...`, `91f503e7...`) intact for historical replays.
 
-For numerical work on this catalog, import `REFIT_COLLECTION` from `pattern_atlas.builders.inputs` and pass `collection=REFIT_COLLECTION` to `pattern_atlas.research.inputs.load_catalog`. The default selects the original study inputs. For a person with a reviewed burial range, read `Member.reviewed_burial`. Accessing `mean_ce` raises an error because the review supplies bounds only.
+For numerical work on this catalog, import `AKBARI_COLLECTION` from `pattern_atlas.builders.inputs` and pass `collection=AKBARI_COLLECTION` to `pattern_atlas.research.inputs.load_catalog`. The default selects the original study inputs. For a person with a reviewed burial range, read `Member.reviewed_burial`. Accessing `mean_ce` raises an error because the review supplies bounds only.
+
+#### 45-panel refit catalog
+
+The preceding 45-panel refit covers 13,153 people (`8,272` `catalog`, `2,069` `reference`, `2,812` `fit`). Its eight store files total 676,126,392 bytes, and `store/manifest.json` has SHA-256 `fd031e7bc1c416fba612071a060f975095002a2dfe4db0067aabb4101e44d60f` (parent manifest `49cb8adf07ded3829083b4cec941d9f2fc775d8873289ade61a6634e84edd115`). With `population.json` and `seal.json`, the snapshot totals 676,157,145 bytes; verify the [three outer digests](audits/refit.json) and the seven entries in the store manifest. All eight three-part `local_combination` vertices in this fit carry `"status": "review"` because the single shuffled control selected one triple (`1/8 = 12.5%`, exceeding the `5%` review threshold; one shuffle cannot estimate a false discovery rate). The archived `population.json` inside the snapshot records the build-time `"0.1.1rc1"` source label from commit `73a09d0`; package `0.1.1rc2` distributes those refit interfaces explicitly.
+
+Use Genetic Networks `e94e82bdb5f268b61c661db5cef2d8f4b3ff31a5` (merged graph `66c2e6fa6791ca7244814783ac76ebdd4cca0c81e6a85e9c5dface320fafef7e`) and the Tàrrega-inclusive bundle (`8baa81f0...`), passing `REFIT_COLLECTION` (`5d425938e5e2fcfd1a4af90c77b7a8faa437fa19b6bc5e8adb6f177e433e0fd2`) to `load_catalog` or `builders.run_build` / `builders.populate` (`--source-panel merged_45panel_tarrega`), then compare `audits.population` output against `audits/refit.json`. The [original catalog and linked studies](#original-catalog-and-linked-studies) retain their own inputs, including the family benchmark.
 
 #### Original catalog and linked studies
 

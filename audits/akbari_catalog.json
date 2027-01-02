@@ -1,0 +1,175 @@
+{
+  "binding": {
+    "checked": 13644,
+    "profiles": 28661,
+    "wrong_grid": 0
+  },
+  "census": {
+    "blocks": 34046,
+    "cross_scale_edges": 255260,
+    "edges": 284324,
+    "edges_by_relation": {
+      "cross_scale:contains_scale:fit": 116201,
+      "cross_scale:cross_scale_branch:fit": 14874,
+      "cross_scale:flank_short_ld_left:fit": 58543,
+      "cross_scale:flank_short_ld_right:fit": 61740,
+      "ibd_clade:competing_copy:fit": 2662,
+      "local_combination:contains:catalog": 3823,
+      "local_combination:local_cooccurrence:catalog": 1898,
+      "local_combination:right_branch:catalog": 3,
+      "rare_pair:overlaps:catalog": 24580
+    },
+    "incidences": 45688,
+    "incidences_supported": 45671,
+    "name": "atlas-catalog",
+    "people_by_role": {
+      "catalog": 13725,
+      "fit": 2840,
+      "reference": 3422
+    },
+    "profiles": 28661,
+    "projection_cells": 470513967,
+    "schema": 1,
+    "vertices": 40465,
+    "vertices_by_builder_kind": {
+      "ibd_clade:core_segment": 15017,
+      "local_combination:compound_branch": 1907,
+      "rare_pair:observed_pair": 9897,
+      "short_ld:local_haplotype": 13644
+    }
+  },
+  "coverage": {
+    "low_frequency_markers": 70959,
+    "short_templates": 13644,
+    "short_windows": 3598,
+    "supported_windows": 56048217,
+    "unassessed_windows": 15865009,
+    "zero_marker_windows": 2828083
+  },
+  "pins": {
+    "population.json": "81db8884f793e4a14143eadc05499abda1a13aae86f363734e66d3390304fa97",
+    "seal.json": "731e676275e1a84b6aef25fa2ca5d8d330aeae746fb3d3f4705914a5e06057ce",
+    "store/manifest.json": "74c8c74594177f413afd70e47ac53ba3e5755202ae3fe35fd608e9556ca2ea84"
+  },
+  "recount": {
+    "cells": {
+      "supported": 280594247,
+      "unassessed": 189919720,
+      "usable_template_windows": 56048217
+    },
+    "observed_provenance": {
+      "mixed_pair": {
+        "burial_site_replicated": 18,
+        "component_assisted": 59,
+        "component_only": 2
+      },
+      "rare_pair": {
+        "burial_site_replicated": 8109,
+        "component_assisted": 1722,
+        "component_only": 66
+      },
+      "template_pair": {
+        "burial_site_replicated": 689,
+        "component_assisted": 1130
+      },
+      "triple": {
+        "burial_site_replicated": 1,
+        "component_assisted": 8
+      }
+    },
+    "rare_columns": 10034,
+    "rare_pairs_sharing_markers": 7675,
+    "selected": {
+      "mixed_pair": 79,
+      "rare_pair": 9897,
+      "template_pair": 1819,
+      "triple": 9
+    },
+    "triples_by_selected_subpairs": {
+      "0": 3,
+      "1": 3,
+      "2": 3
+    },
+    "wrong_first_template_grid_windows": 0
+  },
+  "selection": {
+    "observed": {
+      "extension": {
+        "below_screen": 25,
+        "insufficient_joint": 25,
+        "no_variance": 1,
+        "sparse": 8,
+        "tested": 59
+      },
+      "mixed_pair": {
+        "below_screen": 16765,
+        "insufficient_joint": 169975,
+        "selected": 79,
+        "tested": 186819
+      },
+      "rare_pair": {
+        "below_screen": 3865,
+        "insufficient_joint": 894017,
+        "no_variance": 1,
+        "selected": 9897,
+        "tested": 907780
+      },
+      "template_pair": {
+        "below_screen": 122747,
+        "insufficient_joint": 5735,
+        "selected": 1819,
+        "tested": 130301
+      },
+      "triple": {
+        "below_screen": 66464,
+        "insufficient_joint": 69657,
+        "no_variance": 131,
+        "selected": 9,
+        "sparse": 2305,
+        "tested": 138566
+      }
+    },
+    "observed_provenance": {
+      "mixed_pair": {
+        "burial_site_replicated": 18,
+        "component_assisted": 59,
+        "component_only": 2
+      },
+      "rare_pair": {
+        "burial_site_replicated": 8109,
+        "component_assisted": 1722,
+        "component_only": 66
+      },
+      "template_pair": {
+        "burial_site_replicated": 689,
+        "component_assisted": 1130
+      },
+      "triple": {
+        "burial_site_replicated": 1,
+        "component_assisted": 8
+      }
+    },
+    "review": [],
+    "shuffle": {
+      "rare_pair": {
+        "below_screen": 1972,
+        "insufficient_joint": 905806,
+        "sparse": 2,
+        "tested": 907780
+      },
+      "template_pair": {
+        "below_screen": 124704,
+        "insufficient_joint": 5596,
+        "selected": 1,
+        "tested": 130301
+      },
+      "triple": {
+        "below_screen": 66380,
+        "insufficient_joint": 69626,
+        "no_variance": 132,
+        "sparse": 2428,
+        "tested": 138566
+      }
+    }
+  }
+}

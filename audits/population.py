@@ -14,7 +14,9 @@ import numpy as np
 
 from pattern_atlas import AtlasStore, canonical_json
 from pattern_atlas.builders.bindings import profile_key, sequence_key
-from pattern_atlas.builders.inputs import GRID, PINS, REFIT_COLLECTION, REFIT_GRAPH, population_pins
+from pattern_atlas.builders.inputs import (
+    AKBARI_COLLECTION, AKBARI_GRAPH, GRID, PINS, REFIT_COLLECTION, REFIT_GRAPH, population_pins,
+)
 from pattern_atlas.builders.populate import summarize
 from pattern_atlas.adapters.discovery import file_sha256
 
@@ -71,6 +73,7 @@ def recount(store):
     require(counts["supported"] + counts["unassessed"] == projections.rows, "Wrong exposure")
     selected = Counter()
     triples = Counter()
+    provenance = defaultdict(Counter)
     direct = {tuple((e.src_vertex_id, e.dst_vertex_id)) for e in store.edges.values()
               if e.relation == "local_cooccurrence"}
     overlaps = {(e.src_vertex_id, e.dst_vertex_id) for e in store.edges.values()
@@ -82,6 +85,8 @@ def recount(store):
             continue
         support = v.metadata["support"]
         selected[support["search"]] += 1
+        if "replication_provenance" in support:
+            provenance[support["search"]][support["replication_provenance"]["basis"]] += 1
         keys = v.metadata.get("parts", [k])
         if v.builder == "rare_pair":
             for bid in v.evidence_block_ids:
@@ -105,16 +110,19 @@ def recount(store):
     require(expected_edges == direct, "Direct links and compounds disagree")
     require(overlaps == {pair for group in by_marker.values() for pair in combinations(sorted(group), 2)},
             "Unindexed shared marker")
-    return {"cells": dict(counts), "selected": dict(selected), "rare_columns": len(by_marker),
-            "rare_pairs_sharing_markers": len({k for pair in overlaps for k in pair}),
-            "triples_by_selected_subpairs": dict(triples)}
+    out = {"cells": dict(counts), "selected": dict(selected), "rare_columns": len(by_marker),
+           "rare_pairs_sharing_markers": len({k for pair in overlaps for k in pair}),
+           "triples_by_selected_subpairs": dict(triples)}
+    if provenance:
+        out["observed_provenance"] = {k: dict(sorted(v.items())) for k, v in sorted(provenance.items())}
+    return out
 
 
 def audit(parent, root, benchmark):
     report = json.loads((root/"population.json").read_text())
     collection = report["pins"]["collection"]
     expected = population_pins("catalog", collection)
-    fresh = collection == REFIT_COLLECTION
+    fresh = collection in (REFIT_COLLECTION, AKBARI_COLLECTION)
     require(fresh == (benchmark is None), "Benchmark belongs only to the original catalog")
     require(report["pins"] == dict(expected, collection=collection, markers=GRID), "Wrong population inputs")
     require(file_sha256(parent/"manifest.json") == expected["parent"], "Wrong parent digest")
@@ -126,7 +134,8 @@ def audit(parent, root, benchmark):
     require(base.metadata["source_collection"] == store.metadata["source_collection"] == collection, "Wrong collection")
     require(base.metadata["source_release"] == store.metadata["source_release"], "Different graphs")
     if fresh:
-        require(store.metadata["source_release"] == REFIT_GRAPH, "Wrong graph")
+        expected_graph = AKBARI_GRAPH if collection == AKBARI_COLLECTION else REFIT_GRAPH
+        require(store.metadata["source_release"] == expected_graph, "Wrong graph")
     require(file_sha256(root/"seal.json") == meta["nomination_digest"], "Changed selection seal")
     require(store.census() == report["store_census"] == manifest["census"], "Counts")
     require(report["totals"] == summarize(report["chromosomes"]), "Screen accounting")
@@ -161,6 +170,9 @@ def audit(parent, root, benchmark):
     counts["wrong_first_template_grid_windows"] = sum(not ok for ok in first.values())
     require(counts["selected"] == {k: v["selected"] for k, v in report["totals"]["observed"].items()
                                   if v.get("selected")}, "Incomplete graph")
+    if "observed_provenance" in report["totals"]:
+        require(counts.get("observed_provenance") == report["totals"]["observed_provenance"],
+                "Provenance accounting mismatch")
     require(coverage["supported_windows"] == counts["cells"]["usable_template_windows"]
             and coverage["supported_windows"] + coverage["unassessed_windows"] ==
             coverage["short_windows"] * len(store.person_roles), "Window accounting")

@@ -80,7 +80,7 @@ def endpoints(path):
 class Matcher:
     """Exact random-pairing moments conditional on callable strata and any interior match."""
 
-    def __init__(self, halves, labels):
+    def __init__(self, halves, labels, site_dated_mask: int | None = None):
         self.labels = np.asarray(labels)
         self.n = len(self.labels)
         self.bins = int(self.labels.max()) + 1
@@ -88,7 +88,9 @@ class Matcher:
         self.by_half = [np.unique(self.labels[halves == h]) for h in sorted(set(halves))]
         if sum(map(len, self.by_half)) != self.bins:
             raise ValueError("Strata must be consecutive, unique to a single half")
+        self.site_dated_mask = site_dated_mask
         self.counts = defaultdict(Counter)
+        self.provenance_counts = defaultdict(Counter)
 
     def stats(self, pool, left, right):
         def counts(bits):
@@ -129,8 +131,42 @@ class Matcher:
             count["below_screen"] += 1
             return None
         count["selected"] += 1
-        return dict(search=kind, parts=[x.key for x in path], halves=halves, joint=k,
-                    callable=pool.bit_count(), expected=e, excess_fraction=(k-e)/pool.bit_count(), z=z)
+        hit = dict(search=kind, parts=[x.key for x in path], halves=halves, joint=k,
+                   callable=pool.bit_count(), expected=e, excess_fraction=(k-e)/pool.bit_count(), z=z)
+        if self.site_dated_mask is not None:
+            sd_m = self.site_dated_mask
+            sd_pool = pool & sd_m
+            sd_a = a & sd_m
+            sd_b = b & sd_m
+            sd_joint = joint & sd_m
+            sd_h_joint = [(sd_joint & h).bit_count() for h in self.halves]
+            sd_k = sd_joint.bit_count()
+            sd_halves = self.stats(sd_pool, sd_a, sd_b)
+            sd_e = sum(s["expected"] for s in sd_halves)
+            sd_var = sum(s["variance"] for s in sd_halves)
+            sd_z = (sd_k - sd_e) / math.sqrt(sd_var) if sd_var > 0 else None
+            sd_pass = bool(
+                all((sd_pool & h).bit_count() >= 64 for h in self.halves)
+                and all(j >= 4 for j in sd_h_joint)
+                and sd_z is not None
+                and all(s["z"] is not None and s["z"] >= 1.5 for s in sd_halves)
+                and (sd_k - sd_e) >= 8
+                and sd_z >= 4.5
+            )
+            if sd_pass:
+                basis = "burial_site_replicated"
+            elif all(j >= 1 for j in sd_h_joint):
+                basis = "component_assisted"
+            else:
+                basis = "component_only"
+            self.provenance_counts[kind][basis] += 1
+            hit["replication_provenance"] = {
+                "basis": basis,
+                "site_dated_joint": sd_k,
+                "site_dated_halves_joint": sd_h_joint,
+                "site_dated_z": round(sd_z, 4) if sd_z is not None else None,
+            }
+        return hit
 
 
 def nearby_pairs(groups, distance):

@@ -12,10 +12,13 @@ from ..adapters.discovery import (
     CATALOG_REVIEW_PRESETS, file_sha256, load_packed_panel, physical_regions,
     read_intervals, reviewed_burials, screen_catalog_release, toolkit_versions,
 )
-from ..builders.inputs import CHROMS, COLLECTION, GRID, PINS, REFIT_COLLECTION, REFIT_GRAPH, VERSIONS
+from ..builders.inputs import (
+    AKBARI_BUNDLE_PINS, AKBARI_COLLECTION, AKBARI_GRAPH, CHROMS, COLLECTION, GRID,
+    PINS, REFIT_COLLECTION, REFIT_GRAPH, VERSIONS,
+)
 from ..builders.partition import check_partition, partition_catalog_release
 from .cohorts import Cohort, assemble_cohort
-from .pins import REFIT_MANIFEST, STORE_MANIFEST_PIN
+from .pins import AKBARI_MANIFEST, REFIT_MANIFEST, STORE_MANIFEST_PIN
 
 # The archived catalog records its own toolkit even when new builds use newer wheels.
 TOOLKIT_PIN = {"adaptive_kinship": "0.4.1", "genetic_network": "0.8.5", "genetic_kinship": "0.2.5"}
@@ -53,15 +56,16 @@ def verify_catalog_inputs(
     """
     versions = toolkit_versions()
     pins = catalog_pins(collection)
-    toolkit = VERSIONS if collection == REFIT_COLLECTION else TOOLKIT_PIN
+    toolkit = VERSIONS if collection in (REFIT_COLLECTION, AKBARI_COLLECTION) else TOOLKIT_PIN
     if strict_toolkit_pin and versions != toolkit:
         raise ValueError(f"Expected pinned Discovery toolkit {toolkit}, got {versions}")
     if file_sha256(store_dir / "manifest.json") != pins["store_manifest"]:
         raise ValueError("Store manifest digest mismatch")
     if file_sha256(release_dir / "checksums.tsv") != collection:
         raise ValueError("Genetic Networks collection mismatch")
+    bundle = AKBARI_BUNDLE_PINS if collection == AKBARI_COLLECTION else PINS["catalog"]
     for name in ("merge_manifest.tsv", "panel.tsv", "panel.npz", "markers.snp"):
-        expected = GRID if name == "markers.snp" else PINS["catalog"][name]
+        expected = GRID if name == "markers.snp" else bundle[name]
         if file_sha256(panel_dir / name) != expected:
             raise ValueError(f"Panel input mismatch: {name}")
     return versions
@@ -87,6 +91,10 @@ def load_catalog(
         if source.registry.release != REFIT_GRAPH:
             raise ValueError("Wrong graph for the refit")
         corrections = reviewed_burials(source)
+    elif collection == AKBARI_COLLECTION:
+        if source.registry.release != AKBARI_GRAPH:
+            raise ValueError("Wrong graph for the Akbari catalog")
+        corrections = reviewed_burials(source)
     packed, roster, tv = load_packed_panel(panel_dir)
     markers = panel_dir / "markers.snp"
     release = screen_catalog_release(
@@ -108,13 +116,19 @@ def load_catalog(
 
 def catalog_pins(collection: str = COLLECTION) -> dict[str, str]:
     """Return source identities in the vocabulary of the completed audit reports."""
-    if collection not in (COLLECTION, REFIT_COLLECTION):
+    if collection == COLLECTION:
+        manifest, bundle = STORE_MANIFEST_PIN, PINS["catalog"]
+    elif collection == REFIT_COLLECTION:
+        manifest, bundle = REFIT_MANIFEST, PINS["catalog"]
+    elif collection == AKBARI_COLLECTION:
+        manifest, bundle = AKBARI_MANIFEST, AKBARI_BUNDLE_PINS
+    else:
         raise ValueError("Unknown catalog collection")
     return {
-        "store_manifest": REFIT_MANIFEST if collection == REFIT_COLLECTION else STORE_MANIFEST_PIN,
+        "store_manifest": manifest,
         "collection": collection,
-        "merge_manifest": PINS["catalog"]["merge_manifest.tsv"],
+        "merge_manifest": bundle["merge_manifest.tsv"],
         "markers_snp": GRID,
-        "panel_tsv": PINS["catalog"]["panel.tsv"],
-        "panel_npz": PINS["catalog"]["panel.npz"],
+        "panel_tsv": bundle["panel.tsv"],
+        "panel_npz": bundle["panel.npz"],
     }

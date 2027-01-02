@@ -348,6 +348,29 @@ def screen_catalog_release(
             ):
                 index[gid] = i
 
+    # When a release includes the Akbari capture context tables, merge verified close-kin
+    # screening pairs into the family-component graph and exclude source-flagged relatives
+    # (`unrelated_set == 0`) before role assignment so close kin never split across roles.
+    akbari_kin_links: list[tuple[str, str]] = []
+    akbari_kin_rels: list[dict[str, str]] = []
+    akbari_excluded_related = 0
+    has_akbari = any("akbari" in source.panel.people[g]["source_networks"] for g in index)
+    if has_akbari:
+        ppl_raw = source.registry.read_file("context/akbari/people.tsv").decode("utf-8")
+        ak_rel_ids = {
+            r["genetic_id"]
+            for r in csv.DictReader(ppl_raw.splitlines(), delimiter="\t")
+            if r.get("unrelated_set") == "0"
+        }
+        for gid in sorted(ak_rel_ids & set(index)):
+            del index[gid]
+            akbari_excluded_related += 1
+        sh_raw = source.registry.read_file("context/akbari/shared.tsv").decode("utf-8")
+        for r in csv.DictReader(sh_raw.splitlines(), delimiter="\t"):
+            a, b = r["a"], r["b"]
+            akbari_kin_links.append((a, b))
+            akbari_kin_rels.append({"a": a, "b": b, "relationship": "akbari_screen_kin"})
+
     review_by_gid = {
         gid: classify_review(
             source.panel.people[gid]["review"],
@@ -469,7 +492,9 @@ def screen_catalog_release(
 
     links = [(link.a, link.b) for link in source.panel.links]
     links.extend(extra_links)
-    return {
+    links.extend(akbari_kin_links)
+    relationships = list(source.relationships) + akbari_kin_rels
+    out = {
         "collection": source.registry.collection,
         "release": source.registry.release,
         "panel": source.panel,
@@ -477,7 +502,7 @@ def screen_catalog_release(
         "index": index,
         "review_by_gid": review_by_gid,
         "review_counts": dict(sorted(review_counts.items())),
-        "relationships": source.relationships,
+        "relationships": relationships,
         "catalog_intervals": catalog_intervals,
         "counts_by_layer_map": dict(sorted(counts_by_layer_map.items())),
         "dropped_empty_bp_projections": dropped_empty_bp,
@@ -488,6 +513,10 @@ def screen_catalog_release(
         "include_alternate_maps": include_alternate_maps,
         "include_jewish_exploratory": include_jewish_exploratory,
     }
+    if akbari_kin_links or akbari_excluded_related:
+        out["akbari_excluded_related"] = akbari_excluded_related
+        out["akbari_kin_edges"] = len(akbari_kin_links)
+    return out
 
 
 def toolkit_versions() -> dict[str, str]:

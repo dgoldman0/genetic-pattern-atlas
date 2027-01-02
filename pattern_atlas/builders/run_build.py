@@ -115,6 +115,8 @@ def run_build(
             "include_pair_cores": bool(include_pair_cores),
             "pair_core_supports": sorted(PAIR_CORE_ALLOWED_SUPPORTS) if include_pair_cores else [],
         }
+        if source_panel not in ("merged_45panel", "merged_45panel_tarrega"):
+            store_meta["source_panel"] = source_panel
     else:
         store_meta = {
             "chroms": chroms,

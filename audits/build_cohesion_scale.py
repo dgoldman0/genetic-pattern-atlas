@@ -31,7 +31,7 @@ from typing import Any, Sequence
 from pattern_atlas.supplements import SupplementCatalog, write_supplement
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_STORE_MANIFEST = "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
+DEFAULT_STORE_MANIFEST = "74c8c74594177f413afd70e47ac53ba3e5755202ae3fe35fd608e9556ca2ea84"
 REGIME_PRIORITY = {
     "mini_y_near_limit": 0,
     "clonal_nested": 1,

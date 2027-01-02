@@ -246,7 +246,7 @@ def partition_catalog_release(
     close_edges = [
         (r["a"], r["b"])
         for r in rel["relationships"]
-        if r["relationship"] in ("parent_child", "full_sibling")
+        if r["relationship"] in ("parent_child", "full_sibling", "akbari_screen_kin")
     ]
     close_unit = _connected_components(close_edges)
 
@@ -255,20 +255,28 @@ def partition_catalog_release(
 
     person_meta: dict[str, dict[str, Any]] = {}
     person_review: dict[int, str] = {}
+    component_site_keys: set[str] = set()
     for gid, row_idx in sorted(index.items(), key=lambda kv: kv[1]):
         rec = people[gid]
         net = min(rec["source_networks"])
         r_cls = review_by_gid[gid]
         person_review[int(row_idx)] = r_cls
+        raw_site = str(rec.get("site") or "")
+        comp_key = str(full_comp.get(gid, gid))
+        if net == "akbari" and not raw_site:
+            site_key = f"component:{comp_key}"
+            component_site_keys.add(site_key)
+        else:
+            site_key = _normalize_site(raw_site or f"network:{net}")
         person_meta[gid] = {
             "row": int(row_idx),
             "genetic_id": gid,
             "master_id": str(roster[row_idx]["master_id"]),
-            "site": _normalize_site(str(rec.get("site") or f"network:{net}")),
+            "site": site_key,
             "net_idx": int(net_to_idx[net]),
             "assay": _assay_code(str(rec.get("assay") or "")),
             "millennium": int(float(rec.get("mean_ce", 0.0)) // 1000),
-            "full_comp": str(full_comp.get(gid, gid)),
+            "full_comp": comp_key,
             "close_unit": str(close_unit.get(gid, gid)),
         }
 
@@ -357,6 +365,8 @@ def partition_catalog_release(
             "include_jewish_exploratory": bool(rel["include_jewish_exploratory"]),
         },
     }
+    if component_site_keys:
+        plan["component_only_sites"] = sorted(site_to_id[s] for s in component_site_keys)
     census = {
         "mode": "catalog",
         "review_policy": review_policy,
@@ -377,6 +387,11 @@ def partition_catalog_release(
         "skipped_duplicate_exploratory": rel["skipped_duplicate_exploratory"],
         "n_chroms": len(target_chroms),
     }
+    if component_site_keys:
+        census["component_only_sites"] = len(component_site_keys)
+    if "akbari_excluded_related" in rel:
+        census["akbari_excluded_related"] = rel["akbari_excluded_related"]
+        census["akbari_kin_edges"] = rel["akbari_kin_edges"]
     return plan, census
 
 
