@@ -408,7 +408,7 @@ def _aggregate_kr(raw_stats: dict, models: list[str], baseline: str) -> dict:
     """Aggregate component-equalized Brier/LL and cluster bootstrap diffs across 22 chromosomes."""
     out = {}
     for sname in ("whole", "gap", "both"):
-        # Group by (comp, model)
+        # Group by (comp, model) storing raw (brier_sum, ll_sum, count)
         by_m: dict[str, dict[int, tuple[float, float, int]]] = defaultdict(dict)
         comps: set[int] = set()
         for key, (bs, ls, cnt) in raw_stats.items():
@@ -417,39 +417,39 @@ def _aggregate_kr(raw_stats: dict, models: list[str], baseline: str) -> dict:
                 continue
             cid = int(cid_s)
             comps.add(cid)
-            by_m[mname][cid] = (bs / cnt, ls / cnt, int(cnt))
+            by_m[mname][cid] = (float(bs), float(ls), int(cnt))
         if not comps:
             continue
         sl_out = {"n_comps": len(comps), "n_sites": sum(v[2] for v in by_m[baseline].values()), "models": {}, "contrasts": {}}
         for mname in models:
             if mname not in by_m:
                 continue
-            b_vals = [v[0] for v in by_m[mname].values()]
-            l_vals = [v[1] for v in by_m[mname].values()]
+            b_vals = [v[0] / v[2] for v in by_m[mname].values()]
+            l_vals = [v[1] / v[2] for v in by_m[mname].values()]
             sl_out["models"][mname] = {
                 "brier_comp_eq": round(float(np.mean(b_vals)), 6),
                 "ll_comp_eq": round(float(np.mean(l_vals)), 6),
             }
-        # Contrasts vs baseline and vs unrel_k
-        for mname in models:
-            if mname == baseline or mname not in by_m or baseline not in by_m:
-                continue
-            common = sorted(set(by_m[mname]) & set(by_m[baseline]))
-            if len(common) < 2:
-                continue
-            b_comp = {c: (by_m[mname][c][0], by_m[baseline][c][0], by_m[mname][c][2]) for c in common}
-            l_comp = {c: (by_m[mname][c][1], by_m[baseline][c][1], by_m[mname][c][2]) for c in common}
-            b_boot = component_cluster_bootstrap_diff(b_comp, n_boot=1000, seed_label=f"ak_kr|{sname}|{mname}|brier")
-            l_boot = component_cluster_bootstrap_diff(l_comp, n_boot=1000, seed_label=f"ak_kr|{sname}|{mname}|ll")
-            b_base = float(np.mean([by_m[baseline][c][0] for c in common]))
-            l_base = float(np.mean([by_m[baseline][c][1] for c in common]))
-            sl_out["contrasts"][f"{mname}_vs_{baseline}"] = {
-                "brier_pct": round(100.0 * b_boot["mean_diff"] / max(b_base, 1e-9), 3),
-                "brier_p": round(float(b_boot["p_one_sided"]), 5),
-                "brier_wins": f"{sum(1 for c in common if by_m[mname][c][0] < by_m[baseline][c][0])}/{len(common)}",
-                "ll_pct": round(100.0 * l_boot["mean_diff"] / max(l_base, 1e-9), 3),
-                "ll_p": round(float(l_boot["p_one_sided"]), 5),
-            }
+        # Contrasts vs baseline (and vs unrel_k when present)
+        compare_bases = [baseline] + (["unrel_k"] if "unrel_k" in by_m and baseline != "unrel_k" else [])
+        for base in compare_bases:
+            for mname in models:
+                if mname == base or mname not in by_m or base not in by_m:
+                    continue
+                common = sorted(set(by_m[mname]) & set(by_m[base]))
+                if len(common) < 2:
+                    continue
+                b_comp = {c: (by_m[mname][c][0], by_m[base][c][0], by_m[mname][c][2]) for c in common}
+                l_comp = {c: (by_m[mname][c][1], by_m[base][c][1], by_m[mname][c][2]) for c in common}
+                b_boot = component_cluster_bootstrap_diff(b_comp, n_boot=1000, seed_label=f"ak_kr|{sname}|{mname}|vs|{base}|brier")
+                l_boot = component_cluster_bootstrap_diff(l_comp, n_boot=1000, seed_label=f"ak_kr|{sname}|{mname}|vs|{base}|ll")
+                sl_out["contrasts"][f"{mname}_vs_{base}"] = {
+                    "brier_pct": round(float(b_boot["comp_eq_rel_pct"]), 3),
+                    "brier_p": round(float(b_boot["p_a_lt_b"]), 5),
+                    "brier_wins": f"{int(b_boot['comp_wins_a'])}/{len(common)}",
+                    "ll_pct": round(float(l_boot["comp_eq_rel_pct"]), 3),
+                    "ll_p": round(float(l_boot["p_a_lt_b"]), 5),
+                }
         out[sname] = sl_out
     return out
 
