@@ -228,7 +228,7 @@ pattern-atlas supplement path/to/store path/to/supplement.json --section annotat
 pattern-atlas supplement path/to/store path/to/supplement.json --section companion --novel --json
 ```
 
-To query the unified Recombination Cohesion Scale sidecar ([audits/recombination_cohesion_supplement.json](audits/recombination_cohesion_supplement.json), pinned to the `91f503e7...` catalog store; regenerate for another store manifest with `python3 -BS audits/build_cohesion_scale.py --store path/to/store`):
+To query the unified Recombination Cohesion Scale sidecar ([audits/recombination_cohesion_supplement.json](audits/recombination_cohesion_supplement.json), pinned to the `91f503e7...` catalog store with direct `vertex`, `rare_cluster`, and `mini_y_core` annotations plus autosomal `companion_patterns`; regenerate for another store manifest with `python3 -B audits/build_cohesion_scale.py --store path/to/store --markers path/to/markers.snp`):
 
 ```sh
 pattern-atlas supplement "$STORE" audits/recombination_cohesion_supplement.json --census

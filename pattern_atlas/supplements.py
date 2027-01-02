@@ -244,12 +244,21 @@ class SupplementCatalog:
                     direct.append(rec)
 
         overlapping_companion: list[dict[str, Any]] = []
+        bps: list[int] = []
         markers = v.metadata.get("markers")
-        if v.chrom is not None and isinstance(markers, list) and markers:
-            bps = [int(m["bp"]) for m in markers if isinstance(m, dict) and "bp" in m]
-            if bps:
-                s_bp, e_bp = min(bps), max(bps)
-                overlapping_companion = self.find_companion(chrom=v.chrom, start_bp=s_bp, end_bp=e_bp)
+        if isinstance(markers, list):
+            bps.extend(int(m["bp"]) for m in markers if isinstance(m, dict) and "bp" in m)
+        if not bps and v.builder == "local_combination":
+            for pid in v.metadata.get("parts", ()):
+                part = store.vertices.get(pid)
+                if part is not None and isinstance(part.metadata.get("markers"), list):
+                    bps.extend(
+                        int(m["bp"]) for m in part.metadata["markers"]
+                        if isinstance(m, dict) and "bp" in m
+                    )
+        if v.chrom is not None and bps:
+            s_bp, e_bp = min(bps), max(bps)
+            overlapping_companion = self.find_companion(chrom=v.chrom, start_bp=s_bp, end_bp=e_bp)
 
         return {
             "supplement_name": self.name,

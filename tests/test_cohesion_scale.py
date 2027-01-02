@@ -74,6 +74,12 @@ class CohesionScaleTests(unittest.TestCase):
         self.assertEqual(census["companion_by_category"]["mini_x"], 1022)
         self.assertEqual(census["companion_by_category"]["broad_window"], 31)
         self.assertEqual(census["companion_novel_vs_catalog"], 1101)
+        self.assertEqual(census["n_annotations"], 2480)
+        self.assertEqual(census["annotations_by_target_kind"], {
+            "mini_y_core": 1288,
+            "rare_cluster": 208,
+            "vertex": 984,
+        })
 
         supp = SupplementCatalog(mod.DEFAULT_STORE_MANIFEST, supp_path)
         chr12_my = supp.find_companion(category="mini_y_near_limit", chrom=12)
@@ -81,6 +87,13 @@ class CohesionScaleTests(unittest.TestCase):
         kitlg = [r for r in chr12_my if "KITLG" in r["metrics"]["genes"]]
         self.assertEqual(len(kitlg), 1)
         self.assertLess(kitlg[0]["metrics"]["br_int_f4_pct_chrx"], 0.05)
+
+        rcl_anns = supp.find_annotations(target_kind="rare_cluster")
+        vtx_anns = supp.find_annotations(target_kind="vertex")
+        self.assertEqual(len(rcl_anns), 208)
+        self.assertEqual(len(vtx_anns), 984)
+        self.assertTrue(any(a["summary"]["target_builder"] == "rare_pair" for a in vtx_anns))
+        self.assertTrue(any(a["summary"]["target_builder"] == "local_combination" for a in vtx_anns))
 
 
 if __name__ == "__main__":

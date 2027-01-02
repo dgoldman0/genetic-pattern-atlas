@@ -32,6 +32,12 @@ from pattern_atlas.supplements import SupplementCatalog, write_supplement
 
 HERE = Path(__file__).resolve().parent
 DEFAULT_STORE_MANIFEST = "91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41"
+REGIME_PRIORITY = {"mini_y_near_limit": 0, "mini_x": 1, "broad_window": 2}
+STORE_LINK_COLUMNS = [
+    "store_manifest", "target_kind", "target_id", "target_builder", "chrom",
+    "start_bp", "end_bp", "vertex_span_bp", "primary_scale_id", "overlap_bp",
+    "overlap_mode", "n_overlapping_families", "overlapping_scale_ids",
+]
 
 
 def _sha256(path: Path) -> str:
@@ -376,14 +382,153 @@ def write_tsv(path: Path, rows: Sequence[dict[str, Any]]) -> str:
     return _sha256(path)
 
 
+def _overlap_mode(v_start: int, v_end: int, f_start: int, f_end: int) -> tuple[int, str]:
+    ov = max(0, min(v_end, f_end) - max(v_start, f_start) + 1)
+    if v_start <= f_start and v_end >= f_end:
+        mode = "contains_family"
+    elif f_start <= v_start and f_end >= v_end:
+        mode = "inside_family"
+    else:
+        mode = "partial_overlap"
+    return ov, mode
+
+
+def _pick_primary_overlap(
+    v_start: int, v_end: int, overlapping: Sequence[dict[str, Any]],
+) -> tuple[dict[str, Any], int, str]:
+    """Select tightest cohesion family (mini_y > mini_x > broad, then lowest br_int_f4 / win_f4, max overlap)."""
+    def _rank(r: dict[str, Any]) -> tuple[int, float, float, int, str]:
+        ov, _ = _overlap_mode(v_start, v_end, r["start_bp"], r["end_bp"])
+        f4 = r["br_int_f4_688"] if r["br_int_f4_688"] is not None else 2.0
+        wf4 = r["win_f4_688"] if r["win_f4_688"] is not None else 2.0
+        return (REGIME_PRIORITY.get(r["regime"], 9), f4, wf4, -ov, r["scale_id"])
+
+    best = min(overlapping, key=_rank)
+    ov_bp, ov_mode = _overlap_mode(v_start, v_end, best["start_bp"], best["end_bp"])
+    return best, ov_bp, ov_mode
+
+
+def build_store_links(
+    rows: Sequence[dict[str, Any]],
+    store_dir: Path,
+    markers_path: Path | None = None,
+) -> list[dict[str, Any]]:
+    """Resolve physical overlaps between autosomal cohesion families and native store vertices/clusters."""
+    from pattern_atlas.components import rare_components
+    from pattern_atlas.store import AtlasStore
+
+    manifest_sha = _sha256(store_dir / "manifest.json")
+    load_prof = markers_path is not None and markers_path.is_file()
+    store = AtlasStore.load(store_dir, load_profiles=load_prof, load_incidences=False)
+
+    bps_by_col: list[int] | None = None
+    if load_prof and markers_path is not None:
+        with markers_path.open("r", encoding="utf-8") as mf:
+            bps_by_col = [int(line.split()[3]) for line in mf]
+
+    by_chr: dict[int, list[dict[str, Any]]] = {}
+    for r in rows:
+        if r["chrom"] == "X":
+            continue
+        by_chr.setdefault(int(r["chrom"]), []).append(r)
+
+    # Resolve physical bp spans for vertices (rare_pair directly; short_ld via profiles + markers.snp;
+    # local_combination from its constituent parts)
+    v_spans: dict[str, tuple[int, int, int]] = {}
+    for vid, v in store.vertices.items():
+        if v.chrom is None:
+            continue
+        if v.builder == "rare_pair":
+            bps = [int(m["bp"]) for m in v.metadata.get("markers", []) if isinstance(m, dict) and "bp" in m]
+            if bps:
+                v_spans[vid] = (int(v.chrom), min(bps), max(bps))
+        elif bps_by_col is not None and v.profile_digest and v.profile_digest in store.profiles:
+            cols = store.profiles[v.profile_digest]["cols"]
+            bps = [bps_by_col[int(c)] for c in cols]
+            if bps:
+                v_spans[vid] = (int(v.chrom), min(bps), max(bps))
+
+    for vid, v in store.vertices.items():
+        if v.builder == "local_combination" and v.chrom is not None:
+            bps = [x for p in v.metadata.get("parts", ()) if p in v_spans for x in v_spans[p][1:]]
+            if bps:
+                v_spans[vid] = (int(v.chrom), min(bps), max(bps))
+
+    links: list[dict[str, Any]] = []
+
+    # 1. Rare clusters (rcl_...)
+    for rc in rare_components(store):
+        s_bp, e_bp = min(rc.bps), max(rc.bps)
+        ov = [r for r in by_chr.get(rc.chrom, ()) if r["start_bp"] <= e_bp and r["end_bp"] >= s_bp]
+        if not ov:
+            continue
+        best, ov_bp, ov_mode = _pick_primary_overlap(s_bp, e_bp, ov)
+        links.append({
+            "store_manifest": manifest_sha,
+            "target_kind": "rare_cluster",
+            "target_id": rc.cluster_id,
+            "target_builder": "rare_pair_cluster",
+            "chrom": rc.chrom,
+            "start_bp": s_bp,
+            "end_bp": e_bp,
+            "vertex_span_bp": e_bp - s_bp,
+            "primary_scale_id": best["scale_id"],
+            "overlap_bp": ov_bp,
+            "overlap_mode": ov_mode,
+            "n_overlapping_families": len(ov),
+            "overlapping_scale_ids": ",".join(sorted(r["scale_id"] for r in ov)),
+        })
+
+    # 2. Native vertices: rare_pair (vtx_...) and local_combination (lc:vtx_...)
+    for vid in sorted(v_spans):
+        v = store.vertices[vid]
+        if v.builder not in ("rare_pair", "local_combination"):
+            continue
+        ch, s_bp, e_bp = v_spans[vid]
+        ov = [r for r in by_chr.get(ch, ()) if r["start_bp"] <= e_bp and r["end_bp"] >= s_bp]
+        if not ov:
+            continue
+        best, ov_bp, ov_mode = _pick_primary_overlap(s_bp, e_bp, ov)
+        tid = f"lc:{vid}" if v.builder == "local_combination" else vid
+        links.append({
+            "store_manifest": manifest_sha,
+            "target_kind": "vertex",
+            "target_id": tid,
+            "target_builder": v.builder,
+            "chrom": ch,
+            "start_bp": s_bp,
+            "end_bp": e_bp,
+            "vertex_span_bp": e_bp - s_bp,
+            "primary_scale_id": best["scale_id"],
+            "overlap_bp": ov_bp,
+            "overlap_mode": ov_mode,
+            "n_overlapping_families": len(ov),
+            "overlapping_scale_ids": ",".join(sorted(r["scale_id"] for r in ov)),
+        })
+
+    links.sort(key=lambda r: (int(r["chrom"]), int(r["start_bp"]), int(r["end_bp"]), r["target_kind"], r["target_id"]))
+    return links
+
+
+def write_store_links_tsv(path: Path, links: Sequence[dict[str, Any]]) -> str:
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f, delimiter="\t", lineterminator="\n")
+        w.writerow(STORE_LINK_COLUMNS)
+        for r in links:
+            w.writerow(["" if r[c] is None else str(r[c]) for c in STORE_LINK_COLUMNS])
+    return _sha256(path)
+
+
 def build_supplement_payload(
     rows: Sequence[dict[str, Any]],
     anchors: dict[str, Any],
     audit_dir: Path,
     store_manifest_sha256: str,
     tsv_sha256: str,
+    store_links: Sequence[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Build a manifest-pinned `supplement_schema: 1` sidecar payload for autosomal families."""
+    by_scale_id = {r["scale_id"]: r for r in rows if r["chrom"] != "X"}
     # Link wide_catalog_101 loci to their Tier 1 cores from family_core_links.tsv
     by_locus = {r["locus_id"]: r for r in rows if r["source_cohort"] in ("wide_catalog_101", "wide_catalog_companion_1")}
     fcl_path = audit_dir / "family_core_links.tsv"
@@ -398,6 +543,15 @@ def build_supplement_payload(
                     core_to_locus[cid] = (lid, {rec["link_role"]})
                 elif prev[0] == lid:
                     prev[1].add(rec["link_role"])
+
+    # Load persisted store vertex/cluster links if not passed directly and matching store_manifest
+    if store_links is None:
+        sl_path = audit_dir / "recombination_cohesion_store_links.tsv"
+        if sl_path.is_file():
+            loaded = _read_tsv(sl_path)
+            store_links = [r for r in loaded if r.get("store_manifest") == store_manifest_sha256]
+        else:
+            store_links = []
 
     def _metric_dict(r: dict[str, Any]) -> dict[str, Any]:
         return {
@@ -457,6 +611,43 @@ def build_supplement_payload(
             },
         })
 
+    for sl in store_links:
+        psid = sl["primary_scale_id"]
+        if psid not in by_scale_id:
+            continue
+        r = by_scale_id[psid]
+        tk = sl["target_kind"]
+        tid = sl["target_id"]
+        ov_ids = [x for x in str(sl["overlapping_scale_ids"]).split(",") if x]
+        aid = "coh_" + sha256(f"store|{tk}|{tid}|{psid}".encode()).hexdigest()[:16]
+        annotations.append({
+            "annotation_id": aid,
+            "target_kind": tk,
+            "target_id": tid,
+            "chrom": int(sl["chrom"]),
+            "start_bp": int(sl["start_bp"]),
+            "end_bp": int(sl["end_bp"]),
+            "category": r["regime"],
+            "summary": {
+                "target_builder": sl["target_builder"],
+                "primary_scale_id": psid,
+                "vertex_span_bp": int(sl["vertex_span_bp"]),
+                "overlap_bp": int(sl["overlap_bp"]),
+                "overlap_mode": sl["overlap_mode"],
+                "n_overlapping_families": int(sl["n_overlapping_families"]),
+                "overlapping_scale_ids": ov_ids,
+                "cohesion_tier": r["cohesion_tier"],
+                "win_cm_per_mb": r["win_cm_per_mb"],
+                "win_f4_688": r["win_f4_688"],
+                "br_int_f4_688": r["br_int_f4_688"],
+                "recomb_frac_int": r["recomb_frac_int"],
+                "win_f4_pct_auto_bg": r["win_f4_pct_auto_bg"],
+                "br_int_f4_pct_chrx": r["br_int_f4_pct_chrx"],
+                "coldspot": bool(r["coldspot"]),
+                "local_branch_island": bool(r["local_branch_island"]),
+            },
+        })
+
     companion_patterns: list[dict[str, Any]] = []
     for r in rows:
         if r["chrom"] == "X":
@@ -497,7 +688,15 @@ def build_supplement_payload(
     }
 
 
-def verify_outputs(audit_dir: Path, tsv_path: Path, supp_path: Path, store_manifest_sha256: str) -> dict[str, Any]:
+def verify_outputs(
+    audit_dir: Path,
+    tsv_path: Path,
+    supp_path: Path,
+    store_manifest_sha256: str,
+    store_dir: Path | None = None,
+    markers_path: Path | None = None,
+    precomputed_store_links: Sequence[dict[str, Any]] | None = None,
+) -> dict[str, Any]:
     """Recompute from pinned inputs and assert byte-for-byte reproducibility and sidecar validity."""
     rows, anchors = build_cohesion_rows(audit_dir)
     actual_rows = _read_tsv(tsv_path)
@@ -512,8 +711,15 @@ def verify_outputs(audit_dir: Path, tsv_path: Path, supp_path: Path, store_manif
     if len(supp.companion_patterns) != n_auto:
         raise SystemExit(f"Sidecar companion count mismatch: {len(supp.companion_patterns)} != {n_auto}")
 
+    store_links = (
+        precomputed_store_links
+        if precomputed_store_links is not None
+        else (build_store_links(rows, store_dir, markers_path) if store_dir is not None else None)
+    )
     # Re-serialize in memory and compare SHA-256 to guarantee deterministic rebuild
-    expected = build_supplement_payload(rows, anchors, audit_dir, store_manifest_sha256, tsv_sha)
+    expected = build_supplement_payload(
+        rows, anchors, audit_dir, store_manifest_sha256, tsv_sha, store_links=store_links,
+    )
     from pattern_atlas.format import canonical_json
     ordered = dict(expected)
     ordered["annotations"] = sorted(expected["annotations"], key=lambda r: (r["chrom"], r["start_bp"], r["end_bp"], r["annotation_id"]))
@@ -529,26 +735,42 @@ def main() -> None:
     ap.add_argument("--audit-dir", type=Path, default=HERE)
     ap.add_argument("--tsv-out", type=Path, default=HERE / "recombination_cohesion_scale.tsv")
     ap.add_argument("--supplement-out", type=Path, default=HERE / "recombination_cohesion_supplement.json")
-    ap.add_argument("--store", type=Path, default=None, help="Optional store dir to read manifest.json SHA-256 from")
+    ap.add_argument("--store-links-out", type=Path, default=HERE / "recombination_cohesion_store_links.tsv")
+    ap.add_argument("--store", type=Path, default=None, help="Optional AtlasStore dir to resolve direct vertex/cluster links")
+    ap.add_argument("--markers", type=Path, default=None, help="Optional markers.snp for local_combination physical span resolution")
     ap.add_argument("--store-manifest", type=str, default=DEFAULT_STORE_MANIFEST)
     ap.add_argument("--verify", action="store_true", help="Verify existing outputs without overwriting")
     args = ap.parse_args()
 
     manifest_sha = _sha256(args.store / "manifest.json") if args.store is not None else args.store_manifest
     if args.verify:
-        census = verify_outputs(args.audit_dir, args.tsv_out, args.supplement_out, manifest_sha)
+        census = verify_outputs(
+            args.audit_dir, args.tsv_out, args.supplement_out, manifest_sha,
+            store_dir=args.store, markers_path=args.markers,
+        )
         print("PASS: recombination_cohesion_scale verified |", json.dumps(census, sort_keys=True))
         return
 
     rows, anchors = build_cohesion_rows(args.audit_dir)
     tsv_sha = write_tsv(args.tsv_out, rows)
-    payload = build_supplement_payload(rows, anchors, args.audit_dir, manifest_sha, tsv_sha)
+    store_links = None
+    if args.store is not None:
+        store_links = build_store_links(rows, args.store, args.markers)
+        if args.store_links_out is not None:
+            write_store_links_tsv(args.store_links_out, store_links)
+    payload = build_supplement_payload(
+        rows, anchors, args.audit_dir, manifest_sha, tsv_sha, store_links=store_links,
+    )
     supp_sha = write_supplement(args.supplement_out, payload)
-    census = verify_outputs(args.audit_dir, args.tsv_out, args.supplement_out, manifest_sha)
+    census = verify_outputs(
+        args.audit_dir, args.tsv_out, args.supplement_out, manifest_sha,
+        precomputed_store_links=store_links,
+    )
     print(
         f"BUILT & VERIFIED: rows={len(rows)} (tsv_sha={tsv_sha[:12]}..., supp_sha={supp_sha[:12]}...) | "
-        f"annotations={census['n_annotations']} companion={census['n_companion_patterns']} "
-        f"by_category={census['companion_by_category']} novel={census['companion_novel_vs_catalog']}"
+        f"annotations={census['n_annotations']} by_kind={census['annotations_by_target_kind']} "
+        f"companion={census['n_companion_patterns']} by_category={census['companion_by_category']} "
+        f"novel={census['companion_novel_vs_catalog']}"
     )
 
 
