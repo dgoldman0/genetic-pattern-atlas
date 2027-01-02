@@ -1,0 +1,80 @@
+# Pattern Definitions and Haplotype Regimes
+
+Genetic Pattern Atlas separates what a recurring allele pattern looks like, how tightly it holds together against recombination, and how strongly the evidence supports it. Keeping those dimensions separate prevents a compact, long-lived autosomal family from being misread as a non-recombining male-line tree, while preserving a clear, reachable class for truly near-clonal loci if future searches uncover them. On real human genomes, most autosomal branched families behave like intermittently recombining X-chromosome haplotypes—staying recognizable for millennia yet accumulating occasional crossovers over deep time—whereas strict non-recombining behavior remains a rare upper limit.
+
+---
+
+## 1. Plain-language guide
+
+Use these everyday definitions when describing patterns in biographies, summaries, or cross-study discussions:
+
+| Term | Plain-language meaning | Typical physical scale |
+|---|---|---|
+| **Clonal haplotype** | A compact single-copy allele combination that travels together without detectable internal crossovers on the tested markers, without necessarily carrying multi-branch tree structure. | Short unbranched cores or single tight linkage blocks (often a few kilobases to a few tens of kilobases) |
+| **Near-clonal autosomal lineage (`mini-Y`)** | An autosomal branched family at the near-limit of recombination suppression: branches diverge by mutation across multiple markers with virtually no internal crossovers reshuffling alleles between them, behaving nearly like a Y-chromosome tree inside its core span. | Compact core inside a deep recombination trough (`< 0.5 cM`) |
+| **Intermittently recombining persistent haplotype (`mini-X`)** | An autosomal lineage family that travels mostly intact across centuries and millennia—behaving like a real human X-chromosome haplotype—while still accumulating occasional crossovers, clipped flanks, and mosaic variants over deep evolutionary time. | Local haplotype families (`~0.02–0.5 cM`, roughly `20–600 kb`) below typical autosomal recombination |
+| **Broad-window recombining locus (with local branch island)** | A wider genomic interval that recombines at or above ordinary autosomal rates overall, even when a shorter sub-segment inside it still preserves recognizable branch configurations. | Multi-block intervals (`~0.2–1.3 Mb`) above typical autosomal recombination |
+| **Long shared segment (`ibd_clade`)** | A multi-centimorgan stretch shared through relatively recent common ancestors across pairs or small clusters of individuals. | `6–12+ cM` |
+| **Multi-chromosome population ensemble** | Recurring combinations of alleles on separate chromosomes that travel together because people share community or regional ancestry, rather than physical inheritance on one chromosome copy. | Two or more independent chromosomes |
+
+---
+
+## 2. Explicit operational criteria for recombination regimes
+
+Single-chromosome regime boundaries are calibrated empirically in [audits/MINI_X_CALIBRATION.md](audits/MINI_X_CALIBRATION.md) on `1,399` trio-screened clean `1000` Genomes Phase 3 donors at exact superpopulation-matched `N = 688` copies (`AFR = 134`, `AMR = 39`, `EAS = 178`, `EUR = 144`, `SAS = 193`), matching the `688` zero-phasing-error hemizygous `chrX` males, alongside `52` anciently replicated hemizygous `chrX` branched families and `71` matched autosomal background windows.
+
+### Core metrics
+
+* **Four-gamete violation rate (`f_4gam`, `min_gamete = 2`):** Fraction of ordered polymorphic marker pairs (`MAF >= 0.02` in the `N = 688` cohort) where all four binary haplotypes (`00`, `01`, `10`, `11`) appear at least twice. Requiring `>= 2` copies ignores single-copy genotyping or phasing glitches. Computed separately on:
+  * **`win_f4`** — all contiguous non-palindromic `1240K` polymorphic markers inside the unascertained physical interval `[start_bp, end_bp]` (measuring the locus's underlying recombination environment without marker-selection bias), and
+  * **`br_int_f4`** — branch-differentiating markers strictly inside the defining span (`side == "inside"` plus aligned defining markers, excluding `±100 kb` flanks).
+* **Interior pairwise linkage (`br_int_|D'|`):** Mean pairwise $|D'|$ across polymorphic interior branch markers at `N = 688`.
+* **Interior single-crossover fraction (`recomb_frac_int`):** Among living chromosomes classified as intact Branch A (`>= 85%` A-favored alleles), intact Branch B (`<= 15%`), or single-crossover `A ↔ B` switch across `>= 4` ordered interior branch markers, the fraction carrying a single-crossover switch.
+* **Living *cis* double-branch fraction (`ab_frac`):** Among living chromosomes carrying the defining core plus at least one defining branch (`C+A+~B`, `C+B+~A`, or `C+A+B`), the fraction carrying *cis* `C+A+B` on one physical copy.
+
+### Regime rules
+
+| Regime | Operational criteria (ancient out-of-sample replication + `N = 688` matched living copies) | Calibration provenance and current Stage D (`71`) count |
+|---|---|---|
+| **`mini-Y` (near-clonal autosomal lineage, near-limit)** | Multi-branch family (`>= 5` polymorphic interior branch markers) clearing all four interior cohesion gates: (1) `br_int_f4 <= 0.10`, (2) `br_int_|D'| >= 0.95`, (3) `recomb_frac_int <= 0.02`, and (4) `ab_frac <= 0.005` (with `0` recurring `>= 5`-copy internal crossover clusters inside the core span). Flanking breakdown outside the core (`±100 kb`) is permitted and reported separately. | Soft enough to be biologically reachable (`2/52` real `chrX` branched families pass, including the `403.5 kb`, `50`-marker coldspot `chrx_27_75739091` at `br_int_f4 = 0.060`, `|D'| = 0.990`, `recomb_frac_int = 0.0033`), yet honest about clonality: **`0/71`** Stage D autosomal loci pass (`loc_39_c09_121129377` sits closest at `br_int_f4 = 0.111`, `|D'| = 0.975`, `recomb_frac_int = 0.0022`, with unaligned defining markers and flanking breakdown `br_full_f4 = 0.714`). |
+| **Clonal haplotype (unbranched local unit)** | Compact single-copy allele pattern (such as an unbranched Tier 1 core or single phased/diploid haplotype) with `f_4gam <= 0.05` across its defining markers on `N = 688`, without multi-branch tree structure. | Keeps crossover-free short cores distinct from multi-branch `mini-Y` trees. |
+| **`mini-X` (intermittently recombining persistent haplotype)** | Replicated autosomal lineage family outside the `mini-Y` near-limit (`br_int_f4 > 0.10`, `br_int_|D'| < 0.95`, `recomb_frac_int > 0.02`, or `ab_frac > 0.005`) whose unascertained physical window sits at or below matched autosomal background recombination (`win_f4 <= 0.784`, the calibrated `auto_bg_71` median; typically `<= 0.75 cM/Mb` sex-averaged), with intact branches persisting across millennia and no systematic Holocene flanking collapse. | Empirical match to real human `chrX`: Stage D coldspots (`14`) align with real `chrX` branched families (`52`) (`win_f4 = 0.646` vs. `0.643`; `br_int_f4 = 0.652` vs. `0.667`; `recomb_frac_int = 0.071` vs. `0.107`), and non-coldspots (`57`) align with uniform non-PAR `chrX` (`win_f4 = 0.725` vs. `0.698`). Covers **`50/71`** Stage D loci (`45/71` within or below `chrX` branched `p75 = 0.753`, including `10/14` coldspots). |
+| **Broad-window recombining locus (with optional local branch island)** | Replicated autosomal family whose overall unascertained defining window exceeds the matched autosomal background median (`win_f4 > 0.784`). | **`21/71`** Stage D loci (`0 + 50 + 21 = 71` exact partition). Where branch cohesion still holds on a shorter interior sub-block (e.g., `loc_03_c01_31062584` spanning `0.019 cM` with `br_int_f4 = 0.348` and `recomb_frac_int = 0.0048` inside a `139 kb`, `1.77 cM/Mb` window), persistent-haplotype status applies strictly to that sub-block rather than the full defining interval. |
+| **Multi-chromosome population ensemble** | Pattern spanning `>= 2` chromosomes; scored on the `S0`–`S5` persistence scale ([audits/PERSISTENCE_SCALE.md](audits/PERSISTENCE_SCALE.md)) against population-background and degree-controlled nulls. | Physically unlinked across chromosomes; never classified as `mini-Y` or `mini-X`. |
+
+### Independent recombination modifier (`coldspot`)
+
+A **`coldspot`** tag flags loci whose local sex-averaged recombination rate falls below `0.20 cM/Mb` (per [audits/MINI_Y_FAMILIES_DESIGN.md](audits/MINI_Y_FAMILIES_DESIGN.md)). Calibration in [audits/MINI_X_CALIBRATION.md](audits/MINI_X_CALIBRATION.md) indicates that autosomal coldspots behave quantitatively like real `chrX` branched families—slower to break up than ordinary autosomes, yet still accumulating internal crossovers over deep time. Tagging `coldspot` as an independent modifier preserves that local map property without equating a coldspot with `mini-Y` clonality.
+
+---
+
+## 3. Orthogonal dimensions: structural form and evidence stage
+
+Recombination regime is independent of both structural form and evidence maturity. Every single-chromosome pattern carries all three labels separately:
+
+### Structural forms
+
+* **Intact core (`Tier 1`):** A compact stretch of at least three linked alleles on one chromosome where the rest of the pattern predicts each withheld allele out-of-sample in separate ancient families. Uncommon combinations of moderately common alleles qualify alongside rare variants.
+* **Nested subclade or flank (`Tier 2A`):** An intact core paired with an asymmetric extra marker or flank that rides predominantly on that core, while many carriers of the core lack the extension.
+* **Branched family (`Tier 2B`):** A shared ancestral core—including two-marker cores—split into two distinct, competing descendant branches (`A` and `B`) carried across separate ancient families, where `A` and `B` rarely co-occur on one copy and two-branch prediction outperforms core-only prediction out-of-sample.
+
+### Evidence stages
+
+* **Candidate:** Nominated on discovery data before held-out replication.
+* **Predictively supported:** Clears held-out multi-site ancient prediction above ancestry baselines and permutation/shuffle controls.
+* **Physically linked:** Placed onto a single chromosome copy in phased modern genomes, forced ancient diploids, or Mendelian family transmissions.
+* **Genealogically structured:** Shows nested containment or competing descendant branches across independent carriers and time periods.
+* **Evolutionary-order rooted:** Polarized against outgroup ancestral alleles (`EPO` + primate/archaic checks) to separate ancient sister bifurcation (`bifurcating_sisters`) from asymmetric nested derivation (`nested_A_from_B` / `nested_B_from_A`) and classify recurring intermediates ([audits/EVOLUTIONARY_BIOGRAPHIES.md](audits/EVOLUTIONARY_BIOGRAPHIES.md)).
+
+---
+
+## 4. Legacy archive identifiers vs. current terminology
+
+Several sealed audits, JSON ledgers, and CLI/helper names were created before the `chrX` calibration and retain `mini_y` / `MINI_Y` in their filenames and identifiers to preserve digest reproducibility:
+
+* [audits/MINI_Y_SURVEY.md](audits/MINI_Y_SURVEY.md) and `audits/mini_y_survey.json`
+* [audits/MINI_Y_DIPLOID.md](audits/MINI_Y_DIPLOID.md)
+* [audits/MINI_Y_FAMILIES.md](audits/MINI_Y_FAMILIES.md) and `mini_y_families_admitted.json.gz`
+* [audits/MINI_Y.md](audits/MINI_Y.md) and [audits/MINI_Y_FORMATION.md](audits/MINI_Y_FORMATION.md) (early multi-chromosome recurrence audits)
+
+Leave those frozen archive paths, manifests, and study IDs unchanged when citing or replaying historical outputs. In all new analysis, documentation, and family biographies, apply the calibrated definitions above—treating `mini-Y` strictly as the reachable near-clonal limit and describing our empirically replicated autosomal branched families primarily as intermittently recombining persistent haplotypes (`mini-X`) or clonal haplotypes where unbranched and crossover-free.

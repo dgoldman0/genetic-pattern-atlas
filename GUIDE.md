@@ -6,7 +6,7 @@ This guide covers the core workflows for Genetic Pattern Atlas: deciding which q
 
 Genetic Pattern Atlas is **pattern-centric**; upstream [genetic-networks](https://github.com/dgoldman0/genetic-networks) and [genetic-network-discovery](https://github.com/dgoldman0/genetic-network-discovery) are **person-centric**. Choosing the right entry point gives you the strongest signal directly:
 
-- **Use Genetic Pattern Atlas when asking about loci and haplotypes:** which competing chromosome copies occupy a 6–12 cM locus, what alleles co-travel along each copy (for predicting withheld or missing markers), and which 0.5 cM population haplotypes nest inside (`contains_scale`) or branch off the flanks (`flank_short_ld_*`, `cross_scale_branch`) of a specific copy—especially when rescuing sparse observations.
+- **Use Genetic Pattern Atlas when asking about loci and haplotypes:** which competing chromosome copies occupy a 6–12 cM locus, what alleles co-travel along each copy (for predicting withheld or missing markers), and which 0.5 cM population haplotypes nest inside (`contains_scale`) or branch off the flanks (`flank_short_ld_*`, `cross_scale_branch`) of a specific copy—especially when rescuing sparse observations. See [DEFINITIONS.md](DEFINITIONS.md) for the calibrated terminology separating short clonal haplotypes, the near-clonal `mini-Y` limit, intermittently recombining `mini-X` persistent haplotypes, broad recombining loci, and multi-chromosome ensembles.
 - **Use `genetic-networks` and `genetic-network-discovery` when asking about people and pedigrees:** who shares measured IBD segments with whom, ranking closest pairwise donors inside dense hubs, reconciling specimen identities or holds, and reconstructing multi-generation family trees.
 
 ### Bringing known person relationships into a pattern-centered atlas
@@ -150,9 +150,9 @@ the same period, then check prediction on separate families and marker
 blocks. A subgroup can predict another member even in a period when
 the larger pattern omits it.
 
-### Query the mini-Y survey
+### Query the core and lineage-family surveys (archived `mini-Y` ledgers)
 
-The [survey](audits/MINI_Y_SURVEY.md) admits a local allele pattern when the other positions predict each hidden allele in separate ancient families. Use the [original catalog](OPERATIONS.md#original-catalog-and-linked-studies) with the companion report and tables in `audits/`. The first command lists new definitions that also have support on phased modern chromosomes. The second looks for any admitted definition that overlaps the given inclusive GRCh37 interval. The last two inspect a definition and one of the original two-marker leads.
+The [core survey](audits/MINI_Y_SURVEY.md) (which keeps its historical `mini_y` archive filenames for digest reproducibility; see [DEFINITIONS.md](DEFINITIONS.md) for the calibrated `mini-Y` vs. `mini-X` regime terminology) admits a local allele pattern when the other positions predict each hidden allele in separate ancient families. Use the [original catalog](OPERATIONS.md#original-catalog-and-linked-studies) with the companion report and tables in `audits/`. The first command lists new definitions that also have support on phased modern chromosomes. The second looks for any admitted definition that overlaps the given inclusive GRCh37 interval. The last two inspect a definition and one of the original two-marker leads.
 
 ```sh
 STORE=work/archives/by-manifest/91f503e7c065c42034514d6a3eda50969a461399954da146eb641d9b5f7dca41/store
