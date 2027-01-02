@@ -1,0 +1,89 @@
+"""Synthetic phased copies, missing cells and independent two-copy likelihood checks."""
+from itertools import product
+import unittest
+
+import numpy as np
+
+from pattern_atlas.models import branch_configurations as bc
+
+
+def phased(*rows):
+    return np.array([list(map(int, s)) for s in rows], np.int8).T.reshape(len(rows[0]), -1, 2)
+
+
+class ConfigurationTests(unittest.TestCase):
+    def setUp(self):
+        self.d = bc.Definition("long", (0, 1, 2, 3, 4), (1, 1, 1, 1, 1), 1, 3)
+        self.train = phased("10100", "10100", "00000", "10100", "11110", "10001")
+
+    def test_nonprefix_mixed_and_nested(self):
+        s = "10100"
+        self.assertEqual(self.d.classify(s), dict(kind="partial_A", a="010", b="0"))
+        self.assertTrue(bc.interpret(s, [self.d])[1])
+        self.assertEqual(self.d.classify("10101")["kind"], "mixed")
+        self.assertFalse(bc.interpret("10101", [self.d])[1])
+        alt = bc.Definition("short", (0, 1, 4, 2), (1, 0, 1, 1), 2, 1)
+        self.assertEqual(alt.classify(s)["kind"], "B")
+        self.assertFalse(bc.interpret(s, [self.d, alt])[1])
+        self.assertIsNone(alt.classify("11100"))
+
+    def test_observed_and_required(self):
+        dose = np.array([[2, 0, 2, 0, 0], [2, 1, 1, 0, 0], [2, 0, -1, 0, 0],
+                         [2, 2, 2, 2, 1]]).T
+        self.assertEqual(bc.required(dose), {"10100", "11111", "11110"})
+        result = bc.census([self.d], self.train, np.array([True, False, False]),
+                           dose, np.array([-500, -800, -900, -1200]), np.array([1, 1, 1, 0], bool))
+        self.assertEqual(result["complete"], 3)
+        rows = {r["string"]: r for r in result["rows"]}
+        s = rows["10100"]
+        self.assertEqual([s[k] for k in ("copies", "train", "held", "forced", "possible", "outside")],
+                         [3, 1, 1, 1, 1, 1])
+        self.assertEqual(s["dates"], [-500., -500.])
+        self.assertTrue(s["recurrent"])
+        self.assertFalse(rows["11111"]["recurrent"])
+        self.assertNotIn("00000", rows)
+        self.assertEqual(bc.removal_sets(self.train[:, :1], [self.d]), [])
+        self.assertEqual(bc.removal_sets(self.train, [self.d]), [["10100"]])
+        with self.assertRaises(ValueError):
+            bc.sequence_counts(-self.train, np.ones(3, bool))
+
+    def test_shuffle_keeps_two_copies_and_missingness(self):
+        x = phased("10100", "10100", "10100", "10100")
+        dose = np.array([[2, 0, 2, 0, -1]]).T
+        self.assertEqual(bc.shuffled_recurrence([self.d], x, np.array([True, False]), np.zeros(2, int),
+                                                dose, np.zeros(1, int), np.random.default_rng(4), 5),
+                         [[1, 1]]*5)
+
+    def test_pairs_against_full_ordered_enumeration(self):
+        donors = self.train.reshape(5, -1).T
+        positions = [10, 20, 30, 40, 80]
+        y = np.array([[1, 0, 1, 0, 0], [1, 1, 1, 0, -1], [-1, 0, 1, -1, -1],
+                      [0, 0, -1, -1, 1]], np.int8).T
+        model = bc.DonorPairs(self.train, [["10100"]])
+        gain, count, info = model.scores(y, positions, [2])
+        self.assertEqual(count.tolist(), [1, 1, 0, 0])
+        self.assertEqual(info, dict(scored=2, missing=1, invisible=1, n=2))
+        for sample in (0, 1):
+            vals = []
+            for subset in (donors, [row for row in donors if bc.bits(row) != "10100"]):
+                def joint(sites):
+                    answer = 0.
+                    for left, right in product(subset, repeat=2):
+                        p = .005+.495*(left+right)
+                        answer += np.prod([p[j] if y[j, sample] else 1-p[j] for j in sites if y[j, sample] >= 0])
+                    return answer
+                vals.append(np.log(joint([0, 2, 3, 4])/joint([0, 3, 4])))
+            self.assertAlmostEqual(gain[sample, 0], vals[0]-vals[1], places=12)
+        other = y.copy()
+        other[1] = 1-other[1]
+        np.testing.assert_allclose(model.scores(other, positions, [2])[0], gain, atol=1e-12)
+
+    def test_matched_association(self):
+        data = np.tile([0, 1], 100)
+        groups = np.repeat(np.arange(4), 50)
+        record, sample = bc.association(data.astype(float), data, groups)
+        self.assertGreater(record["z"], 10.)
+        self.assertEqual(bc.permutation_p(sample, 1, np.random.default_rng(8), 99), 0)
+        self.assertEqual(bc.permutation_p(sample, -1, np.random.default_rng(8), 99), 99)
+        self.assertIsNone(bc.association(data, groups % 2, groups)[0]["z"])
+        self.assertIsNone(bc.association(data, np.ones(200), groups)[0]["z"])
