@@ -1,6 +1,6 @@
 # Genetic Pattern Atlas
 
-Genetic Pattern Atlas asks which local allele patterns recur across sparse ancient DNA, how well they predict withheld genotypes, and at what biological or social scale they persist through time.
+Genetic Pattern Atlas asks which local combinations of single-nucleotide alleles recur across individuals in sparse ancient DNA, how well they predict withheld genotypes, and at what biological or social scale they persist through time.
 
 A short stretch of DNA can appear inside several longer haplotypes, so people who match across a core may diverge on either flank. Rather than starting from pairwise kinship calls, the atlas searches directly for allele combinations whose flanks co-occur conditional on matching the middle, promoting each qualifying combination into a first-class graph vertex linked to its components, competing copies, and supporting observations.
 
