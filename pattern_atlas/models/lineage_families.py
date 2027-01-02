@@ -1663,6 +1663,40 @@ def evaluate_nested_extension(
     }
 
 
+def fit_branch_templates(
+    o_tr: np.ndarray, p_ref: np.ndarray, m_c: int, m_a: int, *, pi_core: float | None = None,
+) -> tuple[TwoCopyModel, TwoCopyModel]:
+    """Fit the survey rivals on oriented training draws in core, A, B order.
+
+    Rows are markers. Supply the training core frequency if already estimated.
+    External prediction can reconstruct both fits without any evaluation rows.
+    """
+    m_b = len(o_tr) - m_c - m_a
+    if m_c < 2 or min(m_a, m_b) < 1 or p_ref.shape != (len(o_tr),):
+        raise ValueError("Expected a core, two extensions and aligned reference frequencies")
+    if pi_core is None:
+        _, _, pi_core = _fit_exact_two_copy_posterior(o_tr[:m_c], o_tr[:m_c, :0], p_ref[:m_c])
+    k1_init = np.array([0.92] * m_c + [0.48] * (m_a + m_b), dtype=np.float64)
+    pi1_init = np.array([max(0.5, 1.0 - pi_core), min(0.5, max(0.01, pi_core))], dtype=np.float64)
+    pi1_init /= pi1_init.sum()
+    mod_k1_full, _, _ = fit_two_copy_em(
+        o_tr.T, np.vstack([p_ref, k1_init]), pi1_init, p_ref,
+        error=ERROR_RATE, n_iter=30, update_theta=True, update_bg=True,
+        alpha_bg=4.0, alpha_hap=0.25, pi_prior=pi1_init, alpha_pi=1.0,
+    )
+
+    ha_init = np.array([0.92] * m_c + [0.92] * m_a + [0.02] * m_b, dtype=np.float64)
+    hb_init = np.array([0.92] * m_c + [0.02] * m_a + [0.92] * m_b, dtype=np.float64)
+    pi2_init = np.array([max(0.5, 1.0 - pi_core), 0.5 * max(0.01, pi_core), 0.5 * max(0.01, pi_core)], dtype=np.float64)
+    pi2_init /= pi2_init.sum()
+    mod_k2_full, _, _ = fit_two_copy_em(
+        o_tr.T, np.vstack([p_ref, ha_init, hb_init]), pi2_init, p_ref,
+        error=ERROR_RATE, n_iter=30, update_theta=True, update_bg=True,
+        alpha_bg=4.0, alpha_hap=0.25, pi_prior=pi2_init, alpha_pi=1.0,
+    )
+    return mod_k1_full, mod_k2_full
+
+
 def evaluate_branched_family(
     draws_train: np.ndarray,
     draws_eval: np.ndarray,
@@ -1732,24 +1766,7 @@ def evaluate_branched_family(
 
     # --- 2. Fit K=1 (core-only shared haplotype) and K=2 (C+A vs C+B) jointly on training half ---
     # Both models see identical training markers and strictly hide marker j on the evaluation half.
-    k1_init = np.array([0.92] * m_c + [0.48] * (m_a + m_b), dtype=np.float64)
-    pi1_init = np.array([max(0.5, 1.0 - pi_core), min(0.5, max(0.01, pi_core))], dtype=np.float64)
-    pi1_init /= pi1_init.sum()
-    mod_k1_full, _, _ = fit_two_copy_em(
-        o_tr.T, np.vstack([p_ref, k1_init]), pi1_init, p_ref,
-        error=ERROR_RATE, n_iter=30, update_theta=True, update_bg=True,
-        alpha_bg=4.0, alpha_hap=0.25, pi_prior=pi1_init, alpha_pi=1.0,
-    )
-
-    ha_init = np.array([0.92] * m_c + [0.92] * m_a + [0.02] * m_b, dtype=np.float64)
-    hb_init = np.array([0.92] * m_c + [0.02] * m_a + [0.92] * m_b, dtype=np.float64)
-    pi2_init = np.array([max(0.5, 1.0 - pi_core), 0.5 * max(0.01, pi_core), 0.5 * max(0.01, pi_core)], dtype=np.float64)
-    pi2_init /= pi2_init.sum()
-    mod_k2_full, _, _ = fit_two_copy_em(
-        o_tr.T, np.vstack([p_ref, ha_init, hb_init]), pi2_init, p_ref,
-        error=ERROR_RATE, n_iter=30, update_theta=True, update_bg=True,
-        alpha_bg=4.0, alpha_hap=0.25, pi_prior=pi2_init, alpha_pi=1.0,
-    )
+    mod_k1_full, mod_k2_full = fit_branch_templates(o_tr, p_ref, m_c, m_a, pi_core=pi_core)
 
     # --- 3. Leave-one-extension-marker-out comparison: M_branch (K=2) vs M1 (K=1) & M0 ---
     branch_deltas_vs_m1 = {0: np.zeros(n_ev, dtype=np.float64), 1: np.zeros(n_ev, dtype=np.float64)}
