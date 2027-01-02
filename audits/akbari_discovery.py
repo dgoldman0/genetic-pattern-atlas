@@ -441,13 +441,7 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
             # Also count Atlas carriers for reference (strictly descriptive)
             at_a = _carrier_date_summary(d_at, c_ix + a_ix, list(bn.core_states) + list(bn.ext_a_states), at_dates, at_sites) if arm == "real" else None
             at_b = _carrier_date_summary(d_at, c_ix + b_ix, list(bn.core_states) + list(bn.ext_b_states), at_dates, at_sites) if arm == "real" else None
-            pred_ok = (
-                sc["a"]["vs_one"]["nats"] > 0 and sc["b"]["vs_one"]["nats"] > 0
-                and sc["a"]["vs_background"]["nats"] > 0 and sc["b"]["vs_background"]["nats"] > 0
-                and sc["vs_single"]["nats"] > 0
-            )
-            pred_p = max(sc["a"]["vs_one"]["p"], sc["b"]["vs_one"]["p"], sc["a"]["vs_background"]["p"],
-                         sc["b"]["vs_background"]["p"], sc["vs_single"]["p"]) if pred_ok else 1.0
+            pred_p = float(sc["p"])
             comp_p = float(comp["p"])
             internal_t2b[arm].append({
                 "id": _canonical_id("br", chrom, cols_ord, st_all.tolist()),
@@ -457,13 +451,13 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
                 "counts": [mc, ma, mb],
                 "cols": cols_ord,
                 "states": st_all.tolist(),
-                "pred_p": float(pred_p),
+                "pred_p": pred_p,
                 "comp_p": comp_p,
                 "vs_single_nats": round(float(sc["vs_single"]["nats"]), 3),
                 "a_only_r2": int(comp["a_only"]),
                 "b_only_r2": int(comp["b_only"]),
                 "joint_r2": int(comp["joint"]),
-                "exp_joint_r2": round(float(comp["expected_joint"]), 2),
+                "exp_joint_r2": round(float(comp["expected"]), 2),
                 "atlas_carriers_a": at_a,
                 "atlas_carriers_b": at_b,
             })
