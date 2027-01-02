@@ -299,7 +299,10 @@ def nominate_compact_mixed(
     width: float = 0.25,
     short_width: float = 0.05,
     top_k: int = 3,
+    common_top_k: int = 2,
     max_size: int = 8,
+    common_max_size: int = 5,
+    common_maf_cut: float = 0.10,
     max_joint_exp: float = 0.10,
     min_score: float = 2.0,
     min_triple_excess: float = 6.0,
@@ -376,15 +379,22 @@ def nominate_compact_mixed(
             if sa + sb + sc == 2:
                 if sa == 0:
                     minor_z = xbc / np.sqrt(1.0 + ebc)
+                    zero_x = xab + xac
                     zero_pos = 0
                 elif sb == 0:
                     minor_z = xac / np.sqrt(1.0 + eac)
+                    zero_x = xab + xbc
                     zero_pos = 1
                 else:
                     minor_z = xab / np.sqrt(1.0 + eab)
+                    zero_x = xac + xbc
                     zero_pos = 2
-                rescue_cand = (~ok) & (minor_z >= min_score) & (tot_x >= min_triple_excess)
+                rescue_cand = (~ok) & (minor_z >= min_score) & (zero_x > 0.0) & (tot_x >= min_triple_excess)
                 if np.any(rescue_cand):
+                    # Cache per-marker marginal P(draw == 0) once
+                    if "p0_cache" not in tri_cache:
+                        tri_cache["p0_cache"] = (draws == 0).sum(axis=1) / np.maximum(1.0, (draws >= 0).sum(axis=1))
+                    p0_arr = tri_cache["p0_cache"]
                     for k_r in np.flatnonzero(rescue_cand):
                         tri_ix = (int(aa[k_r]), int(bb[k_r]), int(cc[k_r]))
                         z_ix = tri_ix[zero_pos]
@@ -394,7 +404,7 @@ def nominate_compact_mixed(
                         if n_bm < 6:
                             continue
                         obs_z0 = int((draws[z_ix, both_m] == 0).sum())
-                        p_z0 = float((draws[z_ix] == 0).sum()) / max(1.0, float((draws[z_ix] >= 0).sum()))
+                        p_z0 = float(p0_arr[z_ix])
                         exp_z0 = n_bm * p_z0
                         var_z0 = n_bm * p_z0 * (1.0 - p_z0)
                         z_cond = (obs_z0 - exp_z0) / math.sqrt(1.0 + var_z0)
@@ -409,10 +419,13 @@ def nominate_compact_mixed(
                 code = (a, int(bb[k_idx]), int(cc[k_idx]))
                 sc_val = float(score[k_idx])
                 is_short = (cm[code[2]] - cm[code[0]]) <= short_width + 1e-10
+                is_common = (maf[code[0]] >= common_maf_cut) or (maf[code[1]] >= common_maf_cut) or (maf[code[2]] >= common_maf_cut)
+                k_lim = common_top_k if is_common else top_k
+                band_tag = "c" if is_common else "r"
                 for focal in code:
-                    _push_top_k(best, (focal, "all"), sc_val, code, states, top_k)
+                    _push_top_k(best, (focal, band_tag, "all"), sc_val, code, states, k_lim)
                     if is_short:
-                        _push_top_k(best, (focal, "short"), sc_val, code, states, top_k)
+                        _push_top_k(best, (focal, band_tag, "short"), sc_val, code, states, k_lim)
 
     # Collect unique surviving triples and expand greedily up to max_size, preserving every 3..m sub-core
     nominated: dict[tuple[tuple[int, ...], tuple[int, ...]], float] = {}
@@ -425,49 +438,62 @@ def nominate_compact_mixed(
                 nominated[key] = sc_val
 
     if max_size > 3 and seed_triples:
+        # Precompute exact 2x2 variance matrix once for fast vectorized expansion
+        c0a_mat = np.maximum(0.0, n_ab - n1_a)
+        c0b_mat = np.maximum(0.0, n_ab - n1_b)
+        var_mat = (n1_a * c0a_mat * n1_b * c0b_mat) / (np.maximum(1.0, n_ab) ** 2 * np.maximum(1.0, n_ab - 1.0))
         left_lim = np.searchsorted(cm, cm - width - 1e-10, side="left")
         right_lim = np.searchsorted(cm, cm + width + 1e-10, side="right")
-        # Expand each unique qualifying triple (capped cleanly by top score per unique triple)
         for (code, states), _ in sorted(seed_triples.items(), key=lambda kv: (-kv[1], kv[0])):
             cur_idx = list(code)
             cur_st = list(states)
             used_bp = {int(bp[i]) for i in cur_idx}
             cur_prod = 1.0
+            has_common = False
             for i, s in zip(cur_idx, cur_st):
                 cur_prod *= float(maf[i] if s == 1 else (1.0 - maf[i]))
+                if maf[i] >= common_maf_cut:
+                    has_common = True
+            lim_size = common_max_size if has_common else max_size
 
-            while len(cur_idx) < max_size:
+            while len(cur_idx) < lim_size:
                 lo_i = max(0, int(left_lim[cur_idx[-1]]))
                 hi_i = min(m, int(right_lim[cur_idx[0]]))
-                best_add = None
-                for j in range(lo_i, hi_i):
-                    if int(bp[j]) in used_bp:
-                        continue
-                    # Ensure span remains <= width
-                    if cm[max(j, cur_idx[-1])] - cm[min(j, cur_idx[0])] > width + 1e-10:
-                        continue
-                    for sj in (1, 0):
-                        pj = float(maf[j] if sj == 1 else (1.0 - maf[j]))
-                        if cur_prod * pj > max_joint_exp:
-                            continue
-                        # Sum signed excess against current members
-                        sum_x = 0.0
-                        sum_e = 0.0
-                        for u, su in zip(cur_idx, cur_st):
-                            if j < u:
-                                ev, xv = _signed_pair_stats(n_ab, n1_a, n1_b, x11, j, u, sj, su)
-                            else:
-                                ev, xv = _signed_pair_stats(n_ab, n1_a, n1_b, x11, u, j, su, sj)
-                            sum_e += float(ev)
-                            sum_x += float(xv)
-                        if sum_x <= 0.0:
-                            continue
-                        z_add = sum_x / math.sqrt(1.0 + sum_e)
-                        if best_add is None or z_add > best_add[0]:
-                            best_add = (z_add, j, sj, pj)
-                if best_add is None:
+                if hi_i <= lo_i:
                     break
-                _, j_add, sj_add, pj_add = best_add
+                cands = np.arange(lo_i, hi_i, dtype=np.int64)
+                # Filter span and duplicate bp vectorized
+                span_ok = (np.maximum(cm[cands], cm[cur_idx[-1]]) - np.minimum(cm[cands], cm[cur_idx[0]])) <= width + 1e-10
+                cands = cands[span_ok]
+                if len(cands) == 0:
+                    break
+                bp_ok = np.array([int(bp[j]) not in used_bp for j in cands], dtype=bool)
+                cands = cands[bp_ok]
+                if len(cands) == 0:
+                    break
+
+                # Vectorized sum_x (for sj=1 and sj=0) and sum_v across current members
+                sum_x1 = np.zeros(len(cands), dtype=np.float64)
+                sum_v = np.zeros(len(cands), dtype=np.float64)
+                for u, su in zip(cur_idx, cur_st):
+                    lo_p = np.minimum(cands, u)
+                    hi_p = np.maximum(cands, u)
+                    off = hi_p - lo_p
+                    sum_v += var_mat[lo_p, off]
+                    xv = x11[lo_p, off]
+                    sum_x1 += xv if su == 1 else -xv
+                inv_sd = 1.0 / np.sqrt(1.0 + sum_v)
+                z1 = np.where(cur_prod * maf[cands] <= max_joint_exp, sum_x1 * inv_sd, -1.0)
+                z0 = np.where(cur_prod * (1.0 - maf[cands]) <= max_joint_exp, -sum_x1 * inv_sd, -1.0)
+                b1 = int(np.argmax(z1))
+                b0 = int(np.argmax(z0))
+                if z1[b1] <= 0.0 and z0[b0] <= 0.0:
+                    break
+                if z1[b1] >= z0[b0]:
+                    j_add, sj_add, pj_add = int(cands[b1]), 1, float(maf[cands[b1]])
+                else:
+                    j_add, sj_add, pj_add = int(cands[b0]), 0, float(1.0 - maf[cands[b0]])
+
                 cand_pairs = sorted(zip(cur_idx + [j_add], cur_st + [sj_add]))
                 cand_idx = tuple(p[0] for p in cand_pairs)
                 cand_st = tuple(p[1] for p in cand_pairs)
@@ -478,6 +504,9 @@ def nominate_compact_mixed(
                 cur_st = list(cand_st)
                 used_bp.add(int(bp[j_add]))
                 cur_prod *= pj_add
+                if maf[j_add] >= common_maf_cut:
+                    has_common = True
+                    lim_size = common_max_size
                 key = (cand_idx, cand_st)
                 if key not in nominated or weak_sc > nominated[key]:
                     nominated[key] = weak_sc
@@ -1007,18 +1036,25 @@ def site_cluster_bootstrap_ci(
     *,
     n_boot: int = 1000,
     seed_key: str = "boot",
+    site_codes: np.ndarray | None = None,
+    n_sites: int | None = None,
 ) -> tuple[float, float]:
     """Return `(observed_sum, lower_95_site_cluster_bound)` over per-person log-lik gains."""
     obs = float(np.sum(deltas))
     if len(deltas) == 0 or n_boot <= 0:
         return obs, obs
-    site_sums: dict[Any, float] = defaultdict(float)
-    for d, s in zip(deltas, sites):
-        site_sums[s] += float(d)
-    vals = np.asarray([site_sums[k] for k in sorted(site_sums)], dtype=np.float64)
-    n_sites = len(vals)
-    if n_sites < 2:
-        return obs, float("nan")
+    if site_codes is not None and n_sites is not None:
+        if n_sites < 2:
+            return obs, float("nan")
+        vals = np.bincount(site_codes, weights=deltas, minlength=n_sites)
+    else:
+        site_sums: dict[Any, float] = defaultdict(float)
+        for d, s in zip(deltas, sites):
+            site_sums[s] += float(d)
+        vals = np.asarray([site_sums[k] for k in sorted(site_sums)], dtype=np.float64)
+        n_sites = len(vals)
+        if n_sites < 2:
+            return obs, float("nan")
     rng = np.random.default_rng(deterministic_seed(seed_key))
     idx = rng.integers(0, n_sites, size=(n_boot, n_sites))
     boot_sums = vals[idx].sum(axis=1)
@@ -1053,27 +1089,294 @@ def _calibrate_carrier_threshold(
     return best_tau
 
 
+_PAT_CACHE: dict[int, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
+
+
+def _base3_table(m_vis: int) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Cached `(zeros_u, ones_u, valid_u)` for all `3^m_vis` ternary patterns (`m_vis <= 5`)."""
+    cached = _PAT_CACHE.get(m_vis)
+    if cached is not None:
+        return cached
+    u = 3 ** m_vis
+    codes = np.arange(u, dtype=np.int64)
+    pats = np.empty((u, m_vis), dtype=np.int8)
+    rem = codes.copy()
+    for k in range(m_vis):
+        pats[:, k] = (rem % 3) - 1
+        rem //= 3
+    res = ((pats == 0).astype(np.float64), (pats == 1).astype(np.float64), (pats >= 0).any(axis=1))
+    _PAT_CACHE[m_vis] = res
+    return res
+
+
 def _fit_exact_two_copy_posterior(
     vis_draws_train: np.ndarray,
     vis_draws_eval: np.ndarray,
     p_bg_vis: np.ndarray,
 ) -> tuple[np.ndarray, np.ndarray, float]:
-    """Fit exact template frequency and background rates on training visible draws."""
-    n_tr = vis_draws_train.shape[1]
+    """Pattern-compressed exact two-copy EM for K=1 fixed template + updated background.
+
+    Uses O(N) direct ternary indexing for `m_vis <= 5` (no sorting/unique calls),
+    falling back to `np.unique` for `m_vis >= 6`.
+    """
+    m_vis, n_tr = vis_draws_train.shape
+    n_ev = vis_draws_eval.shape[1]
     p_vis = np.clip(np.asarray(p_bg_vis, dtype=np.float64), 1e-4, 1.0 - 1e-4)
-    both = np.concatenate([vis_draws_train, vis_draws_eval], axis=1)
-    _, pi_init_hat = two_copy(both, p_vis, n_tr)
-    pi0 = float(np.clip(pi_init_hat if pi_init_hat is not None else min(0.05, float(p_vis.min())), 1e-4, 0.35))
-    theta_init = np.vstack([p_vis, np.full(len(p_vis), 1.0 - ERROR_RATE)])
-    pi_init = np.array([1.0 - pi0, pi0], dtype=np.float64)
-    model, _, _ = fit_two_copy_em(
-        vis_draws_train.T, theta_init, pi_init, p_vis,
-        error=ERROR_RATE, n_iter=20, update_theta=False, update_bg=(len(p_vis) >= 2),
-        alpha_bg=4.0, pi_prior=pi_init, alpha_pi=1.0,
-    )
-    g_tr, _ = two_copy_posterior(vis_draws_train.T, model)
-    g_ev, _ = two_copy_posterior(vis_draws_eval.T, model)
-    return g_tr, g_ev, float(model.pi[1])
+    weights_3 = (3 ** np.arange(m_vis, dtype=np.int64))
+    inv_tr = weights_3 @ (vis_draws_train + 1).astype(np.int64)
+    inv_ev = weights_3 @ (vis_draws_eval + 1).astype(np.int64)
+
+    if m_vis <= 5:
+        u = 3 ** m_vis
+        zeros_u, ones_u, valid_u = _base3_table(m_vis)
+        w_tr = np.bincount(inv_tr, minlength=u).astype(np.float64)
+        # Restrict EM math strictly to patterns observed in train or eval
+        used = (w_tr > 0) | (np.bincount(inv_ev, minlength=u) > 0)
+        if used.all():
+            pass
+        else:
+            # Map directly without sorting
+            active_idx = np.flatnonzero(used)
+            remap = np.zeros(u, dtype=np.int64)
+            remap[active_idx] = np.arange(len(active_idx), dtype=np.int64)
+            inv_tr = remap[inv_tr]
+            inv_ev = remap[inv_ev]
+            zeros_u = zeros_u[active_idx]
+            ones_u = ones_u[active_idx]
+            valid_u = valid_u[active_idx]
+            w_tr = w_tr[active_idx]
+            u = len(active_idx)
+    else:
+        both = np.concatenate([vis_draws_train, vis_draws_eval], axis=1)
+        codes = np.concatenate([inv_tr, inv_ev])
+        uniq_codes, inv_all = np.unique(codes, return_inverse=True)
+        inv_tr = inv_all[:n_tr]
+        inv_ev = inv_all[n_tr:]
+        u = len(uniq_codes)
+        first_pos = np.empty(u, dtype=np.int64)
+        first_pos[inv_all] = np.arange(len(codes), dtype=np.int64)
+        pats = both[:, first_pos].T
+        valid_u = (pats >= 0).any(axis=1)
+        zeros_u = (pats == 0).astype(np.float64)
+        ones_u = (pats == 1).astype(np.float64)
+        w_tr = np.bincount(inv_tr, minlength=u).astype(np.float64)
+
+    w_valid = w_tr * valid_u
+    n_eff = float(w_valid.sum())
+    if n_eff == 0.0:
+        g_tr = np.zeros((n_tr, 2, 2), dtype=np.float64)
+        g_ev = np.zeros((n_ev, 2, 2), dtype=np.float64)
+        g_tr[:, 0, 0] = 1.0
+        g_ev[:, 0, 0] = 1.0
+        return g_tr, g_ev, 0.0
+
+    pi1 = float(min(0.35, max(1e-4, min(0.05, float(p_vis.min())))))
+    pi0 = 1.0 - pi1
+    pi_prior0, pi_prior1 = pi0, pi1
+    th0 = p_vis.copy()
+    span = 1.0 - 2.0 * ERROR_RATE
+    inv_span = 1.0 / span
+    mu1 = np.full(m_vis, ERROR_RATE + span * (1.0 - ERROR_RATE), dtype=np.float64)
+    log_mu1 = np.log(mu1)
+    log1m_mu1 = np.log1p(-mu1)
+    ll11_base = ones_u @ log_mu1 + zeros_u @ log1m_mu1
+    a0 = 4.0 * p_vis
+    b0 = 4.0 * (1.0 - p_vis)
+    update_bg = m_vis >= 2
+    inv_denom_pi = 1.0 / (2.0 * n_eff + 1.0)
+    has_invalid = not bool(valid_u.all())
+
+    def _post_u(bg_th: np.ndarray, p0_v: float, p1_v: float) -> tuple[np.ndarray, np.ndarray]:
+        mu0 = ERROR_RATE + span * bg_th
+        r01 = 0.5 * (mu0 + mu1)
+        lp0 = math.log(max(p0_v, 1e-12))
+        lp1 = math.log(max(p1_v, 1e-12))
+        ll00 = ones_u @ np.log(mu0) + zeros_u @ np.log1p(-mu0) + 2.0 * lp0
+        ll01 = ones_u @ np.log(r01) + zeros_u @ np.log1p(-r01) + lp0 + lp1
+        ll11 = ll11_base + 2.0 * lp1
+        mmax = np.maximum(np.maximum(ll00, ll01), ll11)
+        e00 = np.exp(ll00 - mmax)
+        e01 = np.exp(ll01 - mmax)
+        e11 = np.exp(ll11 - mmax)
+        z = e00 + 2.0 * e01 + e11
+        inv_z = 1.0 / z
+        gu = np.empty((u, 2, 2), dtype=np.float64)
+        gu[:, 0, 0] = e00 * inv_z
+        gu[:, 0, 1] = e01 * inv_z
+        gu[:, 1, 0] = gu[:, 0, 1]
+        gu[:, 1, 1] = e11 * inv_z
+        if has_invalid:
+            gu[~valid_u] = 0.0
+            gu[~valid_u, 0, 0] = 1.0
+        return gu, mu0
+
+    prev_pi1 = -1.0
+    for _ in range(16):
+        gu, mu0 = _post_u(th0, pi0, pi1)
+        m1 = float((w_valid * (2.0 * gu[:, 0, 1] + 2.0 * gu[:, 1, 1])).sum())
+        new_pi1 = (m1 + pi_prior1) * inv_denom_pi
+        new_pi0 = (2.0 * n_eff - m1 + pi_prior0) * inv_denom_pi
+        if update_bg:
+            wg00 = w_valid * gu[:, 0, 0]
+            wg01 = w_valid * (2.0 * gu[:, 0, 1])
+            r1_01 = mu0 / (mu0 + mu1)
+            r0_01 = (1.0 - mu0) / ((1.0 - mu0) + (1.0 - mu1))
+            e1 = 2.0 * (wg00 @ ones_u) + (wg01 @ ones_u) * r1_01
+            e0 = 2.0 * (wg00 @ zeros_u) + (wg01 @ zeros_u) * r0_01
+            mu_hat = (e1 + a0) / np.maximum(e1 + e0 + a0 + b0, 1e-12)
+            th0 = np.clip((mu_hat - ERROR_RATE) * inv_span, 1e-4, 1.0 - 1e-4)
+        pi0, pi1 = new_pi0, new_pi1
+        if abs(pi1 - prev_pi1) < 1e-4:
+            break
+        prev_pi1 = pi1
+
+    gu, _ = _post_u(th0, pi0, pi1)
+    return gu[inv_tr], gu[inv_ev], float(pi1)
+
+
+def _fit_joint_k1_compressed(
+    draws_train: np.ndarray,
+    p_bg_init: np.ndarray,
+) -> tuple[np.ndarray, float]:
+    """Fit K=1 fixed template + background rates ONCE on all `m` training markers.
+
+    Returns `(th0, pi1)` using O(N) ternary compression for `m <= 5` and `np.unique`
+    for `m >= 6`. Zero evaluation data is accessed.
+    """
+    m, n_tr = draws_train.shape
+    p_vis = np.clip(np.asarray(p_bg_init, dtype=np.float64), 1e-4, 1.0 - 1e-4)
+    weights_3 = (3 ** np.arange(m, dtype=np.int64))
+    inv_tr = weights_3 @ (draws_train + 1).astype(np.int64)
+
+    if m <= 5:
+        u = 3 ** m
+        zeros_u, ones_u, valid_u = _base3_table(m)
+        w_tr = np.bincount(inv_tr, minlength=u).astype(np.float64)
+        used = w_tr > 0
+        if not used.all():
+            active_idx = np.flatnonzero(used)
+            zeros_u = zeros_u[active_idx]
+            ones_u = ones_u[active_idx]
+            valid_u = valid_u[active_idx]
+            w_tr = w_tr[active_idx]
+            u = len(active_idx)
+    else:
+        uniq_codes, inv_all = np.unique(inv_tr, return_inverse=True)
+        u = len(uniq_codes)
+        first_pos = np.empty(u, dtype=np.int64)
+        first_pos[inv_all] = np.arange(n_tr, dtype=np.int64)
+        pats = draws_train[:, first_pos].T
+        valid_u = (pats >= 0).any(axis=1)
+        zeros_u = (pats == 0).astype(np.float64)
+        ones_u = (pats == 1).astype(np.float64)
+        w_tr = np.bincount(inv_all, minlength=u).astype(np.float64)
+
+    w_valid = w_tr * valid_u
+    n_eff = float(w_valid.sum())
+    if n_eff == 0.0:
+        return p_vis, 0.0
+
+    pi1 = float(min(0.35, max(1e-4, min(0.05, float(p_vis.min())))))
+    pi0 = 1.0 - pi1
+    pi_prior0, pi_prior1 = pi0, pi1
+    th0 = p_vis.copy()
+    span = 1.0 - 2.0 * ERROR_RATE
+    inv_span = 1.0 / span
+    mu1 = np.full(m, ERROR_RATE + span * (1.0 - ERROR_RATE), dtype=np.float64)
+    ll11_base = ones_u @ np.log(mu1) + zeros_u @ np.log1p(-mu1)
+    a0 = 4.0 * p_vis
+    b0 = 4.0 * (1.0 - p_vis)
+    inv_denom_pi = 1.0 / (2.0 * n_eff + 1.0)
+    has_invalid = not bool(valid_u.all())
+    update_bg = m >= 2
+
+    prev_pi1 = -1.0
+    for _ in range(18):
+        mu0 = ERROR_RATE + span * th0
+        r01 = 0.5 * (mu0 + mu1)
+        lp0 = math.log(max(pi0, 1e-12))
+        lp1 = math.log(max(pi1, 1e-12))
+        ll00 = ones_u @ np.log(mu0) + zeros_u @ np.log1p(-mu0) + 2.0 * lp0
+        ll01 = ones_u @ np.log(r01) + zeros_u @ np.log1p(-r01) + lp0 + lp1
+        ll11 = ll11_base + 2.0 * lp1
+        mmax = np.maximum(np.maximum(ll00, ll01), ll11)
+        e00 = np.exp(ll00 - mmax)
+        e01 = np.exp(ll01 - mmax)
+        e11 = np.exp(ll11 - mmax)
+        inv_z = 1.0 / (e00 + 2.0 * e01 + e11)
+        g00 = e00 * inv_z
+        g01 = e01 * inv_z
+        g11 = e11 * inv_z
+        if has_invalid:
+            g00[~valid_u] = 1.0
+            g01[~valid_u] = 0.0
+            g11[~valid_u] = 0.0
+
+        m1 = float((w_valid * (2.0 * g01 + 2.0 * g11)).sum())
+        new_pi1 = (m1 + pi_prior1) * inv_denom_pi
+        new_pi0 = (2.0 * n_eff - m1 + pi_prior0) * inv_denom_pi
+        if update_bg:
+            wg00 = w_valid * g00
+            wg01 = w_valid * (2.0 * g01)
+            r1_01 = mu0 / (mu0 + mu1)
+            r0_01 = (1.0 - mu0) / ((1.0 - mu0) + (1.0 - mu1))
+            e1 = 2.0 * (wg00 @ ones_u) + (wg01 @ ones_u) * r1_01
+            e0 = 2.0 * (wg00 @ zeros_u) + (wg01 @ zeros_u) * r0_01
+            mu_hat = (e1 + a0) / np.maximum(e1 + e0 + a0 + b0, 1e-12)
+            th0 = np.clip((mu_hat - ERROR_RATE) * inv_span, 1e-4, 1.0 - 1e-4)
+        pi0, pi1 = new_pi0, new_pi1
+        if abs(pi1 - prev_pi1) < 1e-4:
+            break
+        prev_pi1 = pi1
+    return th0, float(pi1)
+
+
+def _posterior_k1_eval_compressed(
+    vis_tr: np.ndarray,
+    vis_ev: np.ndarray,
+    th0_vis: np.ndarray,
+    pi1: float,
+) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """Single-pass compressed posterior lookup `(post_tr, post_ev, c_marg_tr, c_marg_ev)`."""
+    m_vis, n_tr = vis_tr.shape
+    weights_3 = (3 ** np.arange(m_vis, dtype=np.int64))
+    inv_tr = weights_3 @ (vis_tr + 1).astype(np.int64)
+    inv_ev = weights_3 @ (vis_ev + 1).astype(np.int64)
+
+    if m_vis <= 5:
+        zeros_u, ones_u, valid_u = _base3_table(m_vis)
+    else:
+        both = np.concatenate([vis_tr, vis_ev], axis=1)
+        codes = np.concatenate([inv_tr, inv_ev])
+        uniq_codes, inv_all = np.unique(codes, return_inverse=True)
+        inv_tr = inv_all[:n_tr]
+        inv_ev = inv_all[n_tr:]
+        u = len(uniq_codes)
+        first_pos = np.empty(u, dtype=np.int64)
+        first_pos[inv_all] = np.arange(len(codes), dtype=np.int64)
+        pats = both[:, first_pos].T
+        valid_u = (pats >= 0).any(axis=1)
+        zeros_u = (pats == 0).astype(np.float64)
+        ones_u = (pats == 1).astype(np.float64)
+
+    span = 1.0 - 2.0 * ERROR_RATE
+    mu0 = ERROR_RATE + span * np.clip(th0_vis, 1e-4, 1.0 - 1e-4)
+    mu1 = np.full(m_vis, ERROR_RATE + span * (1.0 - ERROR_RATE), dtype=np.float64)
+    r01 = 0.5 * (mu0 + mu1)
+    pi0 = max(1e-12, 1.0 - pi1)
+    lp0 = math.log(pi0)
+    lp1 = math.log(max(1e-12, pi1))
+    ll00 = ones_u @ np.log(mu0) + zeros_u @ np.log1p(-mu0) + 2.0 * lp0
+    ll01 = ones_u @ np.log(r01) + zeros_u @ np.log1p(-r01) + lp0 + lp1
+    ll11 = ones_u @ np.log(mu1) + zeros_u @ np.log1p(-mu1) + 2.0 * lp1
+    mmax = np.maximum(np.maximum(ll00, ll01), ll11)
+    e00 = np.exp(ll00 - mmax)
+    e01 = np.exp(ll01 - mmax)
+    e11 = np.exp(ll11 - mmax)
+    inv_z = 1.0 / (e00 + 2.0 * e01 + e11)
+    post_u = np.where(valid_u, 1.0 - e00 * inv_z, np.nan)
+    cm_u = np.where(valid_u, (e01 + e11) * inv_z, pi1)
+    return post_u[inv_tr], post_u[inv_ev], cm_u[inv_tr], cm_u[inv_ev]
 
 
 def evaluate_core(
@@ -1088,11 +1391,16 @@ def evaluate_core(
     *,
     n_boot: int = 500,
     boot_seed: str = "core",
+    eval_site_codes: np.ndarray | None = None,
+    n_eval_sites: int | None = None,
+    max_pi_train: float | None = None,
 ) -> dict[str, Any]:
     """Evaluate Tier 1 reciprocal core across ALL `m` marker cuts with continuous two-copy scoring.
 
     `draws_train`: `(M, N_train)`, `draws_eval`: `(M, N_eval)` in `{-1, 0, 1}`.
     `p_m0_train`, `p_m0_eval`: `(M, N_*)` precomputed ancestry/assay/coverage baseline P(minor=1).
+    If `max_pi_train` is set and training carrier frequency exceeds it, returns early without
+    evaluating held-out data (strictly training-only filter).
     """
     m, n_tr = draws_train.shape
     n_ev = draws_eval.shape[1]
@@ -1102,13 +1410,16 @@ def evaluate_core(
     bg_ev = _oriented_probs(p_m0_eval, states)
     p_ref_o = np.clip(np.where(np.asarray(states) == 1, maf_sub, 1.0 - maf_sub), 1e-4, 1.0 - 1e-4)
 
-    # Full-pattern carrier frequency on training half (for pi_hat <= 0.15 cap)
-    _, full_pi = two_copy(np.concatenate([o_tr, o_ev], axis=1), p_ref_o, n_tr)
-    pi_full = float(full_pi) if full_pi is not None else 0.0
+    # Fit ONE joint K=1 two-copy model strictly on all `m` training markers (zero eval access!)
+    th0_full, pi_full = _fit_joint_k1_compressed(o_tr, p_ref_o)
+    if max_pi_train is not None and pi_full > max_pi_train:
+        return {"pi_full": pi_full, "skipped_pi": True}
 
     cuts: list[dict[str, Any]] = []
     pooled_deltas = np.zeros(n_ev, dtype=np.float64)
     all_suff = True
+    mu_h_const = ERROR_RATE + (1.0 - 2.0 * ERROR_RATE) * (1.0 - ERROR_RATE)
+    denom_bg = max(0.05, 1.0 - pi_full)
 
     for j in range(m):
         vis = [k for k in range(m) if k != j]
@@ -1121,21 +1432,10 @@ def evaluate_core(
         valid_tr = has_tr & (y_tr >= 0)
         valid_ev = has_ev & (y_ev >= 0)
 
-        g_tr, g_ev, pi_v = _fit_exact_two_copy_posterior(x_tr, x_ev, p_ref_o[vis])
-        post_tr = np.where(has_tr, 1.0 - g_tr[:, 0, 0], np.nan)
-        post_ev = np.where(has_ev, 1.0 - g_ev[:, 0, 0], np.nan)
-
-        # Fit hidden target allele probability on template copy strictly on training half
-        if valid_tr.any():
-            phi_j = fit_hidden_profiles_two_copy(
-                y_tr[valid_tr, None], g_tr[valid_tr], bg_j_tr[valid_tr, None],
-                np.array([0.85], dtype=np.float64), alpha_prior=1.0, error=ERROR_RATE,
-            )
-        else:
-            phi_j = np.array([[0.85]], dtype=np.float64)
-
-        p_hat_ev = two_copy_hidden_probs(g_ev, bg_j_ev[:, None], phi_j, error=ERROR_RATE)[:, 0]
-        p_hat_tr = two_copy_hidden_probs(g_tr, bg_j_tr[:, None], phi_j, error=ERROR_RATE)[:, 0]
+        # Strictly hide marker j on evaluation: compute posteriors using ONLY visible markers `vis`
+        post_tr, post_ev, _, c_marg_ev = _posterior_k1_eval_compressed(x_tr, x_ev, th0_full[vis], pi_full)
+        bg0_ev = np.clip((bg_j_ev - pi_full * mu_h_const) / denom_bg, ERROR_RATE, 1.0 - ERROR_RATE)
+        p_hat_ev = np.clip((1.0 - c_marg_ev) * bg0_ev + c_marg_ev * mu_h_const, ERROR_RATE, 1.0 - ERROR_RATE)
 
         ll_pat_ev = np.where(valid_ev, _binary_ll(y_ev, p_hat_ev), 0.0)
         ll_m0_ev = np.where(valid_ev, _binary_ll(y_ev, bg_j_ev), 0.0)
@@ -1143,23 +1443,23 @@ def evaluate_core(
         pooled_deltas += delta_ev
         gain_m0 = float(delta_ev.sum())
 
-        # Best single visible marker on training log-likelihood lift over M0
+        # Best single visible marker on training log-likelihood lift over M0 (falling back to M0 when missing)
         best_single = None
+        ll_m0_tr = np.where(valid_tr, _binary_ll(y_tr, bg_j_tr), 0.0)
         for v_loc in vis:
             xv_tr, xv_ev = o_tr[v_loc], o_ev[v_loc]
             jt_tr = valid_tr & (xv_tr >= 0)
-            jt_ev = valid_ev & (xv_ev >= 0)
-            # Smoothed empirical rate shift conditional on xv == 1 vs xv == 0 on training
             m1 = jt_tr & (xv_tr == 1)
             m0_v = jt_tr & (xv_tr == 0)
             r1 = (float((y_tr[m1] == 1).sum()) + 0.5) / (float(m1.sum()) + 1.0)
             r0 = (float((y_tr[m0_v] == 1).sum()) + 0.5) / (float(m0_v.sum()) + 1.0)
-            ps_tr = np.where(xv_tr == 1, r1, r0)
-            ps_ev = np.where(xv_ev == 1, r1, r0)
-            tr_gain = float((_binary_ll(y_tr[jt_tr], ps_tr[jt_tr]) - _binary_ll(y_tr[jt_tr], bg_j_tr[jt_tr])).sum()) if jt_tr.any() else -1e9
+            ps_tr = np.where(xv_tr == 1, r1, np.where(xv_tr == 0, r0, bg_j_tr))
+            ps_ev = np.where(xv_ev == 1, r1, np.where(xv_ev == 0, r0, bg_j_ev))
+            tr_gain = float((np.where(valid_tr, _binary_ll(y_tr, ps_tr), 0.0) - ll_m0_tr).sum()) if valid_tr.any() else -1e9
             if best_single is None or tr_gain > best_single[0]:
-                ev_delta = float((ll_pat_ev[jt_ev] - _binary_ll(y_ev[jt_ev], ps_ev[jt_ev])).sum()) if jt_ev.any() else 0.0
-                best_single = (tr_gain, v_loc, int(jt_ev.sum()), ev_delta)
+                ll_s_ev = np.where(valid_ev, _binary_ll(y_ev, ps_ev), 0.0)
+                ev_delta = float((ll_pat_ev - ll_s_ev).sum())
+                best_single = (tr_gain, v_loc, int(valid_ev.sum()), ev_delta)
         assert best_single is not None
 
         # Training-calibrated binary carrier indicator for exact stratified conditional test
@@ -1167,14 +1467,18 @@ def evaluate_core(
         seen_ev = (x_ev == 1).any(axis=0)
         tau = _calibrate_carrier_threshold(post_tr, seen_tr, y_tr)
         exposed_ev = seen_ev & (post_ev >= tau) & valid_ev
-        # Use all valid_ev rows (including partial mismatches!) so carrier enrichment is unbiased
         el_mask = valid_ev
         x_bin = exposed_ev[el_mask]
         y_bin = y_ev[el_mask] == 1
-        p_val, floor_val = conditional(x_bin, y_bin, eval_strata[el_mask]) if el_mask.any() else (1.0, 1.0)
+        n_exp = int(x_bin.sum())
+        n_targ = int(y_bin.sum())
+        if n_exp >= 3 and n_targ >= 3:
+            p_val, floor_val = conditional(x_bin, y_bin, eval_strata[el_mask])
+        else:
+            p_val, floor_val = 1.0, 1.0
         hit_mask = exposed_ev & (y_ev == 1)
         hits = int(hit_mask.sum())
-        n_sites = len(set(eval_sites[i] for i in np.flatnonzero(hit_mask)))
+        n_sites = len(set(eval_sites[i] for i in np.flatnonzero(hit_mask))) if hits >= 3 else (1 if hits > 0 else 0)
         suff = hits >= 3 and n_sites >= 2 and gain_m0 > 0.0
         if not suff:
             all_suff = False
@@ -1182,11 +1486,11 @@ def evaluate_core(
         cuts.append({
             "pos": j,
             "tau": tau,
-            "visible_pi": pi_v,
-            "phi_hat": float(phi_j[0, 0]),
+            "visible_pi": pi_full,
+            "phi_hat": 1.0 - ERROR_RATE,
             "measured": int(el_mask.sum()),
-            "exposed": int(x_bin.sum()),
-            "target_allele": int(y_bin.sum()),
+            "exposed": n_exp,
+            "target_allele": n_targ,
             "hits": hits,
             "sites": n_sites,
             "p": p_val,
@@ -1201,9 +1505,13 @@ def evaluate_core(
     max_floor = max(c["floor"] for c in cuts)
     max_p = max(c["p"] for c in cuts) if all_suff else 1.0
     pooled_gain = float(pooled_deltas.sum())
-    # Run site-cluster bootstrap only when candidate has all-cut support & promising p
-    if all_suff and max_p <= 0.05 and pooled_gain > 0.0:
-        _, ci_lo = site_cluster_bootstrap_ci(pooled_deltas, eval_sites, n_boot=n_boot, seed_key=boot_seed)
+    pooled_over_single = sum(c["gain_over_single"] for c in cuts)
+    # Run site-cluster bootstrap only when candidate has all-cut support, beats single SNP, & promising p
+    if all_suff and pooled_over_single > 0.0 and max_p <= 1e-2 and pooled_gain > 0.0:
+        _, ci_lo = site_cluster_bootstrap_ci(
+            pooled_deltas, eval_sites, n_boot=n_boot, seed_key=boot_seed,
+            site_codes=eval_site_codes, n_sites=n_eval_sites,
+        )
     else:
         ci_lo = float("nan")
 
@@ -1214,7 +1522,7 @@ def evaluate_core(
         "max_p": max_p,
         "pooled_gain_m0": pooled_gain,
         "pooled_ci_lo": ci_lo,
-        "pooled_over_single": sum(c["gain_over_single"] for c in cuts),
+        "pooled_over_single": pooled_over_single,
         "cuts": cuts,
     }
 
@@ -1261,13 +1569,17 @@ def evaluate_nested_extension(
     val_fwd_tr = has_c_tr & (od_tr >= 0)
     val_fwd_ev = has_c_ev & (od_ev >= 0)
     if val_fwd_tr.any():
-        phi_d = fit_hidden_profiles_two_copy(
+        phi_d_mat = fit_hidden_profiles_two_copy(
             od_tr[val_fwd_tr, None], g_tr[val_fwd_tr], bgd_tr[val_fwd_tr, None],
             np.array([0.40], dtype=np.float64), alpha_prior=1.0, error=ERROR_RATE,
         )
+        phi_d_val = float(phi_d_mat[0, 0])
     else:
-        phi_d = np.array([[0.40]], dtype=np.float64)
-    p_d_ev = two_copy_hidden_probs(g_ev, bgd_ev[:, None], phi_d, error=ERROR_RATE)[:, 0]
+        phi_d_val = 0.40
+    mu_hd = ERROR_RATE + (1.0 - 2.0 * ERROR_RATE) * phi_d_val
+    c_marg_ev = 0.5 * (g_ev[:, 0, 1] + g_ev[:, 1, 0]) + g_ev[:, 1, 1]
+    bgd0_ev = np.clip((bgd_ev - pi_c * mu_hd) / max(0.05, 1.0 - pi_c), ERROR_RATE, 1.0 - ERROR_RATE)
+    p_d_ev = np.clip((1.0 - c_marg_ev) * bgd0_ev + c_marg_ev * mu_hd, ERROR_RATE, 1.0 - ERROR_RATE)
     gain_fwd = float((_binary_ll(od_ev[val_fwd_ev], p_d_ev[val_fwd_ev]) - _binary_ll(od_ev[val_fwd_ev], bgd_ev[val_fwd_ev])).sum()) if val_fwd_ev.any() else 0.0
 
     tau_c = _calibrate_carrier_threshold(post_c_tr, (oc_tr == 1).any(axis=0), od_tr)

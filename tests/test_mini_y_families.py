@@ -121,6 +121,7 @@ class PlantedTruthScenarioTests(unittest.TestCase):
         self.assertTrue(ev["all_sufficient"])
         self.assertLess(ev["max_p"], 1e-4)
         self.assertGreater(ev["pooled_gain_m0"], 10.0)
+        self.assertGreater(ev["pooled_over_single"], 0.0)
         self.assertGreater(ev["pooled_ci_lo"], 0.0)
 
     def test_pos_microhap_mixed_polarity_recovered(self):
@@ -135,6 +136,7 @@ class PlantedTruthScenarioTests(unittest.TestCase):
         )
         self.assertTrue(ev_true["all_sufficient"])
         self.assertLess(ev_true["max_p"], 1e-4)
+        self.assertGreater(ev_true["pooled_over_single"], 0.0)
         self.assertGreater(ev_true["pooled_ci_lo"], 0.0)
 
     def test_pos_nested_subclade_recovered_by_tier2a(self):
