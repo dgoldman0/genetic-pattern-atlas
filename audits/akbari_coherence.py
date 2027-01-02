@@ -10,6 +10,7 @@ from concurrent.futures import ProcessPoolExecutor
 import csv
 import gzip
 from hashlib import sha256
+import io
 import json
 import math
 import multiprocessing
@@ -570,61 +571,62 @@ def run(args: argparse.Namespace) -> None:
         return str(v)
 
     flagged_rows = []
-    with gzip.open(sample_qc_path, "wt", encoding="utf-8", compresslevel=6, mtime=0) as gz:
-        w = csv.writer(gz, delimiter="\t", lineterminator="\n")
-        w.writerow(header)
-        # Atlas fit rows
-        for i, m in enumerate(fit_members):
-            w.writerow([
-                "atlas_fit", m.genetic_id, fit_reviews[i], m.family, str(m.registry.get("assay") or ""),
-                "", "", str(m.registry.get("country") or ""), _fmt(m.mean_ce), "", _fmt(fit_cov[i]),
-                int(rare_tot.calls[i]), _fmt(rare_sum["z"][i]), _fmt(rare_sum["lift"][i]),
-                int(rare_tot.car_calls[i]), _fmt(rare_sum["car_z"][i]),
-                int(sld_tot.calls[i]), _fmt(sld_sum["z"][i]), _fmt(sld_sum["lift"][i]),
-                int(sld_tot.hi_calls[i]), _fmt(sld_sum["hi_err"][i]),
-                int(tri_wins[i]), _fmt(tri_pos_mean[i]), _fmt(tri_frac05[i]),
-                _fmt(atlas_z["rare_excess"][i]), _fmt(atlas_z["sld_excess"][i]),
-                _fmt(atlas_z["sld_hi_err"][i]), _fmt(atlas_z["tri_pos"][i]),
-                "", "", "", "", "", "", "atlas_fit",
-            ])
-        # Spike-in rows
-        spike_labels = ["contam_10pct"] * 50 + ["contam_25pct"] * 50 + ["error_3pct"] * 50
-        for s_i in range(n_spike):
-            idx = n_fit + s_i
-            w.writerow([
-                f"spike_{spike_labels[s_i]}", f"{spike_labels[s_i]}_{s_i % 50:02d}", spike_labels[s_i],
-                "", "", "", "", "", "", "", _fmt(sp_cov[s_i]),
-                int(rare_tot.calls[idx]), _fmt(rare_sum["z"][idx]), _fmt(rare_sum["lift"][idx]),
-                int(rare_tot.car_calls[idx]), _fmt(rare_sum["car_z"][idx]),
-                int(sld_tot.calls[idx]), _fmt(sld_sum["z"][idx]), _fmt(sld_sum["lift"][idx]),
-                int(sld_tot.hi_calls[idx]), _fmt(sld_sum["hi_err"][idx]),
-                int(tri_wins[idx]), _fmt(tri_pos_mean[idx]), _fmt(tri_frac05[idx]),
-                _fmt(atlas_z["rare_excess"][idx]), _fmt(atlas_z["sld_excess"][idx]),
-                _fmt(atlas_z["sld_hi_err"][idx]), _fmt(atlas_z["tri_pos"][idx]),
-                "", "", "", "", "", "", "spike",
-            ])
-        # Akbari 9,371 rows
-        for a_i, r in enumerate(ak_people):
-            idx = n_fit + n_spike + a_i
-            gid = r["genetic_id"]
-            comp, prole = part_rows.get(gid, ("", "unmapped"))
-            row = [
-                "akbari", gid, prole, comp, r["assay"], r["udg"], r["tv_only_guard"],
-                r["region"], r["mean_ce"], r["mean_coverage"], _fmt(ak_cov[a_i]),
-                int(rare_tot.calls[idx]), _fmt(rare_sum["z"][idx]), _fmt(rare_sum["lift"][idx]),
-                int(rare_tot.car_calls[idx]), _fmt(rare_sum["car_z"][idx]),
-                int(sld_tot.calls[idx]), _fmt(sld_sum["z"][idx]), _fmt(sld_sum["lift"][idx]),
-                int(sld_tot.hi_calls[idx]), _fmt(sld_sum["hi_err"][idx]),
-                int(tri_wins[idx]), _fmt(tri_pos_mean[idx]), _fmt(tri_frac05[idx]),
-                _fmt(atlas_z["rare_excess"][idx]), _fmt(atlas_z["sld_excess"][idx]),
-                _fmt(atlas_z["sld_hi_err"][idx]), _fmt(atlas_z["tri_pos"][idx]),
-                _fmt(ak_stratum_z["rare_excess"][a_i]), _fmt(ak_stratum_z["sld_excess"][a_i]),
-                _fmt(ak_stratum_z["sld_hi_err"][a_i]), _fmt(ak_stratum_z["tri_pos"][a_i]),
-                _fmt(max_z_ak[a_i]), _fmt(q_comp_ak[a_i]), ak_tier[a_i],
-            ]
-            w.writerow(row)
-            if ak_tier[a_i] != "pass":
-                flagged_rows.append((float(max_z_ak[a_i]), gid, row))
+    with gzip.GzipFile(sample_qc_path, mode="wb", compresslevel=6, mtime=0) as raw_gz:
+        with io.TextIOWrapper(raw_gz, encoding="utf-8", newline="") as gz:
+            w = csv.writer(gz, delimiter="\t", lineterminator="\n")
+            w.writerow(header)
+            # Atlas fit rows
+            for i, m in enumerate(fit_members):
+                w.writerow([
+                    "atlas_fit", m.genetic_id, fit_reviews[i], m.family, str(m.registry.get("assay") or ""),
+                    "", "", str(m.registry.get("country") or ""), _fmt(m.mean_ce), "", _fmt(fit_cov[i]),
+                    int(rare_tot.calls[i]), _fmt(rare_sum["z"][i]), _fmt(rare_sum["lift"][i]),
+                    int(rare_tot.car_calls[i]), _fmt(rare_sum["car_z"][i]),
+                    int(sld_tot.calls[i]), _fmt(sld_sum["z"][i]), _fmt(sld_sum["lift"][i]),
+                    int(sld_tot.hi_calls[i]), _fmt(sld_sum["hi_err"][i]),
+                    int(tri_wins[i]), _fmt(tri_pos_mean[i]), _fmt(tri_frac05[i]),
+                    _fmt(atlas_z["rare_excess"][i]), _fmt(atlas_z["sld_excess"][i]),
+                    _fmt(atlas_z["sld_hi_err"][i]), _fmt(atlas_z["tri_pos"][i]),
+                    "", "", "", "", "", "", "atlas_fit",
+                ])
+            # Spike-in rows
+            spike_labels = ["contam_10pct"] * 50 + ["contam_25pct"] * 50 + ["error_3pct"] * 50
+            for s_i in range(n_spike):
+                idx = n_fit + s_i
+                w.writerow([
+                    f"spike_{spike_labels[s_i]}", f"{spike_labels[s_i]}_{s_i % 50:02d}", spike_labels[s_i],
+                    "", "", "", "", "", "", "", _fmt(sp_cov[s_i]),
+                    int(rare_tot.calls[idx]), _fmt(rare_sum["z"][idx]), _fmt(rare_sum["lift"][idx]),
+                    int(rare_tot.car_calls[idx]), _fmt(rare_sum["car_z"][idx]),
+                    int(sld_tot.calls[idx]), _fmt(sld_sum["z"][idx]), _fmt(sld_sum["lift"][idx]),
+                    int(sld_tot.hi_calls[idx]), _fmt(sld_sum["hi_err"][idx]),
+                    int(tri_wins[idx]), _fmt(tri_pos_mean[idx]), _fmt(tri_frac05[idx]),
+                    _fmt(atlas_z["rare_excess"][idx]), _fmt(atlas_z["sld_excess"][idx]),
+                    _fmt(atlas_z["sld_hi_err"][idx]), _fmt(atlas_z["tri_pos"][idx]),
+                    "", "", "", "", "", "", "spike",
+                ])
+            # Akbari 9,371 rows
+            for a_i, r in enumerate(ak_people):
+                idx = n_fit + n_spike + a_i
+                gid = r["genetic_id"]
+                comp, prole = part_rows.get(gid, ("", "unmapped"))
+                row = [
+                    "akbari", gid, prole, comp, r["assay"], r["udg"], r["tv_only_guard"],
+                    r["region"], r["mean_ce"], r["mean_coverage"], _fmt(ak_cov[a_i]),
+                    int(rare_tot.calls[idx]), _fmt(rare_sum["z"][idx]), _fmt(rare_sum["lift"][idx]),
+                    int(rare_tot.car_calls[idx]), _fmt(rare_sum["car_z"][idx]),
+                    int(sld_tot.calls[idx]), _fmt(sld_sum["z"][idx]), _fmt(sld_sum["lift"][idx]),
+                    int(sld_tot.hi_calls[idx]), _fmt(sld_sum["hi_err"][idx]),
+                    int(tri_wins[idx]), _fmt(tri_pos_mean[idx]), _fmt(tri_frac05[idx]),
+                    _fmt(atlas_z["rare_excess"][idx]), _fmt(atlas_z["sld_excess"][idx]),
+                    _fmt(atlas_z["sld_hi_err"][idx]), _fmt(atlas_z["tri_pos"][idx]),
+                    _fmt(ak_stratum_z["rare_excess"][a_i]), _fmt(ak_stratum_z["sld_excess"][a_i]),
+                    _fmt(ak_stratum_z["sld_hi_err"][a_i]), _fmt(ak_stratum_z["tri_pos"][a_i]),
+                    _fmt(max_z_ak[a_i]), _fmt(q_comp_ak[a_i]), ak_tier[a_i],
+                ]
+                w.writerow(row)
+                if ak_tier[a_i] != "pass":
+                    flagged_rows.append((float(max_z_ak[a_i]), gid, row))
 
     flagged_rows.sort(key=lambda t: (-t[0], t[1]))
     with flags_path.open("w", encoding="utf-8", newline="") as f:
