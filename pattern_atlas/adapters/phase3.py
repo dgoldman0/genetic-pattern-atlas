@@ -51,10 +51,17 @@ def donors(folder, manifest, *, genomes=True):
     return populations, clean
 
 
-def marker_grid(marker_file, expected):
-    """Keep uniquely positioned, strand-unambiguous transversions with the assay allele order."""
+def marker_grid(marker_file, expected, *, include_transitions: bool = False):
+    """Keep uniquely positioned, strand-unambiguous markers with the assay allele order.
+
+    By default (`include_transitions=False`), keeps only non-palindromic transversions
+    (`A/C`, `G/T`) for backwards compatibility with existing studies. When
+    `include_transitions=True`, also keeps transitions (`A/G`, `C/T`), which are all
+    non-palindromic; palindromic `A/T` and `C/G` transversions are always excluded.
+    """
     if digest(marker_file) != expected:
         raise ValueError("Wrong marker grid")
+    allowed = ({"A", "C"}, {"G", "T"}, {"A", "G"}, {"C", "T"}) if include_transitions else ({"A", "C"}, {"G", "T"})
     grid = {c: {} for c in range(1, 23)}
     with marker_file.open() as stream:
         for col, line in enumerate(stream):
@@ -63,7 +70,7 @@ def marker_grid(marker_file, expected):
                 continue
             chrom, pos = int(raw), int(bp)
             items = grid[chrom]
-            if pos in items or {a, b} not in ({"A", "C"}, {"G", "T"}) or in_masked_region(chrom, pos, pos):
+            if pos in items or {a, b} not in allowed or in_masked_region(chrom, pos, pos):
                 items[pos] = None
             else:
                 items[pos] = (col, a, b)
