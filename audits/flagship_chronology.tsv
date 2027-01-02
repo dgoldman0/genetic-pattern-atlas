@@ -1,0 +1,17 @@
+family	category	n_components	n_sites	min_ce	median_ce	max_ce	<-4000	-4000..-2000	-2000..-500	-500..500	500..1500	>1500	WestEurasia	EastEurasia_CentralAsia	Americas	Oceania	Africa
+1-ba496115	branch_a_attr	90	80	-5569.0	273.2	1800.0	11	4	17	20	35	3	79	7	3	0	1
+1-ba496115	branch_a_complete	3	3	-5090.0	-850.0	-322.0	1	0	1	1	0	0	3	0	0	0	0
+1-ba496115	branch_b_attr	97	88	-7159.0	250.0	1725.0	14	8	12	22	38	3	92	2	0	2	1
+1-ba496115	branch_b_complete	24	24	-7159.0	336.0	1250.0	6	1	2	6	9	0	23	0	0	1	0
+1-ba496115	core_only_strict	23	23	-8173.0	186.0	1125.0	3	1	5	5	9	0	19	3	0	0	1
+1-f7a37959_denisovan	branch_a_attr	189	165	-28296.0	253.0	1860.0	22	17	25	47	65	13	103	61	12	8	5
+1-f7a37959_denisovan	branch_a_complete	50	45	-28296.0	-96.0	1860.0	9	8	4	10	16	3	24	17	6	2	1
+1-f7a37959_denisovan	branch_b_attr	200	145	-7055.0	850.0	1770.0	8	22	22	27	105	16	41	25	133	1	0
+1-f7a37959_denisovan	branch_b_complete	48	33	-7055.0	973.5	1526.0	2	5	5	1	34	1	1	4	43	0	0
+1-f7a37959_denisovan	core_only_strict	49	47	-8383.0	-100.0	1565.0	8	5	7	17	10	2	32	11	4	1	1
+20-61833610	branch_a_attr	94	89	-5200.0	-47.5	1725.0	3	18	17	20	34	2	81	13	0	0	0
+20-61833610	branch_a_complete	3	3	-2717.0	-724.0	706.0	0	1	1	0	1	0	2	1	0	0	0
+20-61833610	branch_b_attr	95	88	-7641.0	-200.0	1733.0	7	17	19	17	34	1	64	23	1	1	6
+20-61833610	branch_b_complete	0	0				0	0	0	0	0	0	0	0	0	0	0
+20-61833610	core_only_strict	0	0				0	0	0	0	0	0	0	0	0	0	0
+core_d2aa7ce1340d6ebdfc98	exact_3of3	3	3	400.0	775.0	875.0	0	0	0	1	2	0	2	1	0	0	0
