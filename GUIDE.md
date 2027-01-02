@@ -228,6 +228,14 @@ pattern-atlas supplement path/to/store path/to/supplement.json --section annotat
 pattern-atlas supplement path/to/store path/to/supplement.json --section companion --novel --json
 ```
 
+To query the unified Recombination Cohesion Scale sidecar ([audits/recombination_cohesion_supplement.json](audits/recombination_cohesion_supplement.json), pinned to the `91f503e7...` catalog store; regenerate for another store manifest with `python3 -BS audits/build_cohesion_scale.py --store path/to/store`):
+
+```sh
+pattern-atlas supplement "$STORE" audits/recombination_cohesion_supplement.json --census
+pattern-atlas supplement "$STORE" audits/recombination_cohesion_supplement.json \
+  --section companion --category mini_y_near_limit --chrom 12
+```
+
 `supplement` verifies that the sidecar's `store_manifest` matches the exact SHA-256 of `store/manifest.json` before returning rows, keeping external analyses strictly decoupled from `schema: 1` catalog records.
 
 The JSON payload contains five coordinated views:

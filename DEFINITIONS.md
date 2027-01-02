@@ -1,6 +1,6 @@
 # Pattern Definitions and Haplotype Regimes
 
-Genetic Pattern Atlas catalogs combinations of biallelic single-nucleotide variants (SNPs) at distinct genomic coordinates—transversions and, where UDG-safe, transitions—whose multi-site allele patterns recur on chromosomes carried by different individuals. Within the broader class of local SNP haplotypes, the atlas isolates families with independently tested sparse-ancient predictive structure, competing or nested branches, single-copy physical placement, and calibrated recombination behavior. Separating structural form, recombination regime, and evidence maturity keeps compact autosomal families distinct from non-recombining male-line trees while reserving a reachable class for truly near-clonal loci. On real human genomes, most replicated autosomal branched families behave like intermittently recombining X-chromosome haplotypes—persisting across millennia while accumulating occasional crossovers over deep time—whereas near-clonal behavior remains a rare upper limit.
+Genetic Pattern Atlas catalogs combinations of biallelic single-nucleotide variants (SNPs) at distinct genomic coordinates—transversions and, where UDG-safe, transitions—whose multi-site allele patterns recur on chromosomes carried by different individuals. Within the broader class of local SNP haplotypes, the atlas isolates families with independently tested sparse-ancient predictive structure, competing or nested branches, single-copy physical placement, and calibrated recombination behavior. Separating **intrinsic properties of the pattern itself** (its continuous measured recombination-cohesion scale alongside its genealogical branching form and physical span) from **biographical layers** (evolutionary origin and spatiotemporal history) and **evidence maturity** keeps compact near-clonal autosomal islands distinct from intermittently recombining haplotypes and unlinked multi-chromosome ensembles.
 
 ---
 
@@ -19,20 +19,22 @@ Use these everyday definitions when describing patterns in biographies, summarie
 
 ---
 
-## 2. Explicit operational criteria for recombination regimes
+## 2. Recombination Cohesion Scale and calibrated regime bands
 
-Single-chromosome regime boundaries are calibrated empirically in [audits/MINI_X_CALIBRATION.md](audits/MINI_X_CALIBRATION.md) on `1,399` trio-screened clean `1000` Genomes Phase 3 donors at exact superpopulation-matched `N = 688` copies (`AFR = 134`, `AMR = 39`, `EAS = 178`, `EUR = 144`, `SAS = 193`), matching the `688` zero-phasing-error hemizygous `chrX` males, alongside `52` anciently replicated hemizygous `chrX` branched families and `71` matched autosomal background windows.
+Single-chromosome recombination cohesion is a continuous measured scale recorded across all scored families in [audits/recombination_cohesion_scale.tsv](audits/recombination_cohesion_scale.tsv) and the manifest-pinned sidecar [audits/recombination_cohesion_supplement.json](audits/recombination_cohesion_supplement.json) (`pattern-atlas supplement`, built by [audits/build_cohesion_scale.py](audits/build_cohesion_scale.py)). Every locus is anchored to [audits/MINI_X_CALIBRATION.md](audits/MINI_X_CALIBRATION.md) on `1,399` trio-screened clean `1000` Genomes Phase 3 donors at exact superpopulation-matched `N = 688` copies (`AFR = 134`, `AMR = 39`, `EAS = 178`, `EUR = 144`, `SAS = 193`), matching the `688` zero-phasing-error hemizygous `chrX` males, alongside `52` anciently replicated hemizygous `chrX` branched families and `71` matched autosomal background windows.
 
-### Core metrics
+### Directly measured cohesion observables
 
 * **Four-gamete violation rate (`f_4gam`, `min_gamete = 2`):** Fraction of ordered polymorphic marker pairs (`MAF >= 0.02` in the `N = 688` cohort) where all four binary haplotypes (`00`, `01`, `10`, `11`) appear at least twice. Requiring `>= 2` copies ignores single-copy genotyping or phasing glitches. Computed separately on:
-  * **`win_f4`** — all contiguous non-palindromic `1240K` polymorphic markers inside the unascertained physical interval `[start_bp, end_bp]` (measuring the locus's underlying recombination environment without marker-selection bias), and
-  * **`br_int_f4`** — branch-differentiating markers strictly inside the defining span (`side == "inside"` plus aligned defining markers, excluding `±100 kb` flanks).
+  * **`win_f4`** — all contiguous non-palindromic `1240K` polymorphic markers inside the unascertained physical interval `[start_bp, end_bp]` (measuring the locus's underlying recombination environment without marker-selection bias),
+  * **`br_int_f4`** — branch-differentiating markers strictly inside the defining span (`side == "inside"` plus aligned defining markers, excluding `±100 kb` flanks), and
+  * **`br_full_f4` / `flank_delta_f4`** — full `±100 kb` extended branch span and the interior-to-flank jump (`br_full_f4 - br_int_f4`), measuring how sharply a compact core breaks down on its outer flanks.
 * **Interior pairwise linkage (`br_int_|D'|`):** Mean pairwise $|D'|$ across polymorphic interior branch markers at `N = 688`.
-* **Interior single-crossover fraction (`recomb_frac_int`):** Among living chromosomes classified as intact Branch A (`>= 85%` A-favored alleles), intact Branch B (`<= 15%`), or single-crossover `A ↔ B` switch across `>= 4` ordered interior branch markers, the fraction carrying a single-crossover switch.
+* **Interior and flanking single-crossover fraction (`recomb_frac_int`, `recomb_frac_full`, `flank_delta_recomb`):** Among living chromosomes classified as intact Branch A (`>= 85%` A-favored alleles), intact Branch B (`<= 15%`), or single-crossover `A ↔ B` switch across `>= 4` ordered branch markers, the fraction carrying a single-crossover switch.
 * **Living *cis* double-branch fraction (`ab_frac`):** Among living chromosomes carrying the defining core plus at least one defining branch (`C+A+~B`, `C+B+~A`, or `C+A+B`), the fraction carrying *cis* `C+A+B` on one physical copy.
+* **Empirical reference percentiles (`0.00` = tighter/more clonal than every reference window, `1.00` = more recombining):** Mid-rank empirical CDF placement of each locus against the `71` matched autosomal background windows (`win_f4_pct_auto_bg`, median `0.7838`) and the `52` anciently replicated hemizygous `chrX` branched families (`win_f4_pct_chrx`, `br_int_f4_pct_chrx`, `recomb_int_pct_chrx`).
 
-### Regime rules
+### Calibrated regime bands along the scale
 
 | Regime | Operational criteria (ancient out-of-sample replication + `N = 688` matched living copies) | Calibration provenance and current catalog count |
 |---|---|---|
@@ -48,17 +50,22 @@ A **`coldspot`** tag flags loci whose local sex-averaged recombination rate fall
 
 ---
 
-## 3. Orthogonal dimensions: structural form and evidence stage
+## 3. Branching structure, biographical layers, and evidence maturity
 
-Recombination regime is independent of both structural form and evidence maturity. Every single-chromosome pattern carries all three labels separately:
+The Recombination Cohesion Scale measures one intrinsic axis of a single-chromosome pattern. Genealogical branching form (together with physical span) defines the pattern's other intrinsic axis; evolutionary origin and spatiotemporal population trajectory form its biographical layers; and evidence maturity records which tests have been completed so far.
 
-### Structural forms
+### Intrinsic genealogical structure (discrete topology backed by measured differentiation)
 
 * **Intact core (`Tier 1`):** A compact stretch of at least three linked alleles on one chromosome where the rest of the pattern predicts each withheld allele out-of-sample in separate ancient families. Uncommon combinations of moderately common alleles qualify alongside rare variants.
-* **Nested subclade or flank (`Tier 2A`):** An intact core paired with an asymmetric extra marker or flank that rides predominantly on that core, while many carriers of the core lack the extension.
-* **Branched family (`Tier 2B`):** A shared ancestral core—including two-marker cores—split into two distinct, competing descendant branches (`A` and `B`) carried across separate ancient families, where `A` and `B` rarely co-occur on one copy and two-branch prediction outperforms core-only prediction out-of-sample.
+* **Nested subclade or flank (`Tier 2A` / `nested_k2`):** An intact core paired with an asymmetric extra marker or derived extension that rides predominantly on that core (measured by chromosome-level containment and forward/reverse predictive lift), while many carriers of the core lack the extension.
+* **Branched family (`Tier 2B`):** A shared ancestral core—including two-marker cores—split into two distinct, competing descendant branches (`A` and `B`) carried across separate ancient families, measured by two-branch vs. single-template log-likelihood gain (`K = 2` vs. `K = 1`) and *cis* mutual exclusion (`incompat_ratio`, `ab_frac`).
 
-### Evidence stages
+### Biographical layers (independent of intrinsic cohesion and branching)
+
+* **Evolutionary origin and temporal depth:** Outgroup ancestral rooting (`GRCh37 e71` EPO + primate/archaic checks) separating ancient sister bifurcation (`bifurcating_sisters`) from asymmetric nested derivation (`nested_A_from_B` / `nested_B_from_A`), modern-human mutations from archaic-introgressed branches or adaptive sweeps, and deep millennial continuity from younger expansion or modern depletion ([audits/EVOLUTIONARY_BIOGRAPHIES.md](audits/EVOLUTIONARY_BIOGRAPHIES.md), [audits/HISTORICAL_BIOGRAPHIES.md](audits/HISTORICAL_BIOGRAPHIES.md)).
+* **Geographic and community trajectory:** Within-epoch regional branch divergence, within-region temporal stability, exact ancient-to-modern haplotype survival, and cross-chromosome community sorting (`S0`–`S5`).
+
+### Evidence maturity
 
 * **Candidate:** Nominated on discovery data before held-out replication.
 * **Predictively supported:** Clears held-out multi-site ancient prediction above ancestry baselines and permutation/shuffle controls.
