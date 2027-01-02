@@ -16,7 +16,7 @@ Across all `22` autosomes, the shared `139,195`-transversion map covered **`1,22
 
 ## 2. Empirical spike-in calibration and Atlas internal controls
 
-Constructing `150` synthetic positive controls directly from clean Atlas `fit` draws on the exact same shared transversions establishes empirical detection sensitivity under real ancient sparsity:
+Constructing `150` synthetic positive controls directly from clean Atlas `fit` draws on the exact same shared transversions measures empirical detection sensitivity under real ancient sparsity:
 
 | Cohort / synthetic control (`n`) | `rare_lift` median | `sld_lift` median | `sld_hi_err` median | `rare_excess` median Atlas Z (`AUC`) | `sld_hi_err` median Atlas Z (`AUC`) | `tri_pos` median Atlas Z (`AUC`) | `max_prim >= 4.0` (`k/n`) |
 |---|---:|---:|---:|---:|---:|---:|---:|
@@ -27,7 +27,7 @@ Constructing `150` synthetic positive controls directly from clean Atlas `fit` d
 | Spike-in `error_3pct` (`50`) | **`-0.0022`** | `0.0176` | **`0.0813`** | **`+8.18`** (`0.973`) | **`+7.41`** (`0.996`) | `+0.86` (`0.764`) | **`50 / 50` (`100%`)** |
 | **All integrated Akbari (`9,371`)** | **`0.0170`** | **`0.0298`** | **`0.0546`** | **`+0.07`** | **`+0.06`** | `+1.32`* | — |
 
-*\*Note on `tri_pos` cross-panel shift:* Akbari's positive median `atlas_z_tri = +1.32` tracks higher within-window call density on `Twist1.44M` (`1240k`: `-0.485`; `Twist1.44M`: `+1.604`; `<2x`: `+0.096`, `2–5x`: `+1.118`, `5–10x`: `+1.716`, `>=10x`: `+1.960`) because per-window positive-part profile LLR scales with the number of calls inside each window, whereas the cross-panel residualizer adjusted for total eligible windows (`log1p(tri_wins)`). Within-Akbari `(assay_group, region)` normalization removes this shift cleanly (`ak_z_tri` median `0.00`, only `3 / 9,371` profiles `>= 4.0`).
+*\*Note on `tri_pos` cross-panel shift:* Akbari's positive median `atlas_z_tri = +1.32` tracks higher within-window call density on `Twist1.44M` (`1240k`: `-0.485`; `Twist1.44M`: `+1.604`; `<2x`: `+0.096`, `2–5x`: `+1.118`, `5–10x`: `+1.716`, `>=10x`: `+1.960`) because per-window positive-part profile LLR scales with the number of calls inside each window, whereas the cross-panel residualizer adjusted for total eligible windows (`log1p(tri_wins)`). Within-Akbari `(assay_group, region)` normalization removes this shift (`ak_z_tri` median `0.00`, only `3 / 9,371` profiles `>= 4.0`).
 
 Two calibration boundaries follow directly: (1) elevated transversion base error (`3%`) separates with high sensitivity (`50 / 50` clearing `max_prim >= 4.0`, `AUC = 0.996`) and drives `rare_lift` negative (`-0.0022`), whereas (2) individual cross-individual contamination has low single-sample alert power on pseudohaploid transversions (`1 / 50` alerts at `10%`, `3 / 50` alerts at `25%`, even though cohort-level medians shift downward on `rare_lift` and `sld_lift` and `AUC` reaches `0.786` at `25%`). Consequently, **a passing autosomal coherence score cannot be read as evidence that an individual library is free of contamination**; it screens specifically for elevated transversion base-calling error and cohort-wide coherence degradation.
 
