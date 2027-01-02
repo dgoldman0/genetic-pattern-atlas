@@ -53,12 +53,24 @@ def verify(archive: Path | None = None) -> None:
             dat = json.loads(gz.read())
         if len(dat["stage_d"]) != 71 or len(dat["stage_e"]) != 30:
             raise SystemExit("Archived locus count mismatch")
+        for lid, rec in dat["stage_d"].items():
+            oc = rec["phased"].get("orig_defining_check", {})
+            sc = rec["phased"].get("orig_def_strict_copies", {})
+            if "core_strict_zero_copies" in oc and "C_strict_zero" in sc:
+                if oc["core_strict_zero_copies"] != sc["C_strict_zero"]:
+                    raise SystemExit(f"Core-only strict_zero mismatch on {lid}")
+                if oc["core_neither_full_copies"] != sc["C_neither_full"]:
+                    raise SystemExit(f"Core-only neither_full mismatch on {lid}")
+                if oc["core_residual_copies"] != sc["C_residual"]:
+                    raise SystemExit(f"Core-only residual mismatch on {lid}")
 
     sd = doc["stage_d_phased_alignment"]["prev_unaligned_44_loci"]
+    td = doc["taxonomy"]["stage_d_71_loci"]
     te = doc["taxonomy"]["stage_e_30_novel_loci"]
     print(
-        f"OK: family_taxonomy verified (Stage E unified={te['any_core_or_branch_exact']}/30, "
-        f"both_exact={te['any_both_branches_exact']}/30; unaligned 44 rescued ge5={sd['aligned_ge5']}/44, "
+        f"OK: family_taxonomy verified (exact containment: Stage D={td['any_core_or_branch_exact']}/71 "
+        f"[consistent={td['any_core_or_branch_consistent']}/71], Stage E={te['any_core_or_branch_exact']}/30 "
+        f"[both_exact={te['any_both_branches_exact']}/30]; unaligned 44 rescued ge5={sd['aligned_ge5']}/44, "
         f"both_intact={sd['both_branches_intact_ge5']}/{sd['aligned_ge5']}, reserve_spent=0)"
     )
 

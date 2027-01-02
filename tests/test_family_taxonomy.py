@@ -38,8 +38,61 @@ class FamilyTaxonomyTests(unittest.TestCase):
         bd = summ["best_def"]
         self.assertEqual(bd["exact_a_ids"], ["c_branch_a"])
         self.assertEqual(bd["exact_b_ids"], ["c_branch_b"])
+        self.assertEqual(bd["core_exact_ids"], ["c_core_only"])
+        self.assertEqual(bd["core_overlapping_ids"], [])
         self.assertEqual(bd["core_ids"], ["c_core_only"])
         self.assertEqual(bd["composite_ab_ids"], ["c_composite"])
+
+    def test_partial_core_overlap_does_not_count_as_exact_containment(self):
+        bdef = {
+            "id": "br_partial_only",
+            "core_map": {10: 1, 20: 1},
+            "ext_a_map": {30: 1},
+            "ext_b_map": {40: 1},
+        }
+        # Shares marker 10=1 with the core, but has an extra outside marker 99=1 -> core_overlapping (not exact)
+        cores = [
+            {"id": "c_ov_core", "chrom": 1, "start_bp": 10, "end_bp": 99, "allele_map": {10: 1, 99: 1}},
+            {"id": "c_ov_a", "chrom": 1, "start_bp": 30, "end_bp": 99, "allele_map": {30: 1, 99: 0}},
+        ]
+        summ = summarize_locus_unification([bdef], cores)
+        self.assertFalse(summ["any_core_or_branch_exact"])
+        self.assertTrue(summ["any_core_or_branch_consistent"])
+        self.assertEqual(summ["best_def"]["n_core_exact"], 0)
+        self.assertEqual(summ["best_def"]["n_core_overlapping"], 1)
+
+    def test_core_only_masks_separate_strict_zero_neither_full_and_residual(self):
+        # 6 chromosomes carrying C, with 2 aligned A markers and 2 aligned B markers:
+        # h0: A=(1,1), B=(0,0) -> strict A
+        # h1: A=(0,0), B=(1,1) -> strict B
+        # h2: A=(0,0), B=(0,0) -> strict zero-extension core-only (in all 3: strict_zero, neither_full, residual)
+        # h3: A=(1,0), B=(0,0) -> partial A (in neither_full and residual, NOT strict_zero)
+        # h4: A=(1,1), B=(1,0) -> full A + partial B hybrid (in residual ONLY, NOT strict_zero or neither_full)
+        # h5: A=(1,1), B=(1,1) -> CAB (in residual ONLY)
+        c_m = np.ones(6, dtype=bool)
+        a_m = np.array([True, False, False, False, True, True])
+        b_m = np.array([False, True, False, False, False, True])
+        not_a_m = np.array([False, True, True, False, False, False])
+        not_b_m = np.array([True, False, True, True, False, False])
+
+        da = c_m & a_m & not_b_m
+        db = c_m & b_m & not_a_m
+        csz = c_m & not_a_m & not_b_m
+        cnf = c_m & (~a_m) & (~b_m)
+
+        mat = np.array([[1, 0, 1, 1, 1, 1]] * 6, dtype=np.int8)
+        res = score_phased_densified_locus(
+            mat, list(range(6)), [False] * 6, [True] * 6,
+            def_core_mask=c_m, def_a_mask=da, def_b_mask=db,
+            def_core_only_strict_mask=csz, def_core_neither_full_mask=cnf,
+            n_sign_flips=0,
+        )
+        oc = res["orig_defining_check"]
+        self.assertEqual(oc["orig_a_copies"], 1)
+        self.assertEqual(oc["orig_b_copies"], 1)
+        self.assertEqual(oc["core_strict_zero_copies"], 1)
+        self.assertEqual(oc["core_neither_full_copies"], 2)
+        self.assertEqual(oc["core_residual_copies"], 4)
 
     def test_phased_densified_locus_separates_branches_recombinants_and_third_branch(self):
         # 12 ordered markers (3 left flank, 6 interior, 3 right flank); 200 phased haplotypes:

@@ -10,35 +10,35 @@ Comparing our newly discovered branched loci against the earlier catalog by exac
 
 This study executes [FAMILY_TAXONOMY_DESIGN.md](FAMILY_TAXONOMY_DESIGN.md) (`SHA-256` `f95c5434...`) across all **`101` anciently replicated branched autosomal loci** (`71` Stage D densified Tier 2B loci from [AKBARI_BRANCHES.md](AKBARI_BRANCHES.md) and [AKBARI_FAMILIES.md](AKBARI_FAMILIES.md) plus `30` novel reverse-direction site-dated loci from [AKBARI_DISCOVERY.md](AKBARI_DISCOVERY.md), alongside the `2` reserve-ready Akbari-internal candidates), linking them against the complete `MINI_Y_FAMILIES` Tier 1 core union (`a7e31e77...`) and aligning all non-palindromic markers (`A/C`, `G/T`, `A/G`, `C/T`; excluding palindromic `A/T` and `C/G`) onto the checksummed 1000 Genomes Phase 3 1240K reference (`MANIFEST = 97fd2c72...`, `1,399` trio-screened donors = `2,798` phased chromosomes).
 
-* **Mandatory polarity guards passed (`100%`):** Both classic chromosome 2 TV self-checks match the frozen `survey-5011b02` `2,798`-chromosome totals exactly (`core_b70860c375c8b0c621c0 = 265` [`134 + 131`], `core_b81a32884080e788d146 = 272` [`120 + 152`]). Across all `66 / 71` Stage D loci whose primary definition has aligned non-palindromic original markers (`39 / 39` among the `44` previously unaligned loci; `10 / 10` among the doubly-validated loci), **`66 / 66` (`100%`)** agree in sign between Stage D's densified `A`-favored markers and original `C+A+~B` vs. `C+B+~A` living chromosomes (`median f_A(orig A) > median f_A(orig B)`).
-* **Worker-count determinism:** The `8`-worker run (`26.51 s`, `OPENBLAS_NUM_THREADS=1`) reproduced serial in-process scoring byte-for-byte on `chr21` (`4b8a37ac...`) and `chr22` (`9b7b482f...`). Zero Akbari reserve groups were accessed (`reserve_spent = 0`).
+* **Mandatory polarity guards passed:** Both classic chromosome 2 TV self-checks match the frozen `survey-5011b02` `2,798`-chromosome totals exactly (`core_b70860c375c8b0c621c0 = 265` [`134 + 131`], `core_b81a32884080e788d146 = 272` [`120 + 152`]). Across all `66 / 71` Stage D loci whose primary definition has aligned non-palindromic original markers (`39 / 39` among the `44` previously unaligned loci; `10 / 10` among the doubly-validated loci), **`66 / 66`** agree in sign between Stage D's densified `A`-favored markers and original `C+A+~B` vs. `C+B+~A` living chromosomes (`median f_A(orig A) > median f_A(orig B)`).
+* **Worker-count determinism:** The `8`-worker run (`26.17 s`, `OPENBLAS_NUM_THREADS=1`) reproduced serial in-process scoring byte-for-byte on `chr21` (`7cc54b09...`) and `chr22` (`93cf75d3...`). Zero Akbari reserve groups were accessed (`reserve_spent = 0`).
 
 ---
 
 ## 2. Exact allele-level unification of catalog patterns into branched families
 
-Matching every branched locus against the `MINI_Y_FAMILIES` Tier 1 union strictly by physical position and forward-strand nucleotide state (rejecting coordinate-only overlaps with conflicting alleles; full link inventory in [family_core_links.tsv](family_core_links.tsv)) shows that previously separate Tier 1 cores systematically assemble into branched families:
+Matching every branched locus against the `MINI_Y_FAMILIES` Tier 1 union strictly by physical position and forward-strand nucleotide state (rejecting coordinate-only overlaps with conflicting alleles; full link inventory in [family_core_links.tsv](family_core_links.tsv), distinguishing `core_exact` from `core_overlapping`) shows that previously separate Tier 1 cores systematically assemble into branched families. Under strict exact containment (`n_outside = 0`, requiring every marker of the prior core to lie inside the branched definition), **`98 / 101` (`97.0%`)** replicated branched loci contain at least one exact prior core or branch (`68 / 71` Stage D and `30 / 30` Stage E novel); the remaining `3` Stage D loci (`loc_28_c07_11893555`, `loc_29_c07_19754517`, `loc_47_c11_88379332`) connect via allele-consistent partial overlaps (`101 / 101` overall):
 
-| Branched locus cohort (`n` loci) | Contains `>= 1` exact prior core/branch | Distinct exact prior cores on **both** branches | Both branches linked (incl. overlapping) | Both branches share `>= 1` core allele | Prior cores cover all distinguishing ext markers (strict exact) |
-|---|---:|---:|---:|---:|---:|
-| **Stage D replicated Tier 2B (`71`)** | **`70 / 71`** (`98.6%`) | **`54 / 71`** (`76.1%`) | `64 / 71` (`90.1%`) | `63 / 71` (`88.7%`) | `64 / 71` (`50 / 71`) |
-| **Stage E novel site-dated (`30`)** | **`30 / 30`** (`100%`) | **`17 / 30`** (`56.7%`) | `26 / 30` (`86.7%`) | `21 / 30` (`70.0%`) | `23 / 30` (`16 / 30`) |
-| **Reserve-ready internal Akbari (`2`)** | `2 / 2` | `0 / 2` | `2 / 2` | `2 / 2` | `2 / 2` (`0 / 2`) |
+| Branched locus cohort (`n` loci) | Strict exact containment (`>= 1` `core_exact` / `branch_a/b_exact`) | Any allele-consistent link (incl. partial overlaps) | Distinct exact prior cores on **both** branches | Both branches linked (incl. overlapping) | Both branches share `>= 1` core allele | Prior cores cover all distinguishing ext markers (strict exact) |
+|---|---:|---:|---:|---:|---:|---:|
+| **Stage D replicated Tier 2B (`71`)** | **`68 / 71`** (`95.8%`) | `71 / 71` | **`54 / 71`** (`76.1%`) | `64 / 71` (`90.1%`) | `63 / 71` (`88.7%`) | `64 / 71` (`50 / 71`) |
+| **Stage E novel site-dated (`30`)** | **`30 / 30`** | `30 / 30` | **`17 / 30`** (`56.7%`) | `26 / 30` (`86.7%`) | `21 / 30` (`70.0%`) | `23 / 30` (`16 / 30`) |
+| **Reserve-ready internal Akbari (`2`)** | `1 / 2` | `2 / 2` | `0 / 2` | `2 / 2` | `2 / 2` | `2 / 2` (`0 / 2`) |
 
 ### Living phased mutual exclusion of unified Stage E catalog cores
 
-Across the `30` novel reverse-direction Stage E loci, **`20 / 20` fully aligned definitions** recover both competing branches strictly (`C+A+~B >= 1` and `C+B+~A >= 1`), with **`10 / 20` showing `0` living `C+A+B` chromosomes**. Scoring the linked exact `MINI_Y_FAMILIES` `core_A` and `core_B` pairs directly on the `2,798` living phased chromosomes shows that **`9 / 13` aligned dual-core pairs occur `0` times together on any living chromosome**, organizing formerly independent catalog cores into mutually exclusive sister lineages:
+Across the `30` novel reverse-direction Stage E loci, **`20 / 20` fully aligned definitions** recover both competing branches strictly (`C+A+~B >= 1` and `C+B+~A >= 1`), with **`10 / 20` showing `0` living `C+A+B` chromosomes**. Scoring the linked exact `MINI_Y_FAMILIES` `core_A` and `core_B` pairs directly on the `2,798` living phased chromosomes shows that **`9 / 13` aligned dual-core pairs occur `0` times together on any living chromosome**, organizing formerly independent catalog cores into mutually exclusive sister lineages. Because multi-marker extensions admit intermediate partial-extension haplotypes, the table below separates strict zero-extension core-only chromosomes (`C_strict_zero`: all aligned A alleles `0` and all aligned B alleles `0`) from core chromosomes matching neither full branch (`C_neither_full`, in parentheses where distinct):
 
-| Novel Stage E locus (GRCh37) | Branch definition | Strict living `A` / `B` / `AB` / `C_neither` | Linked earlier `MINI_Y_FAMILIES` cores (`A` vs. `B`) | Living copies (`core_A` / `core_B` / **together**) |
+| Novel Stage E locus (GRCh37) | Branch definition | Strict living `A` / `B` / `AB` / `C_strict_zero` (`C_neither_full`) | Linked earlier `MINI_Y_FAMILIES` cores (`A` vs. `B`) | Living copies (`core_A` / `core_B` / **together**) |
 |---|---|---|---|---|
 | `chr1:166,597,870–166,664,398` | `br_80d58cb3d1b957d6d81d` | `100` / `86` / `0` / `0` | `core_62f33aa3` vs. `core_6ac8384b` | `100` / `86` / **`0`** |
-| `chr2:118,369,880–118,400,566` | `br_306a9333ffa6bfa4858c` | `87` / `135` / `0` / `13` | `core_0d0f9cc1` vs. `core_71c71a67` | `87` / `145` / **`0`** |
-| `chr3:5,892,059–6,140,244` | `br_304b0aff45e5e8e108ae` | `46` / `220` / `0` / `44` | `core_637c9b49` vs. `core_388ee550` | `65` / `325` / **`0`** |
+| `chr2:118,369,880–118,400,566` | `br_306a9333ffa6bfa4858c` | `87` / `135` / `0` / `12` (`13`) | `core_0d0f9cc1` vs. `core_71c71a67` | `87` / `145` / **`0`** |
+| `chr3:5,892,059–6,140,244` | `br_304b0aff45e5e8e108ae` | `46` / `220` / `0` / `35` (`44`) | `core_637c9b49` vs. `core_388ee550` | `65` / `325` / **`0`** |
 | `chr4:156,805,766–156,918,475` | `br_4c06a2c7c11514294016` | partial (`47` / `549`) | `core_46a857f7` vs. `core_2e98a9e9` | `47` / `549` / **`0`** |
-| `chr6:133,901,157–134,056,722` | `br_af7f0ef8eec28e8429ad` | `228` / `55` / `0` / `224` | `core_2aecdeb1` vs. `core_025cb8bf` | `228` / `55` / **`0`** |
-| `chr10:92,456,882–92,667,502` | `br_f07095dcdef8ed3a7fd5` | `237` / `118` / `0` / `42` | `core_73b78390` vs. `core_1e35ef85` | `237` / `118` / **`0`** |
-| `chr14:54,903,617–55,019,180` | `br_3cb8687b9e0d092774cc` | `225` / `277` / `0` / `191` | `core_03c02b56` vs. `core_b0a5d793` | `225` / `308` / **`0`** |
-| `chr20:9,074,304–9,576,620` | `br_3f91f3185df9a7d1774c` | `44` / `46` / `0` / `31` | `core_1990d395` vs. `core_373b13ba` | `55` / `91` / **`0`** |
+| `chr6:133,901,157–134,056,722` | `br_af7f0ef8eec28e8429ad` | `228` / `55` / `0` / `66` (`224`) | `core_2aecdeb1` vs. `core_025cb8bf` | `228` / `55` / **`0`** |
+| `chr10:92,456,882–92,667,502` | `br_f07095dcdef8ed3a7fd5` | `237` / `118` / `0` / `30` (`42`) | `core_73b78390` vs. `core_1e35ef85` | `237` / `118` / **`0`** |
+| `chr14:54,903,617–55,019,180` | `br_3cb8687b9e0d092774cc` | `225` / `277` / `0` / `72` (`191`) | `core_03c02b56` vs. `core_b0a5d793` | `225` / `308` / **`0`** |
+| `chr20:9,074,304–9,576,620` | `br_3f91f3185df9a7d1774c` | `44` / `46` / `0` / `0` (`31`) | `core_1990d395` vs. `core_373b13ba` | `55` / `91` / **`0`** |
 
 ---
 
@@ -60,19 +60,21 @@ Three physical findings follow directly from the `2,798` phased chromosomes:
 
 ### Highlighted phased anatomy across the `10` doubly-validated loci and `chr1:31.1 Mb`
 
-| Locus (GRCh37) | Prev P3 | Aligned (`TV/Ti`, `flk`) | Signed `r` (`int–flk`) | Intact `A / B` (`>=85%`) | Spatial recomb (`top bp`) | Orig `A / B / AB / C_neither` | Top conserved other (`EUR`) |
+Every Stage D locus in [family_taxonomy_loci.tsv](family_taxonomy_loci.tsv) records three distinct core-positive complements side by side: strict zero-extension `C_strict_zero` (all aligned A alleles `0` and all aligned B alleles `0`), neither-full-branch `C_neither_full` (`C & ~full_A & ~full_B`), and total residual `C_residual` (`C \ (strict A ∪ strict B)`, which also includes `C+A+B` and full-branch/partial-rival hybrids). Separating them matters when interpreting ancestral forms: on `chr1:101.44–101.65 Mb` (`1-ba496115`, single aligned A and B markers, `CAB = 0`), all three definitions agree at `167` copies, whereas on multi-marker loci such as `chr10:26.19–26.53 Mb` (`0` `C_strict_zero` vs. `35` `C_neither_full` and `55` `C_residual`) or `chr5:92.20–93.55 Mb` (`2` vs. `33` and `43`), nearly all non-canonical core chromosomes carry partial extension alleles rather than a zero-extension ancestral core.
+
+| Locus (GRCh37) | Prev P3 | Aligned (`TV/Ti`, `flk`) | Signed `r` (`int–flk`) | Intact `A / B` (`>=85%`) | Spatial recomb (`top bp`) | Orig `A / B / AB / C_strict_zero` (`C_neither_full`) | Top conserved other (`EUR`) |
 |---|---|---:|---:|---:|---:|---:|---:|
-| `chr1:31.06–31.20 Mb` (Denisovan) | `0` | `8` (`1/7`, `0`) | `+0.254` (`—`) | `0 / 435` | `0` (`—`) | `360 / 300 / 0 / 24` | `1,211` (`323`) |
-| `chr1:58.82–59.06 Mb` | `0` | `37` (`6/31`, `20`) | `+0.215` (`+0.108`) | `70 / 142` | `165` (`47` at `59.11–59.13 Mb`) | `217 / 329 / 0 / 241` | `199` (`25`) |
-| `chr1:101.44–101.65 Mb` (`1-ba496115`) | `0` | `30` (`4/26`, `9`) | `+0.238` (`+0.186`) | `78 / 133` | `30` (`24` at `101.66 Mb`) | `102 / 174 / 0 / 167` | `1,031` (`248`) |
-| `chr2:13.16–13.47 Mb` | `0` | `39` (`3/36`, `5`) | `+0.267` (`+0.193`) | `178 / 219` | `33` (`17` at `13.40–13.41 Mb`) | `88 / 232 / 0 / 630` | `1,008` (`274`) |
-| `chr5:92.20–93.55 Mb` (`coldspot`) | `0` | `46` (`6/40`, `9`) | `+0.320` (`+0.220`) | `674 / 100` | `223` (`119` at `93.58–93.61 Mb`) | `109 / 152 / 0 / 33` | `319` (`104`) |
-| `chr8:120.36–120.50 Mb` | `1` | `91` (`15/76`, `50`) | `+0.248` (`+0.179`) | `143 / 36` | `98` (`23` at `120.38 Mb`) | `160 / 96 / 0 / 82` | `261` (`72`) |
-| `chr9:6.20–6.72 Mb` | `0` | `64` (`12/52`, `8`) | `+0.166` (`+0.114`) | `35 / 161` | `24` (`8` at `6.25 Mb`) | `41 / 255 / 0 / 402` | `230` (`26`) |
-| `chr9:122.13–122.25 Mb` | `1` | `32` (`3/29`, `12`) | `+0.168` (`+0.084`) | `25 / 96` | `108` (`38` at `122.12 Mb`) | `88 / 144 / 0 / 253` | `123` (`14`) |
-| `chr10:26.19–26.53 Mb` | `1` | `78` (`11/67`, `39`) | `+0.195` (`+0.151`) | `78 / 86` | `13` (`5` at `26.47 Mb`) | `79 / 116 / 0 / 35` | `281` (`24`) |
-| `chr20:21.70–21.97 Mb` | `1` | `17` (`3/14`, `5`) | `+0.237` (`+0.175`) | `151 / 137` | `276` (`155` at `21.81 Mb`) | `306 / 140 / 0 / 361` | `613` (`242`) |
-| `chr22:46.61–46.80 Mb` | `0` | `48` (`1/47`, `6`) | `+0.089` (`+0.097`) | `0 / 72` | `12` (`8` at `46.81 Mb`) | `21 / 132 / 0 / 114` | `1,557` (`289`) |
+| `chr1:31.06–31.20 Mb` (Denisovan) | `0` | `8` (`1/7`, `0`) | `+0.254` (`—`) | `0 / 435` | `0` (`—`) | `360 / 300 / 0 / 15` (`24`) | `1,211` (`323`) |
+| `chr1:58.82–59.06 Mb` | `0` | `37` (`6/31`, `20`) | `+0.215` (`+0.108`) | `70 / 142` | `165` (`47` at `59.11–59.13 Mb`) | `217 / 329 / 0 / 154` (`241`) | `199` (`25`) |
+| `chr1:101.44–101.65 Mb` (`1-ba496115`) | `0` | `30` (`4/26`, `9`) | `+0.238` (`+0.186`) | `78 / 133` | `30` (`24` at `101.66 Mb`) | `102 / 174 / 0 / 167` (`167`) | `1,031` (`248`) |
+| `chr2:13.16–13.47 Mb` | `0` | `39` (`3/36`, `5`) | `+0.267` (`+0.193`) | `178 / 219` | `33` (`17` at `13.40–13.41 Mb`) | `88 / 232 / 0 / 146` (`630`) | `1,008` (`274`) |
+| `chr5:92.20–93.55 Mb` (`coldspot`) | `0` | `46` (`6/40`, `9`) | `+0.320` (`+0.220`) | `674 / 100` | `223` (`119` at `93.58–93.61 Mb`) | `109 / 152 / 0 / 2` (`33`) | `319` (`104`) |
+| `chr8:120.36–120.50 Mb` | `1` | `91` (`15/76`, `50`) | `+0.248` (`+0.179`) | `143 / 36` | `98` (`23` at `120.38 Mb`) | `160 / 96 / 0 / 1` (`82`) | `261` (`72`) |
+| `chr9:6.20–6.72 Mb` | `0` | `64` (`12/52`, `8`) | `+0.166` (`+0.114`) | `35 / 161` | `24` (`8` at `6.25 Mb`) | `41 / 255 / 0 / 231` (`402`) | `230` (`26`) |
+| `chr9:122.13–122.25 Mb` | `1` | `32` (`3/29`, `12`) | `+0.168` (`+0.084`) | `25 / 96` | `108` (`38` at `122.12 Mb`) | `88 / 144 / 0 / 22` (`253`) | `123` (`14`) |
+| `chr10:26.19–26.53 Mb` | `1` | `78` (`11/67`, `39`) | `+0.195` (`+0.151`) | `78 / 86` | `13` (`5` at `26.47 Mb`) | `79 / 116 / 0 / 0` (`35`) | `281` (`24`) |
+| `chr20:21.70–21.97 Mb` | `1` | `17` (`3/14`, `5`) | `+0.237` (`+0.175`) | `151 / 137` | `276` (`155` at `21.81 Mb`) | `306 / 140 / 0 / 29` (`361`) | `613` (`242`) |
+| `chr22:46.61–46.80 Mb` | `0` | `48` (`1/47`, `6`) | `+0.089` (`+0.097`) | `0 / 72` | `12` (`8` at `46.81 Mb`) | `21 / 132 / 0 / 38` (`114`) | `1,557` (`289`) |
 
 Full per-locus correlations, breakpoints, conserved haplotypes, and superpopulation breakdowns across all `71` Stage D and `30` Stage E loci are recorded in [family_taxonomy_loci.tsv](family_taxonomy_loci.tsv) and archived outside Git under `work/archives/family-taxonomy/phased_anatomy.json.gz`.
 
@@ -80,9 +82,9 @@ Full per-locus correlations, breakpoints, conserved haplotypes, and superpopulat
 
 ## 4. Verification and reproduction
 
-All `6 / 6` synthetic and architecture tests in [test_family_taxonomy.py](../tests/test_family_taxonomy.py) and [test_architecture.py](../tests/test_architecture.py) passed before empirical scoring. Run the standalone standard-library verifier from the repository root:
+All `8 / 8` synthetic and architecture tests in [test_family_taxonomy.py](../tests/test_family_taxonomy.py) and [test_architecture.py](../tests/test_architecture.py) passed before empirical scoring. Run the standalone standard-library verifier from the repository root:
 
 ```sh
 python3 -BS -W error audits/verify_family_taxonomy.py --archive work/archives/family-taxonomy
-PYTHONPATH=.:tests:/media/projectspace/genetic-network-discovery python3 -B -W error -m unittest test_family_taxonomy test_architecture -v
+PYTHONPATH=.:tests:"$DISCOVERY_ROOT" python3 -B -W error -m unittest test_family_taxonomy test_architecture -v
 ```

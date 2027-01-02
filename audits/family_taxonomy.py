@@ -326,6 +326,8 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
         def_core_mask = c_m if c_na > 0 else None
         def_a_mask = (c_m & a_m & not_b_m) if (c_m is not None and a_m is not None and not_b_m is not None) else None
         def_b_mask = (c_m & b_m & not_a_m) if (c_m is not None and b_m is not None and not_a_m is not None) else None
+        def_core_strict_zero = (c_m & not_a_m & not_b_m) if (c_m is not None and not_a_m is not None and not_b_m is not None) else None
+        def_core_neither_full = (c_m & (~a_m) & (~b_m)) if (c_m is not None and a_m is not None and b_m is not None) else None
 
         if rows_hap:
             hap_mat = np.stack(rows_hap, axis=0)
@@ -338,6 +340,8 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
                 def_core_mask=def_core_mask,
                 def_a_mask=def_a_mask,
                 def_b_mask=def_b_mask,
+                def_core_only_strict_mask=def_core_strict_zero,
+                def_core_neither_full_mask=def_core_neither_full,
                 intact_thresh=0.85,
                 n_sign_flips=400,
                 seed_label=f"family-taxonomy|{lid}",
@@ -349,13 +353,15 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
         scored["n_dens_candidates_oriented"] = len(by_bp)
         scored["n_dens_skipped_disjoint_def"] = n_skipped_unoriented
         scored["orig_def_aligned_counts"] = {"c": [c_na, c_nt], "a": [a_na, a_nt], "b": [b_na, b_nt], "full": orig_full_aligned}
-        if def_a_mask is not None and def_b_mask is not None and c_m is not None and a_m is not None and b_m is not None:
+        if def_a_mask is not None and def_b_mask is not None and c_m is not None and a_m is not None and b_m is not None and def_core_strict_zero is not None and def_core_neither_full is not None:
             scored["orig_def_strict_copies"] = {
                 "C": int(c_m.sum()),
                 "CA_notB": int(def_a_mask.sum()),
                 "CB_notA": int(def_b_mask.sum()),
                 "CAB": int((c_m & a_m & b_m).sum()),
-                "C_neither": int((c_m & (~a_m) & (~b_m)).sum()),
+                "C_strict_zero": int(def_core_strict_zero.sum()),
+                "C_neither_full": int(def_core_neither_full.sum()),
+                "C_residual": int((c_m & (~def_a_mask) & (~def_b_mask)).sum()),
             }
         phased_d[lid] = scored
 
@@ -379,7 +385,9 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
                 ca_only = c_m & a_m & b_opp
                 cb_only = c_m & b_m & a_opp
                 cab = c_m & a_m & b_m
-                c_neither = c_m & (~a_m) & (~b_m)
+                c_strict_zero = c_m & a_opp & b_opp
+                c_neither_full = c_m & (~a_m) & (~b_m)
+                c_residual = c_m & (~ca_only) & (~cb_only)
                 br_counts = {
                     "full_aligned": True,
                     "C": int(c_m.sum()),
@@ -388,7 +396,9 @@ def _process_chrom(chrom: int) -> dict[str, Any]:
                     "CA_any": int((c_m & a_m).sum()),
                     "CB_any": int((c_m & b_m).sum()),
                     "CAB": int(cab.sum()),
-                    "C_neither": int(c_neither.sum()),
+                    "C_strict_zero": int(c_strict_zero.sum()),
+                    "C_neither_full": int(c_neither_full.sum()),
+                    "C_residual": int(c_residual.sum()),
                     "both_strict_present": bool(ca_only.sum() >= 1 and cb_only.sum() >= 1),
                     "zero_ab": bool(cab.sum() == 0),
                 }
@@ -708,6 +718,7 @@ def run(args: argparse.Namespace) -> None:
         return {
             "n_loci": len(vals),
             "any_core_or_branch_exact": sum(1 for v in vals if v["any_core_or_branch_exact"]),
+            "any_core_or_branch_consistent": sum(1 for v in vals if v["any_core_or_branch_consistent"]),
             "any_both_branches_exact": sum(1 for v in vals if v["any_both_branches_exact"]),
             "any_both_branches_any": sum(1 for v in vals if v["any_both_branches_any"]),
             "any_both_share_core": sum(1 for v in vals if v["any_both_share_core"]),
@@ -761,11 +772,12 @@ def run(args: argparse.Namespace) -> None:
     loci_header = [
         "cohort", "locus_id", "chrom", "start_bp", "end_bp", "coldspot", "any_both", "prev_phase3",
         "n_defs", "primary_def_id",
-        "tax_core_links", "tax_a_exact", "tax_b_exact", "tax_both_exact", "tax_both_share_core", "tax_all_ext_covered", "tax_composite_ab",
+        "tax_exact_any", "tax_consistent_any", "tax_core_exact", "tax_core_overlapping",
+        "tax_a_exact", "tax_b_exact", "tax_both_exact", "tax_both_share_core", "tax_all_ext_covered", "tax_composite_ab",
         "p3_aligned_markers", "p3_tv", "p3_ti", "p3_flank",
         "mean_signed_r", "int_flank_r", "sign_flip_p",
         "branch_a_intact", "branch_b_intact", "recombinant_ab", "intermediate_other", "max_conserved_other",
-        "orig_a_copies", "orig_b_copies", "orig_ab_copies", "orig_core_only_copies",
+        "orig_a_copies", "orig_b_copies", "orig_ab_copies", "orig_core_strict_zero", "orig_core_neither_full", "orig_core_residual",
     ]
     with loci_tsv.open("w", encoding="utf-8", newline="") as f:
         w = csv.writer(f, delimiter="\t", lineterminator="\n")
@@ -780,14 +792,17 @@ def run(args: argparse.Namespace) -> None:
                 "stage_d_densified", lid, loc["chrom"], loc["start_bp"], loc["end_bp"],
                 int(loc["coldspot"]), int(loc["any_both"]), int(loc["any_phase3_before"]),
                 len(loc["defs"]), ph["primary_def_id"],
-                bd["n_core_links"], bd["n_branch_a_exact"], bd["n_branch_b_exact"],
+                int(tx["any_core_or_branch_exact"]), int(tx["any_core_or_branch_consistent"]),
+                bd["n_core_exact"], bd["n_core_overlapping"],
+                bd["n_branch_a_exact"], bd["n_branch_b_exact"],
                 int(tx["any_both_branches_exact"]), int(tx["any_both_share_core"]),
                 int(tx["any_all_ext_covered_any"]), bd["n_composite_ab"],
                 ph.get("n_aligned", 0), ph.get("n_tv_aligned", 0), ph.get("n_ti_aligned", 0), ph.get("n_flank_aligned", 0),
                 ph.get("mean_signed_r", ""), ph.get("int_flank_mean_r", ""), ph.get("sign_flip_p", ""),
                 ph.get("branch_a_intact", ""), ph.get("branch_b_intact", ""),
                 ph.get("recombinant_ab", ""), ph.get("intermediate_other", ""), ph.get("max_conserved_other_copies", ""),
-                os_.get("CA_notB", ""), os_.get("CB_notA", ""), os_.get("CAB", ""), os_.get("C_neither", ""),
+                os_.get("CA_notB", ""), os_.get("CB_notA", ""), os_.get("CAB", ""),
+                os_.get("C_strict_zero", ""), os_.get("C_neither_full", ""), os_.get("C_residual", ""),
             ])
         for loc in sorted(stage_e_loci, key=lambda x: (x["chrom"], x["start_bp"], x["locus_id"])):
             lid = loc["locus_id"]
@@ -798,12 +813,15 @@ def run(args: argparse.Namespace) -> None:
                 "stage_e_novel", lid, loc["chrom"], loc["start_bp"], loc["end_bp"],
                 int(any(d["coldspot"] for d in loc["defs"])), 0, int(pe["full_aligned"]),
                 len(loc["defs"]), bd["def_id"],
-                bd["n_core_links"], bd["n_branch_a_exact"], bd["n_branch_b_exact"],
+                int(tx["any_core_or_branch_exact"]), int(tx["any_core_or_branch_consistent"]),
+                bd["n_core_exact"], bd["n_core_overlapping"],
+                bd["n_branch_a_exact"], bd["n_branch_b_exact"],
                 int(tx["any_both_branches_exact"]), int(tx["any_both_share_core"]),
                 int(tx["any_all_ext_covered_any"]), bd["n_composite_ab"],
                 "", "", "", "", "", "", "",
                 pe.get("CA_strict_notB", ""), pe.get("CB_strict_notA", ""), "", "", "",
-                pe.get("CA_strict_notB", ""), pe.get("CB_strict_notA", ""), pe.get("CAB", ""), pe.get("C_neither", ""),
+                pe.get("CA_strict_notB", ""), pe.get("CB_strict_notA", ""), pe.get("CAB", ""),
+                pe.get("C_strict_zero", ""), pe.get("C_neither_full", ""), pe.get("C_residual", ""),
             ])
 
     links_tsv = args.out / "family_core_links.tsv"
@@ -818,7 +836,8 @@ def run(args: argparse.Namespace) -> None:
             for loc in sorted(loci_list, key=lambda x: (x["chrom"], x["start_bp"], x["locus_id"])):
                 bd = tax_map[loc["locus_id"]]["best_def"]
                 for role, key in (
-                    ("core", "core_ids"),
+                    ("core_exact", "core_exact_ids"),
+                    ("core_overlapping", "core_overlapping_ids"),
                     ("branch_a_exact", "exact_a_ids"),
                     ("branch_b_exact", "exact_b_ids"),
                     ("composite_ab", "composite_ab_ids"),

@@ -129,7 +129,8 @@ def summarize_locus_unification(
         exact_b_ids: list[str] = []
         ov_a_ids: list[str] = []
         ov_b_ids: list[str] = []
-        core_ids: list[str] = []
+        core_exact_ids: list[str] = []
+        core_other_ids: list[str] = []
         comp_ids: list[str] = []
         cov_a_exact: set[int] = set()
         cov_b_exact: set[int] = set()
@@ -166,24 +167,30 @@ def summarize_locus_unification(
                 cov_b_all.update(cls["matched_b_keys"])
                 if cls["match_core"] > 0:
                     b_shares_core = True
-            elif rel in ("core_exact", "core_overlapping", "core_anti_a", "core_anti_b", "core_anti_both"):
-                core_ids.append(tc["id"])
+            elif rel == "core_exact":
+                core_exact_ids.append(tc["id"])
+            elif rel in ("core_overlapping", "core_anti_a", "core_anti_b", "core_anti_both"):
+                core_other_ids.append(tc["id"])
             elif rel == "composite_ab":
                 comp_ids.append(tc["id"])
 
         any_a_ids = exact_a_ids + ov_a_ids
         any_b_ids = exact_b_ids + ov_b_ids
+        all_core_ids = core_exact_ids + core_other_ids
         all_ext_covered_exact = (cov_a_exact == set(a_map)) and (cov_b_exact == set(b_map))
         all_ext_covered_any = (cov_a_all == set(a_map)) and (cov_b_all == set(b_map))
         rec = {
             "def_id": bdef["id"],
-            "n_core_links": len(core_ids),
+            "n_core_exact": len(core_exact_ids),
+            "n_core_overlapping": len(core_other_ids),
+            "n_core_links": len(all_core_ids),
             "n_branch_a_exact": len(exact_a_ids),
             "n_branch_b_exact": len(exact_b_ids),
             "n_branch_a_any": len(any_a_ids),
             "n_branch_b_any": len(any_b_ids),
             "n_composite_ab": len(comp_ids),
-            "has_any_branch_core_exact": bool(exact_a_ids or exact_b_ids or core_ids),
+            "has_any_branch_core_exact": bool(exact_a_ids or exact_b_ids or core_exact_ids),
+            "has_any_branch_core_consistent": bool(any_a_ids or any_b_ids or all_core_ids),
             "has_both_branches_exact": bool(exact_a_ids and exact_b_ids),
             "has_both_branches_any": bool(any_a_ids and any_b_ids),
             "both_branches_share_core": bool(any_a_ids and any_b_ids and a_shares_core and b_shares_core),
@@ -191,7 +198,9 @@ def summarize_locus_unification(
             "all_ext_covered_any": all_ext_covered_any,
             "exact_a_ids": sorted(exact_a_ids)[:10],
             "exact_b_ids": sorted(exact_b_ids)[:10],
-            "core_ids": sorted(core_ids)[:10],
+            "core_exact_ids": sorted(core_exact_ids)[:10],
+            "core_overlapping_ids": sorted(core_other_ids)[:10],
+            "core_ids": sorted(all_core_ids)[:10],
             "composite_ab_ids": sorted(comp_ids)[:10],
         }
         per_def.append(rec)
@@ -202,6 +211,7 @@ def summarize_locus_unification(
             int(rec["both_branches_share_core"]),
             int(rec["has_both_branches_any"]),
             int(rec["has_any_branch_core_exact"]),
+            int(rec["has_any_branch_core_consistent"]),
             rec["n_branch_a_any"] + rec["n_branch_b_any"] + rec["n_core_links"],
         )
         if best_def_summary is None or score_key > best_def_summary["_key"]:
@@ -212,6 +222,7 @@ def summarize_locus_unification(
     return {
         "best_def": best_def_summary,
         "any_core_or_branch_exact": any(d["has_any_branch_core_exact"] for d in per_def),
+        "any_core_or_branch_consistent": any(d["has_any_branch_core_consistent"] for d in per_def),
         "any_both_branches_exact": any(d["has_both_branches_exact"] for d in per_def),
         "any_both_branches_any": any(d["has_both_branches_any"] for d in per_def),
         "any_both_share_core": any(d["both_branches_share_core"] for d in per_def),
@@ -232,6 +243,8 @@ def score_phased_densified_locus(
     def_core_mask: np.ndarray | None = None,
     def_a_mask: np.ndarray | None = None,
     def_b_mask: np.ndarray | None = None,
+    def_core_only_strict_mask: np.ndarray | None = None,
+    def_core_neither_full_mask: np.ndarray | None = None,
     intact_thresh: float = 0.85,
     n_sign_flips: int = 400,
     seed_label: str = "phased-densified",
@@ -244,7 +257,12 @@ def score_phased_densified_locus(
     `is_tv`: length-`L` bool (`True` for transversions, `False` for transitions).
     `superpops`: optional length-`H` sequence of superpopulation labels (e.g. `"EUR"`, `"AFR"`, ...).
     `def_core_mask`, `def_a_mask`, `def_b_mask`: optional length-`H` boolean masks on the same `H`
-    phased chromosomes for original defining core (`C`), Branch A (`C+A+~B`), and Branch B (`C+B+~A`).
+    phased chromosomes for original defining core (`C`), strict Branch A (`C+A+all_B=0`), and strict
+    Branch B (`C+B+all_A=0`).
+    `def_core_only_strict_mask`: optional length-`H` boolean mask for strict zero-extension core-only
+    chromosomes (`C` with all aligned A alleles `0` and all aligned B alleles `0`).
+    `def_core_neither_full_mask`: optional length-`H` boolean mask for `C` chromosomes matching neither
+    full A nor full B (`C & ~full_A & ~full_B`).
     """
     mat = np.asarray(hap_a_match, dtype=np.int8)
     pos = np.asarray(positions, dtype=np.int64)
@@ -387,18 +405,28 @@ def score_phased_densified_locus(
         orig_check["polarity_concordant"] = bool(
             da.any() and db.any() and float(np.median(f_a[da])) > float(np.median(f_a[db]))
         )
+    if def_core_only_strict_mask is not None:
+        csz = np.asarray(def_core_only_strict_mask, dtype=bool)
+        orig_check["core_strict_zero_copies"] = int(csz.sum())
+        if csz.any():
+            orig_check["core_strict_zero_median_fa"] = round(float(np.median(f_a[csz])), 4)
+            orig_check["core_strict_zero_a_intact"] = int((csz & a_intact).sum())
+            orig_check["core_strict_zero_b_intact"] = int((csz & b_intact).sum())
+            orig_check["core_strict_zero_recomb"] = int((csz & recomb_mask).sum())
+            orig_check["core_strict_zero_other"] = int((csz & other_mask).sum())
+    if def_core_neither_full_mask is not None:
+        cnf = np.asarray(def_core_neither_full_mask, dtype=bool)
+        orig_check["core_neither_full_copies"] = int(cnf.sum())
+        if cnf.any():
+            orig_check["core_neither_full_median_fa"] = round(float(np.median(f_a[cnf])), 4)
+            orig_check["core_neither_full_recomb"] = int((cnf & recomb_mask).sum())
+            orig_check["core_neither_full_other"] = int((cnf & other_mask).sum())
     if def_core_mask is not None and def_a_mask is not None and def_b_mask is not None:
         dc = np.asarray(def_core_mask, dtype=bool)
         da = np.asarray(def_a_mask, dtype=bool)
         db = np.asarray(def_b_mask, dtype=bool)
-        c_only = dc & (~da) & (~db)
-        orig_check["core_only_copies"] = int(c_only.sum())
-        if c_only.any():
-            orig_check["core_only_median_fa"] = round(float(np.median(f_a[c_only])), 4)
-            orig_check["core_only_a_intact"] = int((c_only & a_intact).sum())
-            orig_check["core_only_b_intact"] = int((c_only & b_intact).sum())
-            orig_check["core_only_recomb"] = int((c_only & recomb_mask).sum())
-            orig_check["core_only_other"] = int((c_only & other_mask).sum())
+        c_res = dc & (~da) & (~db)
+        orig_check["core_residual_copies"] = int(c_res.sum())
 
     top_bps = [
         {"left_bp": lo, "right_bp": hi, "copies": int(cnt)}

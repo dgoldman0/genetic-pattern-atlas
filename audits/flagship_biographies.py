@@ -283,6 +283,49 @@ def _diploid_check(
     }
 
 
+def _major_templates(hap_mat: np.ndarray, mask: np.ndarray, *, min_frac: float = 0.05, max_k: int = 5) -> list[dict[str, Any]]:
+    """Return all distinct living haplotype clusters >= `min_frac` of `mask` (at least top 1 if non-empty)."""
+    idxs = np.flatnonzero(mask)
+    if len(idxs) == 0:
+        return []
+    cnt = Counter(hap_mat[:, int(i)].tobytes() for i in idxs)
+    out = []
+    for rank, (key, c) in enumerate(cnt.most_common(max_k), start=1):
+        if rank > 1 and (c / float(len(idxs))) < min_frac:
+            break
+        arr = np.frombuffer(key, dtype=np.int8).copy()
+        out.append({"rank": rank, "copies": int(c), "frac": round(c / float(len(idxs)), 4), "vec": arr, "pattern": "".join("1" if v == 1 else "0" for v in arr)})
+    return out
+
+
+def _classify_multi_template(
+    vec: np.ndarray,
+    obs: np.ndarray,
+    templates_by_class: dict[str, list[dict[str, Any]]],
+) -> tuple[str, str, dict[str, float]]:
+    """Nearest-template class assignment across multi-cluster templates with explicit tie reporting."""
+    v = vec[obs]
+    class_best: dict[str, tuple[float, str]] = {}
+    for cls, tpls in templates_by_class.items():
+        if not tpls:
+            continue
+        best_s = -1.0
+        best_lbl = ""
+        for t in tpls:
+            s = float((v == t["vec"][obs]).mean())
+            if s > best_s + 1e-12:
+                best_s = s
+                best_lbl = f"{cls}_rank{t['rank']}"
+        class_best[cls] = (best_s, best_lbl)
+    max_s = max(v[0] for v in class_best.values())
+    winners = sorted(cls for cls, (sc, _) in class_best.items() if abs(sc - max_s) <= 1e-9)
+    sims = {cls: round(sc, 4) for cls, (sc, _) in class_best.items()}
+    if len(winners) == 1:
+        w = winners[0]
+        return w, class_best[w][1], sims
+    return "tied_" + "_".join(winners), "tied_" + "_".join(winners), sims
+
+
 def _akbari_densified_deep_dive(
     lid: str,
     chrom: int,
@@ -292,9 +335,7 @@ def _akbari_densified_deep_dive(
     def_first_states: list[int],
     def_counts: tuple[int, int, int],
     dens_markers: list[dict[str, Any]],
-    living_a_cons: np.ndarray,
-    living_b_cons: np.ndarray,
-    living_c_only_top: np.ndarray | None,
+    templates_by_class: dict[str, list[dict[str, Any]]],
     flank_tv_c: list[tuple[int, int, float, float]],
     native_geno: Path,
     native_total_ind: int,
@@ -368,8 +409,8 @@ def _akbari_densified_deep_dive(
         fa_vals = []
         a_like = b_like = inter_cnt = 0
         closest_cls = Counter()
-        sim_to_a, sim_to_b, sim_to_c3 = [], [], []
-        # Optional left vs right of 101.66 Mb breakpoint check (for 1-ba496115!)
+        closest_sub = Counter()
+        sim_lists: dict[str, list[float]] = defaultdict(list)
         al_bps = [dens_markers[i]["bp"] for i in al_sub]
         for idx_i in c_only_test_p:
             vec = d_al[:, int(idx_i)]
@@ -385,17 +426,11 @@ def _akbari_densified_deep_dive(
                 b_like += 1
             else:
                 inter_cnt += 1
-            sa = float((v == living_a_cons[obs]).mean())
-            sb = float((v == living_b_cons[obs]).mean())
-            sim_to_a.append(sa)
-            sim_to_b.append(sb)
-            if living_c_only_top is not None:
-                sc3 = float((v == living_c_only_top[obs]).mean())
-                sim_to_c3.append(sc3)
-                best = max([(sc3, "living_c_only_backbone"), (sa, "living_branch_a"), (sb, "living_branch_b")], key=lambda x: x[0])
-                closest_cls[best[1]] += 1
-            else:
-                closest_cls["living_branch_a" if sa >= sb else "living_branch_b"] += 1
+            w_cls, w_sub, sims = _classify_multi_template(vec, obs, templates_by_class)
+            closest_cls[w_cls] += 1
+            closest_sub[w_sub] += 1
+            for ck, sv in sims.items():
+                sim_lists[ck].append(sv)
 
         c_only_anatomy.update({
             "n_scored_ge5_aligned": len(fa_vals),
@@ -405,10 +440,9 @@ def _akbari_densified_deep_dive(
             "a_like_ge85": a_like,
             "b_like_le15": b_like,
             "intermediate_15_85": inter_cnt,
-            "median_sim_living_a": round(float(np.median(sim_to_a)), 4) if sim_to_a else None,
-            "median_sim_living_b": round(float(np.median(sim_to_b)), 4) if sim_to_b else None,
-            "median_sim_living_c_only": round(float(np.median(sim_to_c3)), 4) if sim_to_c3 else None,
-            "closest_living_backbone": dict(sorted(closest_cls.items())),
+            "median_max_sim_by_class": {ck: round(float(np.median(vs)), 4) for ck, vs in sorted(sim_lists.items()) if vs},
+            "closest_living_class_multi_template": dict(sorted(closest_cls.items())),
+            "closest_living_subtemplate": dict(sorted(closest_sub.items())),
         })
         # Check for 1-ba496115 specifically: split left (< 101655220) vs right (> 101664777)
         if lid == "loc_08_c01_101442367":
@@ -845,7 +879,9 @@ def run(args: argparse.Namespace) -> None:
             ca_m = cm & am & nb_m
             cb_m = cm & bm & na_m
             cab_m = cm & am & bm
-            c_only_m = cm & (~am) & (~bm)
+            c_strict_zero_m = cm & na_m & nb_m
+            c_neither_full_m = cm & (~am) & (~bm)
+            c_residual_m = cm & (~ca_m) & (~cb_m)
 
             # Build aligned densified haplotype matrix (L, 2798) oriented so 1 = Branch A-favored
             dmks = sorted(dens_by_loc[lid], key=lambda x: x["bp"])
@@ -893,12 +929,29 @@ def run(args: argparse.Namespace) -> None:
 
             ca_clusters, _ = _top_clusters(ca_m, "ca_notb")
             cb_clusters, _ = _top_clusters(cb_m, "cb_nota")
-            c_only_clusters, top_c_only_vec = _top_clusters(c_only_m, "c_only")
+            c_strict_zero_clusters, _ = _top_clusters(c_strict_zero_m, "c_strict_zero")
+            c_neither_clusters, _ = _top_clusters(c_neither_full_m, "c_neither_full")
+
+            # Build multi-template reference sets (>=5% clusters per class) and run modern-reference self-classification audit!
+            templates_by_class = {
+                "branch_a": _major_templates(hap_mat, ca_m, min_frac=0.05, max_k=5),
+                "branch_b": _major_templates(hap_mat, cb_m, min_frac=0.05, max_k=5),
+                "c_strict_zero": _major_templates(hap_mat, c_strict_zero_m, min_frac=0.05, max_k=5),
+            }
+            all_obs = np.ones(hap_mat.shape[0], dtype=bool)
+            modern_self_check: dict[str, dict[str, int]] = {}
+            for cname_m, mask_m in (("branch_a", ca_m), ("branch_b", cb_m), ("c_strict_zero", c_strict_zero_m)):
+                c_pred = Counter()
+                for hi in np.flatnonzero(mask_m):
+                    w_cls, _, _ = _classify_multi_template(hap_mat[:, int(hi)], all_obs, templates_by_class)
+                    c_pred[w_cls] += 1
+                modern_self_check[cname_m] = dict(sorted(c_pred.items()))
 
             # Also record Branch A & Branch B superpop summaries into hap_rows
             sp_ca = _sp_counts(ca_m, hap_sps)
             sp_cb = _sp_counts(cb_m, hap_sps)
-            sp_co = _sp_counts(c_only_m, hap_sps)
+            sp_csz = _sp_counts(c_strict_zero_m, hap_sps)
+            sp_cnf = _sp_counts(c_neither_full_m, hap_sps)
             hap_rows.append([fname, "orig_CA_notB_all", int(ca_m.sum()), round(float(hap_mat[:, ca_m].mean()), 4), sp_ca["EUR"], sp_ca["SAS"], sp_ca["EAS"], sp_ca["AMR"], sp_ca["AFR"], "".join(map(str, cons_a.tolist()))])
             hap_rows.append([fname, "orig_CB_notA_all", int(cb_m.sum()), round(float(hap_mat[:, cb_m].mean()), 4), sp_cb["EUR"], sp_cb["SAS"], sp_cb["EAS"], sp_cb["AMR"], sp_cb["AFR"], "".join(map(str, cons_b.tolist()))])
 
@@ -944,7 +997,7 @@ def run(args: argparse.Namespace) -> None:
                 lid, 1, int(br["span_bp"][0]), int(br["span_bp"][1]),
                 sh_c_nc + sh_a_nc + sh_b_nc, sh_c_fs + sh_a_fs + sh_b_fs,
                 (len(sh_c_nc), len(sh_a_nc), len(sh_b_nc)),
-                dmks, cons_a, cons_b, top_c_only_vec, flank_tv_by_c[1],
+                dmks, templates_by_class, flank_tv_by_c[1],
                 args.native_map.with_suffix(".geno"), native_total_ind, ak_state,
             )
 
@@ -958,7 +1011,11 @@ def run(args: argparse.Namespace) -> None:
                     "CA_notB": {"copies": int(ca_m.sum()), "superpops": sp_ca, "top_clusters": ca_clusters},
                     "CB_notA": {"copies": int(cb_m.sum()), "superpops": sp_cb, "top_clusters": cb_clusters},
                     "CAB": int(cab_m.sum()),
-                    "C_only": {"copies": int(c_only_m.sum()), "superpops": sp_co, "top_clusters": c_only_clusters},
+                    "C_strict_zero": {"copies": int(c_strict_zero_m.sum()), "superpops": sp_csz, "top_clusters": c_strict_zero_clusters},
+                    "C_neither_full": {"copies": int(c_neither_full_m.sum()), "superpops": sp_cnf, "top_clusters": c_neither_clusters},
+                    "C_residual": int(c_residual_m.sum()),
+                    "multi_template_reference_sizes": {k: len(v) for k, v in templates_by_class.items()},
+                    "modern_reference_self_check": modern_self_check,
                 },
                 "ancient_diploid_101": {"core": dp_c, "branch_a": dp_a, "branch_b": dp_b},
                 "atlas_chronology": at_chron,
@@ -989,15 +1046,19 @@ def run(args: argparse.Namespace) -> None:
             ca = cm & am & nbm
             cb = cm & bm & nam
             cab = cm & am & bm
-            co = cm & (~am) & (~bm)
+            csz = cm & nam & nbm
+            cnf = cm & (~am) & (~bm)
+            cres = cm & (~ca) & (~cb)
             p3_20[tag] = {
                 "C": int(cm.sum()),
                 "CA_notB": {"copies": int(ca.sum()), "superpops": _sp_counts(ca, hap_sps)},
                 "CB_notA": {"copies": int(cb.sum()), "superpops": _sp_counts(cb, hap_sps)},
                 "CAB": int(cab.sum()),
-                "C_only": {"copies": int(co.sum()), "superpops": _sp_counts(co, hap_sps)},
+                "C_strict_zero": {"copies": int(csz.sum()), "superpops": _sp_counts(csz, hap_sps)},
+                "C_neither_full": {"copies": int(cnf.sum()), "superpops": _sp_counts(cnf, hap_sps)},
+                "C_residual": int(cres.sum()),
             }
-            for sname, smask in (("CA_notB", ca), ("CB_notA", cb), ("C_only", co)):
+            for sname, smask in (("CA_notB", ca), ("CB_notA", cb), ("C_strict_zero", csz), ("C_neither_full", cnf)):
                 spd = _sp_counts(smask, hap_sps)
                 hap_rows.append([f"20-{tag}", sname, int(smask.sum()), "", spd["EUR"], spd["SAS"], spd["EAS"], spd["AMR"], spd["AFR"], ""])
 
