@@ -45,7 +45,7 @@ from pattern_atlas.research.core_inputs import representatives
 from pattern_atlas.research.inputs import catalog_pins, load_catalog
 
 HERE = Path(__file__).resolve().parent
-DESIGN_PIN = "434ebdab36ed0ab723d51c358767de2e3bafbc2e812fcc7f3d3d52d0d25f1dc8"
+DESIGN_PIN = "cec889404b02eddb409c6685bedfda0624765c51ddd375a522782c82edfc1b99"
 INTAKE_PIN = "f180b64764f96ba637d90f2ecbd3f563f2133bd144721aea4e12047e0f51ee02"
 AKBARI_PEOPLE_PIN = "f6a1a6824b78c6d5404759ac43cac09df230d538eda43476e215d8e7247e2331"
 PARTITION_PIN = "b2bfe54e85d154800983709d486e66333bd9dac5632a48207df31d220f0e0bd7"
@@ -332,9 +332,12 @@ def _process_chrom(chrom: int) -> dict:
                         _, x2 = c2[tp]
                         s2, sample = bc.association(x2, cand_mats[2][bp_to_row[tp]], r_groups[2])
                         hits = None
+                        p_sp = 1.0
+                        z2_exact = None
                         if s2["z"] is not None:
+                            p_sp, z2_exact = bc.skovgaard_permutation_p(sample, sign)
                             hits = bc.permutation_p(sample, sign, _rng("perm", arm_tag, chrom, trial, loc["locus_id"], tp), trials=9999)
-                        pval = 1.0 if hits is None else (hits + 1) / 10000.0
+                        p_perm = 1.0 if hits is None else (hits + 1) / 10000.0
                         atlas_z = None
                         atlas_n = None
                         if trial == 0 and tp in c_old:
@@ -361,12 +364,14 @@ def _process_chrom(chrom: int) -> dict:
                             "z0": round(float(z0), 4),
                             "z1": round(float(z1), 4),
                             "z2": round(float(s2["z"]), 4) if s2["z"] is not None else None,
+                            "z2_exact": round(float(z2_exact), 4) if z2_exact is not None else None,
                             "atlas_z": atlas_z,
                             "atlas_n": atlas_n,
                             "n0": n0, "n1": n1, "n2": s2["n"],
                             "first2": s2["first"],
                             "hits": hits,
-                            "p": float(pval),
+                            "p_perm": float(p_perm),
+                            "p_sp": float(p_sp),
                         })
             return nominated
 
@@ -401,11 +406,13 @@ def _process_chrom(chrom: int) -> dict:
 def _apply_holm(rows: list[dict], alpha: float) -> int:
     if not rows:
         return 0
-    adjs = holm([r["p"] for r in rows])
+    adjs = holm([r["p_sp"] for r in rows])
+    require_zero_hits = len(rows) > int(alpha * 10000)
     passed = 0
     for r, q in zip(rows, adjs, strict=True):
-        r["holm"] = float(q)
-        r["passed"] = bool(q <= alpha)
+        r["holm_sp"] = float(q)
+        perm_ok = r["hits"] is not None and (r["hits"] == 0 if require_zero_hits else r["p_perm"] <= alpha)
+        r["passed"] = bool(q <= alpha and perm_ok)
         passed += int(r["passed"])
     return passed
 
@@ -543,9 +550,13 @@ def run(args: argparse.Namespace) -> None:
 
     tv_shuf_pass = []
     ti_shuf_pass = []
+    tv_shuf_nom = []
+    ti_shuf_nom = []
     for t in range(SHUFFLE_REPEATS):
         ts = [r for c in active_chroms for r in res_by_c[c]["tv_shuf"][t]]
         is_ = [r for c in active_chroms for r in res_by_c[c]["ti_shuf"][t]]
+        tv_shuf_nom.append(len(ts))
+        ti_shuf_nom.append(len(is_))
         tv_shuf_pass.append(_apply_holm(ts, ALPHA_ARM))
         ti_shuf_pass.append(_apply_holm(is_, ALPHA_ARM))
 
@@ -596,8 +607,8 @@ def run(args: argparse.Namespace) -> None:
     markers_gz = args.out / "densification_markers.tsv.gz"
     mk_header = [
         "arm", "locus_id", "chrom", "in_prev5", "bp", "marker", "alleles", "shared_1240k",
-        "non_palindromic", "side", "def_id", "hidden_bp", "sign", "z0", "z1", "z2",
-        "atlas_z", "atlas_n", "n0", "n1", "n2", "first2", "hits", "p", "holm", "passed",
+        "non_palindromic", "side", "def_id", "hidden_bp", "sign", "z0", "z1", "z2", "z2_exact",
+        "atlas_z", "atlas_n", "n0", "n1", "n2", "first2", "hits", "p_perm", "p_sp", "holm_sp", "passed",
     ]
     with gzip.GzipFile(markers_gz, mode="wb", compresslevel=6, mtime=0) as raw_gz:
         with io.TextIOWrapper(raw_gz, encoding="utf-8", newline="") as gz:
@@ -609,12 +620,13 @@ def run(args: argparse.Namespace) -> None:
                         arm_name, r["locus_id"], r["chrom"], int(r["in_prev5"]), r["bp"], r["marker"], r["alleles"],
                         int(r["shared_1240k"]), int(r["non_palindromic"]), r["side"], r["def_id"], r["hidden_bp"],
                         r["sign"], r["z0"], r["z1"], "" if r["z2"] is None else r["z2"],
+                        "" if r["z2_exact"] is None else r["z2_exact"],
                         "" if r["atlas_z"] is None else r["atlas_z"], "" if r["atlas_n"] is None else r["atlas_n"],
                         r["n0"], r["n1"], r["n2"], r["first2"], "" if r["hits"] is None else r["hits"],
-                        f"{r['p']:.6g}", f"{r['holm']:.6g}", int(r["passed"]),
+                        f"{r['p_perm']:.6g}", f"{r['p_sp']:.6g}", f"{r['holm_sp']:.6g}", int(r["passed"]),
                     ])
 
-    def _arm_stats(rows, cand_total, shuf_passes):
+    def _arm_stats(rows, cand_total, shuf_noms, shuf_passes):
         p = [r for r in rows if r["passed"]]
         p_new = [r for r in p if not r["in_prev5"]]
         p_atlas_scored = [r for r in p if r["atlas_z"] is not None]
@@ -635,6 +647,7 @@ def run(args: argparse.Namespace) -> None:
             "passed_atlas_same_sign_z3": len(p_atlas_z3),
             "loci_gaining_ge1": len({r["locus_id"] for r in p}),
             "loci_gaining_ge5": sum(1 for lid, cnt in Counter(r["locus_id"] for r in p).items() if cnt >= 5),
+            "shuf_nominated_per_trial": shuf_noms,
             "shuf_passed_per_trial": shuf_passes,
         }
 
@@ -679,8 +692,8 @@ def run(args: argparse.Namespace) -> None:
             "phase3_unaligned_gaining_ge2_non_pal": p3_rescued_ge2,
             "phase3_unaligned_gaining_ge5_non_pal": p3_rescued_ge5,
         },
-        "arm_tv": _arm_stats(tv_rows, tot_tv_cands, tv_shuf_pass),
-        "arm_ti_partial_udg": _arm_stats(ti_rows, tot_ti_cands, ti_shuf_pass),
+        "arm_tv": _arm_stats(tv_rows, tot_tv_cands, tv_shuf_nom, tv_shuf_pass),
+        "arm_ti_partial_udg": _arm_stats(ti_rows, tot_ti_cands, ti_shuf_nom, ti_shuf_pass),
         "suspended": suspended,
         "serial_determinism": serial_digests,
         "top_densified_loci": sorted(loci_summary_rows, key=lambda r: (-r["total_added"], r["locus_id"]))[:25],

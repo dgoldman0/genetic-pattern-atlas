@@ -85,8 +85,35 @@ class ConfigurationTests(unittest.TestCase):
         self.assertGreater(record["z"], 10.)
         self.assertEqual(bc.permutation_p(sample, 1, np.random.default_rng(8), 99), 0)
         self.assertEqual(bc.permutation_p(sample, -1, np.random.default_rng(8), 99), 99)
+        p_pos, z_pos = bc.skovgaard_permutation_p(sample, 1)
+        p_neg, z_neg = bc.skovgaard_permutation_p(sample, -1)
+        self.assertLess(p_pos, 1e-30)
+        self.assertGreater(z_pos, 10.0)
+        self.assertGreater(p_neg, 0.99)
+        self.assertLess(z_neg, -10.0)
         self.assertIsNone(bc.association(data, groups % 2, groups)[0]["z"])
         self.assertIsNone(bc.association(data, np.ones(200), groups)[0]["z"])
+
+    def test_skovgaard_matches_exact_stratified_permutations_on_skewed_rare_data(self):
+        from scipy.special import expit
+        rng = np.random.default_rng(77)
+        n = 600
+        g = np.repeat(np.arange(6), 100)
+        # Skewed contrast like P(A|vis) - P(B|vis)
+        x = np.where(rng.random(n) < 0.12, rng.uniform(0.6, 1.0, n), rng.normal(0.0, 0.05, n))
+        # Moderate signal landing around p ~ 1e-3 so 20k direct perms resolve accurately
+        y = (rng.random(n) < expit(-3.3 + 2.4 * x)).astype(np.int8)
+        sample = (x, y, g)
+        p_sp, z_ex = bc.skovgaard_permutation_p(sample, 1)
+        hits = bc.permutation_p(sample, 1, np.random.default_rng(78), trials=19999)
+        p_mc = (hits + 1) / 20000.0
+        self.assertGreater(z_ex, 2.0)
+        # Skovgaard double-saddlepoint stays within a factor of 2 of exact Monte Carlo even on skewed rare draws
+        self.assertLess(abs(np.log(p_sp / p_mc)), np.log(2.0))
+        # Null calibration: under shuffled y, p_sp stays super-uniform / calibrated (no extreme false positive)
+        y_null = rng.permutation(y)
+        p_null, _ = bc.skovgaard_permutation_p((x, y_null, g), 1)
+        self.assertGreater(p_null, 1e-3)
 
 
 class DesignTests(unittest.TestCase):

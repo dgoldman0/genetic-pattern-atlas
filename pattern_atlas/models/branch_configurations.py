@@ -3,8 +3,11 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass
+from math import lgamma
 
 import numpy as np
+from scipy.special import expit
+from scipy.stats import norm
 
 from .branch_history import center, correlate
 from .branch_transfer import paired_gain
@@ -161,6 +164,116 @@ def permutation_p(sample, sign, rng, trials=9999):
         else:
             draws += rng.permuted(np.broadcast_to(y[idx], (trials, len(idx))), axis=1) @ x[idx]
     return int(np.count_nonzero(draws >= observed - 1e-10))
+
+
+def skovgaard_permutation_p(sample, sign):
+    """Skovgaard (1987) / Booth-Butler (1990) double-saddlepoint tail for stratified permutation.
+
+    Evaluates the one-sided upper tail P(T >= T_obs | strata margins) of the exact within-stratum
+    conditional permutation distribution of T = sum_g (sign * center(x, g)) @ y, accounting for
+    each stratum's finite sample size, case count, and empirical covariate skewness without
+    Monte Carlo flooring. Returns `(p_sp, z_exact)`.
+    """
+    x, y, g = sample
+    x = np.asarray(x, dtype=np.float64)
+    y = np.asarray(y, dtype=np.int8)
+    g = np.asarray(g, dtype=np.int64)
+    strata = []
+    t_obs = 0.0
+    var0 = 0.0
+    t_max = 0.0
+    for label in np.unique(g):
+        idx = np.flatnonzero(g == label)
+        yi = y[idx]
+        kg = int(yi.sum())
+        ng = len(idx)
+        if kg <= 0 or kg >= ng:
+            continue
+        xi = float(sign) * (x[idx] - x[idx].mean())
+        if np.ptp(xi) < 1e-14:
+            continue
+        t_obs += float(xi @ yi)
+        var0 += (kg * (ng - kg) / (ng * (ng - 1.0))) * float(xi @ xi)
+        t_max += float(np.sort(xi)[-kg:].sum())
+        pg = kg / ng
+        strata.append((xi, ng, kg, pg, float(np.log(pg / (1.0 - pg)))))
+    if not strata or var0 <= 1e-16:
+        return 1.0, 0.0
+    z_exact = t_obs / float(np.sqrt(var0))
+    if t_obs <= 1e-12:
+        return float(norm.sf(z_exact)), float(z_exact)
+    exact_extreme_lp = sum(lgamma(kg + 1) + lgamma(ng - kg + 1) - lgamma(ng + 1) for _, ng, kg, _, _ in strata)
+    exact_extreme_p = float(max(np.exp(max(exact_extreme_lp, -700.0)), 1e-300))
+    if t_obs >= t_max - 1e-10:
+        return exact_extreme_p, float(z_exact)
+
+    def solve_mu(lam: float):
+        mus = []
+        t_mean = 0.0
+        dt_dlam = 0.0
+        for xi, ng, kg, pg, logit_p in strata:
+            mu = 0.0
+            for _ in range(40):
+                q = expit(logit_p + mu + lam * xi)
+                f = float(q.sum()) - kg
+                if abs(f) < 1e-11:
+                    break
+                v = q * (1.0 - q)
+                dv = max(float(v.sum()), 1e-12)
+                mu -= float(np.clip(f / dv, -4.0, 4.0))
+            q = expit(logit_p + mu + lam * xi)
+            v = q * (1.0 - q)
+            vsum = max(float(v.sum()), 1e-12)
+            c = float(xi @ v)
+            t_mean += float(xi @ q)
+            dt_dlam += max(0.0, float((xi * xi) @ v) - (c * c) / vsum)
+            mus.append((mu, q, v, vsum, c))
+        return t_mean, max(dt_dlam, 1e-14), mus
+
+    lo, hi = 0.0, max(1.0, z_exact / max(float(np.sqrt(var0)), 1e-6))
+    while solve_mu(hi)[0] < t_obs and hi < 1e5:
+        lo = hi
+        hi *= 2.0
+    if solve_mu(hi)[0] < t_obs:
+        return exact_extreme_p, float(z_exact)
+
+    lam = 0.5 * (lo + hi)
+    for _ in range(60):
+        tm, dt, mus = solve_mu(lam)
+        diff = tm - t_obs
+        if abs(diff) <= 1e-10 * max(1.0, abs(t_obs)):
+            break
+        if diff < 0.0:
+            lo = lam
+        else:
+            hi = lam
+        cand = lam - diff / dt
+        lam = cand if (lo < cand < hi) else 0.5 * (lo + hi)
+
+    _, v_tn, mus = solve_mu(lam)
+    cgf = 0.0
+    log_det_ratio = 0.0
+    mu_dot_k = 0.0
+    for (xi, ng, kg, pg, logit_p), (mu, _, _, vsum, _) in zip(strata, mus, strict=True):
+        eta = logit_p + mu + lam * xi
+        cgf += float(ng * np.log(1.0 - pg) + np.logaddexp(0.0, eta).sum())
+        mu_dot_k += mu * kg
+        v0g = ng * pg * (1.0 - pg)
+        log_det_ratio += float(np.log(max(vsum, 1e-15) / max(v0g, 1e-15)))
+
+    rate = lam * t_obs + mu_dot_k - cgf
+    if rate <= 1e-14:
+        return float(norm.sf(z_exact)), float(z_exact)
+    w = float(np.sqrt(2.0 * rate))
+    det_scale = float(np.exp(np.clip(log_det_ratio, -700.0, 700.0)))
+    u = lam * float(np.sqrt(max(v_tn * det_scale, 1e-300)))
+    if w < 1e-4 or u < 1e-15:
+        return float(norm.sf(z_exact)), float(z_exact)
+    p_sp = float(norm.sf(w) + norm.pdf(w) * (1.0 / u - 1.0 / w))
+    if not np.isfinite(p_sp) or p_sp <= 0.0:
+        # Near-boundary Lugannani-Rice fallback: leading saddlepoint term exp(-w^2/2) / (sqrt(2*pi)*u)
+        p_sp = float(np.exp(max(-0.5 * w * w, -700.0)) / (np.sqrt(2.0 * np.pi) * max(u, 1e-15)))
+    return float(np.clip(max(p_sp, exact_extreme_p), 1e-300, 1.0)), float(z_exact)
 
 
 def removal_sets(training, definitions):
