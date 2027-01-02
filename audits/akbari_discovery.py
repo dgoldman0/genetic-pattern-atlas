@@ -774,11 +774,22 @@ def run(args: argparse.Namespace) -> None:
         with ProcessPoolExecutor(max_workers=args.workers, mp_context=multiprocessing.get_context("fork")) as pool:
             res_by_c = dict(zip(chroms, pool.map(_process_chrom, chroms), strict=True))
 
+    def _det_view(d: dict[str, Any]) -> dict[str, Any]:
+        return {
+            "chrom": d["chrom"],
+            "n_markers": d["n_markers"],
+            "runs": {
+                arm: {k: v for k, v in run_d.items() if k != "timing"}
+                for arm, run_d in d["runs"].items()
+            },
+            "internal_t2b": d["internal_t2b"],
+        }
+
     serial_digests = {}
     for sc in serial_chroms:
         check(sc in res_by_c, f"Serial check chrom {sc} not in run")
-        ep = canonical(res_by_c[sc])
-        es = canonical(_process_chrom(sc))
+        ep = canonical(_det_view(res_by_c[sc]))
+        es = canonical(_det_view(_process_chrom(sc)))
         check(ep == es, f"Worker-count determinism failed on chr{sc}")
         serial_digests[str(sc)] = sha256(es).hexdigest()
 
