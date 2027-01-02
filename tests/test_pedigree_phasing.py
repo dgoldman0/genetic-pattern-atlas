@@ -122,6 +122,26 @@ class PedigreePhasingTests(unittest.TestCase):
         self.assertEqual(res["trio_opp_copy_ab"], 1)
         self.assertEqual(res["sib_opp_seg"], 1)
 
+    def test_pseudohaploid_trio_cosegregation_permits_trans_inheritance(self):
+        """Regression test: pseudohaploid co-parent 0-draws cannot rule out heterozygous trans inheritance.
+
+        True diploids: father carries core-only on copy 1 (1,1,0,0) + A-only on copy 2 (0,0,1,0);
+        mother carries (0,0,1,0) / (0,0,0,0) and draws 0 everywhere pseudohaploidly.
+        Child inherits father's core-only copy (1,1,0,0) and mother's A-only copy (0,0,1,0),
+        yet pseudohaploid draws match (1,1,1,0) in child, (1,1,1,0) in father, and (0,0,0,0) in mother.
+        The counter flags this as a familial co-segregation match, documenting why pseudohaploid
+        trio counts measure familial segregation rather than forced single-copy cis phase.
+        """
+        # 2 core + 1 A + 1 B = 4 markers; columns: [child, father, mother]
+        draws = np.array([
+            [1, 1, 0],  # core 0
+            [1, 1, 0],  # core 1
+            [1, 1, 0],  # A0 (inherited in trans from heterozygous mother whose observed draw was 0)
+            [0, 0, 0],  # B0
+        ], dtype=np.int8)
+        res = score_trio_branch_transmissions(draws, mc=2, ma=1, trios_idx=[(0, 1, 2)], sib_pairs_idx=[])
+        self.assertEqual(res["trio_tx_a"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()

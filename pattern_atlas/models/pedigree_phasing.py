@@ -219,7 +219,14 @@ def score_trio_branch_transmissions(
     trios_idx: list[tuple[int, int, int]],
     sib_pairs_idx: list[tuple[int, int]],
 ) -> dict[str, int]:
-    """Count Mendelian trio co-transmissions and opposite-branch sibling segregations.
+    """Count familial branch co-segregation in pseudohaploid trios and sibling pairs.
+
+    IMPORTANT PHYSICAL LIMIT: On pseudohaploid calls (one random allele per site), an
+    observed `0` in a co-parent does not exclude that co-parent from carrying `1` on its
+    unobserved chromosome copy. A matching trio count therefore measures familial
+    co-segregation consistent with intact transmission, NOT forced single-copy cis phase
+    (which requires diploid genotypes or phased chromosomes to exclude trans inheritance
+    of the core from one parent and an extension allele from the other).
 
     `draws`: `(M_shared, N)` oriented in `{-1, 0, 1}` in `(core, A, B)` order where `1`
     matches the branch allele.
