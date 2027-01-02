@@ -89,8 +89,20 @@ def shared(native, historical):
 
 def strata(packed, indices, axis, assays):
     pc, coverage = project_pca_ridge(packed, indices, axis)
-    check(np.isfinite(pc).all() and (coverage > 0).all(), "Unusable ancestry projection")
-    return build_pc_strata(pc, assays, coverage, target_size=128)[0]
+    return assign_strata(pc, coverage, assays)
+
+
+def assign_strata(pc, coverage, assays):
+    check(np.isfinite(pc).all() and np.isfinite(coverage).all() and (coverage >= 0).all(),
+          "Invalid ancestry projection")
+    usable = coverage > 0
+    # Zero observed markers outside this chromosome give an uninformative ridge origin.
+    # Keep the row in coverage totals, isolated from usable rows even during shuffles.
+    labels = np.full(len(coverage), -1, dtype=int)
+    labels[usable] = build_pc_strata(pc[usable], assays[usable], coverage[usable], target_size=128)[0]
+    if (~usable).any():
+        labels[~usable] = labels.max()+1
+    return labels, ~usable
 
 
 def panel_observations(packed, indices, keys, spec, *, capture=False):
@@ -125,11 +137,15 @@ def prepare(chrom):
         check((int(c), int(bp)) == (chrom, m.bp), "Marker mismatch")
         info[k] = dict(col=k, bp=m.bp, minor=m.minor_draw, maf=m.maf, cm=m.cm, marker=sid.decode(),
                        minor_allele=(a if m.minor_draw else b).decode(), flank=k in extra)
-    ga = strata(data.packed, d["old_rows"], axis, d["old_assay"])
-    gb = strata(d["capture"], d["test_rows"], axis, d["test_assay"])
+    ga, ma = strata(data.packed, d["old_rows"], axis, d["old_assay"])
+    gb, mb = strata(d["capture"], d["test_rows"], axis, d["test_assay"])
     g = np.r_[ga, gb+ga.max()+1]
     obs = np.hstack([panel_observations(data.packed, d["old_rows"], keys, info),
                      panel_observations(d["capture"], d["test_rows"], keys, info, capture=True)])
+    unavailable = np.r_[ma, mb]
+    exclusions = dict(atlas=int(ma.sum()), akbari=int(mb.sum()),
+                      observed_cells=int((obs[:, unavailable] >= 0).sum()))
+    obs[:, unavailable] = -1
     path = d["phase_dir"]/f"{chrom}.npz"
     verify(path, d["phase_pins"][path.name])
     with np.load(path) as phase:
@@ -138,7 +154,8 @@ def prepare(chrom):
         check(phased.shape[1] == 2798, "Unexpected Phase 3 donor count")
         modern = {k: (phased[lookup[k]] == info[k]["minor"]).astype(np.int8)
                   for k in keys if k in lookup}
-    return dict(markers=info, groups=g, obs=dict(zip(keys, obs, strict=True)), modern=modern)
+    return dict(markers=info, groups=g, obs=dict(zip(keys, obs, strict=True)), modern=modern,
+                unprojectable=exclusions)
 
 
 def bind(args):
@@ -371,7 +388,7 @@ def chromosome(chrom):
     for r in DATA["cases"][chrom]:
         results.append(reconstruct(r, local, control))
         print("Finished", chrom, r["id"], flush=True)
-    return dict(chrom=chrom, markers=list(local["markers"].values()),
+    return dict(chrom=chrom, markers=list(local["markers"].values()), unprojectable=local["unprojectable"],
                 strata=len(set(local["groups"])), records=results)
 
 
@@ -411,11 +428,13 @@ def reserve_test(results):
         cols = sorted({i for v in winners for i in v["columns"] + [v["extensions"]["winner"]["col"]]})
         indices = np.array([DATA["lookup"][k] for k in DATA["reserve_keys"]])
         assays = np.array([classify_assay(DATA["roster"][k]["assay"]) for k in DATA["reserve_keys"]])
-        g = strata(DATA["capture"], indices, DATA["axes"][chrom], assays)
+        g, absent = strata(DATA["capture"], indices, DATA["axes"][chrom], assays)
         mat = panel_observations(DATA["capture"], indices, cols, markers, capture=True)
+        mat[:, absent] = -1
         sub = dict(zip(cols, mat, strict=True))
         for rec in winners:
             tests[rec["id"]] = validate_extra(rec, cases[rec["id"]], (sub, g), markers)
+            tests[rec["id"]]["unprojectable"] = int(absent.sum())
     for row, adjusted in zip(tests.values(), holm([v["p"] for v in tests.values()]), strict=True):
         row.update(holm=adjusted, passed=adjusted <= .05)
     return tests

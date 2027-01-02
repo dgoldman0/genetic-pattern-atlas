@@ -2,7 +2,7 @@
 import unittest
 import numpy as np
 
-from audits.branch_histories import decide, marker_test, nominate, role
+from audits.branch_histories import assign_strata, decide, marker_test, nominate, role
 from pattern_atlas.models.branch_history import (
     Predictor, correlate, hypotheses, match, mixture_margin, plan, windows,
 )
@@ -74,6 +74,11 @@ class HistoryTests(unittest.TestCase):
         self.assertIsNone(missing.evaluate(s)[1])
 
     def test_matched_and_missing(self):
+        labels, missing = assign_strata(np.zeros((3, 4)), np.array([1., 0., .8]), np.zeros(3, int))
+        np.testing.assert_array_equal(missing, [False, True, False])
+        self.assertNotIn(labels[1], labels[~missing])
+        with self.assertRaises(ValueError):
+            assign_strata(np.zeros((3, 4)), np.array([1., np.nan, .8]), np.zeros(3, int))
         groups = np.repeat([0, 1, 2], [5, 4, 3])
         left = np.array([True, False, False, False, False, True, True, False, False, True, True, True])
         (a, b), result = match(groups, left, ~left)
