@@ -128,3 +128,22 @@ class DesignTests(unittest.TestCase):
                     f.write(bytes([first])+bytes(308253))
             x = native_rows(path, [1, 0], [3, 2, 0, 1], 2)
             self.assertEqual(x.tolist(), [[1, 0], [0, -1], [-1, 0], [-1, 1]])
+
+
+class PairTests(unittest.TestCase):
+    def test_all_phases_without_copy_label_duplicates(self):
+        from audits.configuration_pairs import phase_pairs
+        for heterozygotes in range(7):
+            dose = np.array([2, 0]+[1]*heterozygotes)
+            options = list(phase_pairs(dose))
+            self.assertEqual(len(set(tuple(sorted(p)) for p in options)), 2**max(0, heterozygotes-1))
+            for a, b in options:
+                np.testing.assert_array_equal(np.array(list(a), int)+np.array(list(b), int), dose)
+        self.assertFalse(list(phase_pairs(np.array([2, -1]))))
+
+    def test_shared_date_does_not_imply_same_person(self):
+        from audits.configuration_pairs import pairs
+        records = dict(rows=[dict(string="11", forced=2), dict(string="10", forced=2)])
+        dose = np.array([[2, 2, 2, 2], [0, 2, 1, -1]])
+        self.assertEqual(pairs(records, dose, np.array([-2000, -2000, -500, -500])),
+                         [dict(strings=["10", "11"], n=1, dates=[-500., -500.])])
